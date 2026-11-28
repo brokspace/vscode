@@ -30,11 +30,11 @@ your branch --PR, squash--> staging --release PR, merge commit--> main --> tag
 3. Before pushing, run what CI runs: `npm run lint && npm run typecheck && npm run l10n:check && npm run test:unit`, and `npm run test:integration` when you touched activation, commands or webviews.
 4. Push, open the PR against staging, and turn on auto-merge:
 
-   ```sh
-   git push -u origin HEAD
-   gh pr create --base staging --fill
-   gh pr merge --auto --squash
-   ```
+    ```sh
+    git push -u origin HEAD
+    gh pr create --base staging --fill
+    gh pr merge --auto --squash
+    ```
 
 5. A check failed? Read it (`gh pr checks --watch`, `gh run view --log-failed`), fix it on the same branch and push. Cannot fix it? Say what you tried in a PR comment and stop. Never weaken or skip a check to get green.
 
