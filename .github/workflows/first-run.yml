@@ -1,0 +1,48 @@
+name: First run
+
+# The download a new user is offered, on each platform: the extension's own
+# installer fetches the released programs, then brok's first-run check sets up
+# a project, searches and asks without a model.
+on:
+  pull_request:
+    paths:
+      - src/core/installer.ts
+      - scripts/download-brok.mjs
+      - .github/workflows/first-run.yml
+  schedule:
+    - cron: "45 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  first-run:
+    name: first run (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: brokspace/brok
+          path: brok-checks
+          sparse-checkout: scripts
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Download with the extension's installer, then a first run
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          programs="$(node scripts/download-brok.mjs "$RUNNER_TEMP/extension-storage")"
+          unset GITHUB_TOKEN
+          python="$(command -v python3 || command -v python)"
+          "$python" brok-checks/scripts/first_run_check.py "$programs"

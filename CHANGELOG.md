@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- A weekly check downloads brok with the extension's installer on Linux, macOS and Windows and goes through a first run ([#19](https://github.com/brokspace/vscode/issues/19)).
+
 ## [0.6.1] - 2026-11-28
 
 ### Fixed
