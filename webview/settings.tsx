@@ -500,14 +500,14 @@ export class SettingsApp extends React.Component<{ host: Host }> {
                             this.update();
                         }}
                     />
-                    <div className="bk-chips" role="radiogroup" aria-label={t('Who sees it')}>
+                    <div className="bk-choices" role="radiogroup" aria-label={t('Who sees it')}>
                         {(['all', ...MEMORY_SCOPES] as const).map((scope) => (
                             <button
                                 type="button"
                                 key={scope}
                                 role="radio"
                                 aria-checked={this.memoryScope === scope}
-                                className={`bk-chip ${this.memoryScope === scope ? 'bk-chip-on' : ''}`}
+                                className={`bk-choice ${this.memoryScope === scope ? 'bk-choice-on' : ''}`}
                                 onClick={() => {
                                     this.memoryScope = scope;
                                     this.update();
@@ -922,14 +922,14 @@ export class SettingsApp extends React.Component<{ host: Host }> {
                 <div className="bk-group-head">
                     <span className="bk-group-title">{t('Activity')}</span>
                     <span className="bk-spacer" />
-                    <div className="bk-chips" role="radiogroup" aria-label={t('Period')}>
+                    <div className="bk-choices" role="radiogroup" aria-label={t('Period')}>
                         {[1, 7, 30].map((days) => (
                             <button
                                 type="button"
                                 key={days}
                                 role="radio"
                                 aria-checked={this.statsDays === days}
-                                className={`bk-chip ${this.statsDays === days ? 'bk-chip-on' : ''}`}
+                                className={`bk-choice ${this.statsDays === days ? 'bk-choice-on' : ''}`}
                                 onClick={() => {
                                     this.statsDays = days;
                                     this.loadStats();

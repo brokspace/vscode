@@ -87,6 +87,12 @@ test('switching the model from the chat restarts a running brok', () => {
     assert.match(read('modelpill.tsx'), /running \? host\.command\('brokspace\.restart'\)/);
 });
 
+test('the choices in settings do not take the style of the context chips', () => {
+    // style.css comes after settings.css, so a shared class hid which choice was selected.
+    assert.doesNotMatch(read('settings.tsx'), /bk-chip/);
+    assert.doesNotMatch(read('style.css'), /\.bk-choice/);
+});
+
 test('streamed answers are announced through a status region, not the whole log', () => {
     const chat = read('chat.tsx');
     assert.match(chat, /role="status"/);
