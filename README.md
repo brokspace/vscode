@@ -59,7 +59,7 @@ The sidebar chat is the full experience; the participant is a convenient way in 
 | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | ![The getting-started checklist in the Brokspace sidebar, dark theme](docs/images/first-run-dark.png) | ![An answer with its context, activity and sources, dark theme](docs/images/conversation-dark.png) | ![The model menu of the chat header, light theme](docs/images/model-menu-light.png) |
 
-_Rendered from the extension's own UI with sample data (`python3 scripts/screenshots.py`; dark, light and narrow variants are in `docs/images`)._
+_Rendered from the extension's own UI with sample data (`python3 scripts/screenshots.py`; History, Settings, Diagnostics and the dark, light and narrow variants are in `docs/images`)._
 
 ## Requirements
 

@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Settings show which choice is selected again: the period in **Diagnostics** and who sees it in **Memories** looked the same as the other options.
+
 ## [0.6.0] - 2026-11-28
 
 ### Added

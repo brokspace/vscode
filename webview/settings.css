@@ -381,7 +381,7 @@
     min-width: 140px;
 }
 
-.bk-chips {
+.bk-choices {
     display: flex;
     gap: 2px;
     padding: 2px;
@@ -389,7 +389,7 @@
     background: var(--theia-input-background);
 }
 
-.bk-chip {
+.bk-choice {
     padding: 2px var(--bk-space-2, 8px);
     border: none;
     border-radius: var(--bk-radius-sm, 4px);
@@ -399,9 +399,9 @@
     cursor: pointer;
 }
 
-.bk-chip-on {
+.bk-choice-on {
     background: var(--theia-list-activeSelectionBackground, var(--theia-list-hoverBackground));
-    color: var(--theia-foreground);
+    color: var(--theia-list-activeSelectionForeground, var(--theia-foreground));
 }
 
 .bk-memory-list {
