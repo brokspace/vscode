@@ -2,7 +2,7 @@
   "name": "brokspace",
   "displayName": "Brokspace: Local AI Code Search & Memory",
   "description": "%description%",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "publisher": "brokspace",
   "license": "MIT OR Apache-2.0",
   "icon": "media/icon.png",
@@ -470,7 +470,7 @@
       {
         "command": "brokspace.search",
         "key": "ctrl+alt+f",
-        "mac": "cmd+alt+f"
+        "mac": "cmd+shift+alt+f"
       },
       {
         "command": "brokspace.openChat",

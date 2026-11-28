@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-11-28
+
+### Fixed
+
+- On macOS, **Brokspace: Search** is `Cmd+Shift+Option+F`. Its old shortcut, `Cmd+Option+F`, is the editor's **Replace**, which the extension took over.
+
 ### Changed
 
 - A weekly check downloads brok with the extension's installer on Linux, macOS and Windows and goes through a first run ([#19](https://github.com/brokspace/vscode/issues/19)).

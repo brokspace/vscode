@@ -87,6 +87,12 @@ test('switching the model from the chat restarts a running brok', () => {
     assert.match(read('modelpill.tsx'), /running \? host\.command\('brokspace\.restart'\)/);
 });
 
+test('no shortcut takes over Replace on macOS', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, '..', 'package.json'), 'utf8'));
+    const taken = manifest.contributes.keybindings.filter((binding: { mac?: string }) => binding.mac === 'cmd+alt+f');
+    assert.deepEqual(taken, []);
+});
+
 test('the choices in settings do not take the style of the context chips', () => {
     // style.css comes after settings.css, so a shared class hid which choice was selected.
     assert.doesNotMatch(read('settings.tsx'), /bk-chip/);
