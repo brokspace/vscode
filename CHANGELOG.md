@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-11-28
+
 ### Fixed
 
 - On macOS, **Brokspace: Search** is `Cmd+Shift+Option+F`. Its old shortcut, `Cmd+Option+F`, is the editor's **Replace**, which the extension took over.
