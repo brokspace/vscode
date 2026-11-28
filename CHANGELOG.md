@@ -6,6 +6,30 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-28
+
+### Added
+
+- The status bar shows what works (keyword search, search by meaning, agent and model) in its tooltip, with one suggested next step you can run there or with **Brokspace: Run the Suggested Next Step**. It shows how much is embedded while search by meaning is being built, and warns when the index cannot be read. Needs brok 0.13 or newer; with older versions nothing changes ([brok#201](https://github.com/brokspace/brok/issues/201)).
+
+### Fixed
+
+- The getting-started checklist keeps its progress after VS Code restarts. A newly opened chat never received it, so a checklist in progress disappeared once a model was configured, and a closed one could come back ([#46](https://github.com/brokspace/vscode/issues/46)).
+- When setup is cancelled while indexing, the getting-started checklist keeps **Set up this folder** open and offers **Finish indexing**. Before, it was marked done. Needs brok 0.13 or newer ([#46](https://github.com/brokspace/vscode/issues/46)).
+- A download of brok that cannot reach GitHub says so, with **Try Again** and **Install Guide**. Before, the message was only "fetch failed" ([#46](https://github.com/brokspace/vscode/issues/46)).
+- **Brokspace: Open Chat** and its shortcut, **New Chat**, **Get Started**, asking and reviewing show the chat when the sidebar is on History or Settings, and put the cursor in the message box. Before, the tab did not change, so an answer could be written out of sight ([#44](https://github.com/brokspace/vscode/issues/44)).
+- The keyboard focus stays in place: arrows move it with the selected tab, and it is no longer lost after choosing from a menu, opening, renaming or deleting a conversation, saving a setting or cancelling a link ([#47](https://github.com/brokspace/vscode/issues/47)).
+- In Settings, **Manage** under Shards opens the Shards view (it did nothing), and syncing linked workspaces says when they are up to date ([#41](https://github.com/brokspace/vscode/issues/41)).
+- Opening the Brokspace view shows the chat: the Overview and Memory views start collapsed, which had squeezed the chat until its message box was out of sight. A layout you already arranged is kept ([#40](https://github.com/brokspace/vscode/issues/40)).
+- Switching the model in the chat restarts a running brok. Before, the chat showed the new model while questions still went to the old one ([#41](https://github.com/brokspace/vscode/issues/41)). The switch waits while an answer is being written.
+- The getting-started checklist no longer marks the model step done when brok 0.13 or newer reports that the model cannot be used, such as a local server that is not running ([#46](https://github.com/brokspace/vscode/issues/46)).
+- **Brokspace: Get Started** shows the checklist again after the first answer too. Before, it showed nothing ([#46](https://github.com/brokspace/vscode/issues/46)).
+- The model menu takes the keyboard when it opens, also while the models load, so arrows and Escape work ([#44](https://github.com/brokspace/vscode/issues/44)).
+- Screen readers hear the names of the settings sections in a narrow sidebar, where only icons show, and the sections wrap instead of scrolling out of view ([#47](https://github.com/brokspace/vscode/issues/47)).
+- Screen readers read the settings fields by their labels. The Model, Links and Report a Bug fields were read as their example text, such as `http://localhost:11434/v1` for **Base URL**, and the memory filter by scope had no name ([#47](https://github.com/brokspace/vscode/issues/47)).
+- Screen readers no longer read decorative icons, say whether each **Diagnostics** check passed, warned or failed (before, only its icon showed it), and name the group of fields of each model provider ([#47](https://github.com/brokspace/vscode/issues/47)).
+- The history search box follows the editor theme, the model name stays visible in the narrowest sidebar, and counts of one read in the singular ([#47](https://github.com/brokspace/vscode/issues/47)).
+
 ## [0.5.2] - 2026-11-26
 
 ### Fixed

@@ -2,7 +2,7 @@
   "name": "brokspace",
   "displayName": "Brokspace: Local AI Code Search & Memory",
   "description": "%description%",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "publisher": "brokspace",
   "license": "MIT OR Apache-2.0",
   "icon": "media/icon.png",
@@ -80,12 +80,14 @@
         {
           "id": "brokspace.overview",
           "name": "%view.overview%",
-          "icon": "media/mark.svg"
+          "icon": "media/mark.svg",
+          "visibility": "collapsed"
         },
         {
           "id": "brokspace.memory",
           "name": "%view.memory%",
-          "icon": "media/mark.svg"
+          "icon": "media/mark.svg",
+          "visibility": "collapsed"
         },
         {
           "id": "brokspace.links",
@@ -346,6 +348,11 @@
         "icon": "$(refresh)"
       },
       {
+        "command": "brokspace.nextStep",
+        "title": "%cmd.nextStep%",
+        "category": "Brokspace"
+      },
+      {
         "command": "brokspace.installHelp",
         "title": "%cmd.installHelp%",
         "category": "Brokspace"
@@ -584,7 +591,7 @@
     "vscode:prepublish": "npm run build -- --production"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
+    "@biomejs/biome": "2.6.9",
     "@types/markdown-it": "^14.1.2",
     "@types/mocha": "^10.0.10",
     "@types/node": "^20.17.0",

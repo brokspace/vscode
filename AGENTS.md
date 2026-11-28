@@ -30,11 +30,11 @@ your branch --PR, squash--> staging --release PR, merge commit--> main --> tag
 3. Before pushing, run what CI runs: `npm run lint && npm run typecheck && npm run l10n:check && npm run test:unit`, and `npm run test:integration` when you touched activation, commands or webviews.
 4. Push, open the PR against staging, and turn on auto-merge:
 
-   ```sh
-   git push -u origin HEAD
-   gh pr create --base staging --fill
-   gh pr merge --auto --squash
-   ```
+    ```sh
+    git push -u origin HEAD
+    gh pr create --base staging --fill
+    gh pr merge --auto --squash
+    ```
 
 5. A check failed? Read it (`gh pr checks --watch`, `gh run view --log-failed`), fix it on the same branch and push. Cannot fix it? Say what you tried in a PR comment and stop. Never weaken or skip a check to get green.
 
@@ -42,4 +42,4 @@ Never push to `staging` or `main`, force-push a branch someone else pushed to, o
 
 ## Releasing (maintainers)
 
-Bump `version` in `package.json` and move the `CHANGELOG.md` entries under it, merge the release PR, then tag `vX.Y.Z` on `main`. The Release workflow publishes to the Visual Studio Marketplace and Open VSX and attaches the `.vsix` to the GitHub release.
+Before a release, check the README and `docs/` links and screenshots against the extension as it behaves now. Bump `version` in `package.json` and move the `CHANGELOG.md` entries under it, merge the release PR, then tag `vX.Y.Z` on `main`. The Release workflow publishes to the Visual Studio Marketplace and Open VSX and attaches the `.vsix` to the GitHub release.

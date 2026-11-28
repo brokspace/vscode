@@ -25,9 +25,12 @@ const markdown = new MarkdownIt({ html: false, linkify: true, breaks: false });
 export function ChatApp({
     host,
     onOpenSettings,
+    reveals,
 }: {
     host: Host;
     onOpenSettings?: (section?: SettingsSection) => void;
+    /** Changes each time the sidebar is asked to show the chat. */
+    reveals?: number;
 }): React.ReactElement {
     const [turns, setTurns] = React.useState<ChatTurn[]>([]);
     const [progress, setProgress] = React.useState<Record<string, string>>({});
@@ -86,9 +89,11 @@ export function ChatApp({
                                 ? t('The answer failed: {0}', msg.turn.error)
                                 : msg.turn.cancelled
                                   ? t('The answer was stopped')
-                                  : msg.turn.sources.length > 0
-                                    ? t('Answer ready, with {0} sources', msg.turn.sources.length)
-                                    : t('Answer ready'),
+                                  : msg.turn.sources.length === 1
+                                    ? t('Answer ready, with 1 source')
+                                    : msg.turn.sources.length > 1
+                                      ? t('Answer ready, with {0} sources', msg.turn.sources.length)
+                                      : t('Answer ready'),
                         );
                         setTurns((all) => all.map((turn) => (turn.id === msg.turn.id ? msg.turn : turn)));
                         break;
@@ -100,12 +105,14 @@ export function ChatApp({
     React.useEffect(() => {
         end.current?.scrollIntoView({ block: 'end' });
     }, [turns, progress]);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: focus on opening, and each time the chat is asked for.
     React.useEffect(() => {
         input.current?.focus();
-    }, []);
+    }, [reveals]);
 
     const running = turns.some((turn) => !turn.done);
-    const guiding = isActive(host.state, guide.progress) && turns.length === 0;
+    // Asked for again, the checklist shows above the conversation too.
+    const guiding = isActive(host.state, guide.progress) && (turns.length === 0 || guide.progress.reopened);
     const ready = host.state.kind === 'ready';
     const send = (text: string) => {
         if (!text.trim() || running) {
@@ -270,7 +277,7 @@ export function ChatApp({
                 <span className="bk-chat-title" title={host.root ?? 'Brokspace'}>
                     {folder ?? 'Brokspace'}
                 </span>
-                <ModelPill host={host} model={llm} onOpenSettings={openSettings} onIndexOnly={() => suggest('/search ')} />
+                <ModelPill host={host} model={llm} busy={running} onOpenSettings={openSettings} onIndexOnly={() => suggest('/search ')} />
                 <span className="bk-spacer" />
                 <PopMenu
                     label={t('Tools: search, memories, skills and more')}
@@ -317,7 +324,7 @@ export function ChatApp({
                 )}
                 {ready && turns.length === 0 && (
                     <div className="bk-chat-empty">
-                        <span className={`bk-chat-mark ${codicon('comment-discussion')}`} />
+                        <span className={`bk-chat-mark ${codicon('comment-discussion')}`} aria-hidden="true" />
                         <p className="bk-chat-lead">{t('Ask about this workspace. Answers cite the code they come from.')}</p>
                         <div className="bk-suggestions">
                             {[
@@ -335,7 +342,7 @@ export function ChatApp({
                                     className="bk-suggestion"
                                     onClick={() => suggest(t('Explain the attached code'), 'selection')}
                                 >
-                                    <span className={codicon('list-selection')} /> {t('Explain the selected code')}
+                                    <span className={codicon('list-selection')} aria-hidden="true" /> {t('Explain the selected code')}
                                 </button>
                             )}
                             {editor.file && (
@@ -344,11 +351,11 @@ export function ChatApp({
                                     className="bk-suggestion"
                                     onClick={() => suggest(t('What does the attached file do?'), 'file')}
                                 >
-                                    <span className={codicon('file-code')} /> {t('What does {0} do?', editor.file)}
+                                    <span className={codicon('file-code')} aria-hidden="true" /> {t('What does {0} do?', editor.file)}
                                 </button>
                             )}
                             <button type="button" className="bk-suggestion" onClick={() => suggest('/review')}>
-                                <span className={codicon('checklist')} /> {t('Review my changes')}
+                                <span className={codicon('checklist')} aria-hidden="true" /> {t('Review my changes')}
                             </button>
                         </div>
                     </div>
@@ -491,14 +498,14 @@ function Turn({ turn, progress, host, busy }: { turn: ChatTurn; progress?: strin
             <div className="bk-question">{turn.question}</div>
             {turn.context && turn.context.length > 0 && (
                 <div className="bk-turn-context">
-                    <span className={codicon('attach')} /> {t('Context')}: {turn.context.join(', ')}
+                    <span className={codicon('attach')} aria-hidden="true" /> {t('Context')}: {turn.context.join(', ')}
                 </div>
             )}
             {turn.steps && turn.steps.length > 0 && <Activity steps={turn.steps} running={!turn.done} host={host} />}
             <div className="bk-answer">
                 {!turn.done && !turn.answer && (
                     <div className="bk-progress">
-                        <span className={`${codicon('loading')} codicon-modifier-spin`} /> {progress ?? t('Thinking…')}
+                        <span className={`${codicon('loading')} codicon-modifier-spin`} aria-hidden="true" /> {progress ?? t('Thinking…')}
                     </div>
                 )}
                 {turn.answer && (
@@ -517,7 +524,7 @@ function Turn({ turn, progress, host, busy }: { turn: ChatTurn; progress?: strin
                 )}
                 {turn.error && (
                     <div className="bk-turn-error">
-                        <span className={codicon('error')} /> {turn.error}
+                        <span className={codicon('error')} aria-hidden="true" /> {turn.error}
                         <button
                             type="button"
                             className="bk-link-button"
@@ -662,7 +669,7 @@ function Activity({ steps, running, host }: { steps: ActivityStep[]; running: bo
     };
     return (
         <details className="bk-activity" open={running}>
-            <summary>{t('Activity: {0} steps', steps.length)}</summary>
+            <summary>{steps.length === 1 ? t('Activity: 1 step') : t('Activity: {0} steps', steps.length)}</summary>
             <ol className="bk-steps">
                 {steps.map((step) => (
                     <li key={step.id} className={`bk-step bk-step-${step.status}`}>
