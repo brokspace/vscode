@@ -32,20 +32,28 @@ export function HistoryApp({ host, active, onOpened }: { host: Host; active: boo
         }
     }, [active, load]);
 
+    const search = React.useRef<HTMLInputElement>(null);
+
     const act = async (method: string, id?: string) => {
+        const opener = document.activeElement as HTMLElement | null;
         const done = await host.rpc<boolean>(method, id);
         if (done && method === 'openSession') {
             onOpened();
         }
         await load();
+        if (method !== 'openSession') {
+            // A dialog or input box took the focus: give it back, or to the search box when the button is gone.
+            requestAnimationFrame(() => (opener?.isConnected ? opener : search.current)?.focus());
+        }
     };
 
     return (
         <div className="bk-history">
             <div className="bk-history-tools">
                 <input
+                    ref={search}
                     type="search"
-                    className="bk-text"
+                    className="theia-input bk-text"
                     value={query}
                     placeholder={t('Search conversations')}
                     aria-label={t('Search conversations')}
@@ -75,7 +83,7 @@ export function HistoryApp({ host, active, onOpened }: { host: Host; active: boo
                             <span className="bk-history-title">{session.title}</span>
                             <span className="bk-history-meta">
                                 {new Date(session.updatedAt).toLocaleString(window.__BROKSPACE__.language)} ·{' '}
-                                {t('{0} messages', session.turns)}
+                                {session.turns === 1 ? t('1 message') : t('{0} messages', session.turns)}
                             </span>
                         </button>
                         <button

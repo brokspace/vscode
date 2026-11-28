@@ -263,7 +263,7 @@ export class ChatPanel extends BrokspaceWebview {
 
     /** Shows the guided first run again (**Brokspace: Get Started**). */
     getStarted(): void {
-        this.updateProgress({ dismissed: false, skipped: [] });
+        this.updateProgress({ dismissed: false, skipped: [], reopened: true });
     }
 
     /** Starts a new conversation (the command, the composer's button). */
@@ -383,13 +383,20 @@ export class ChatPanel extends BrokspaceWebview {
 
     /** The chat in the Brokspace sidebar: the home of the assistant. It shares this conversation with the editor tab. */
     resolveWebviewView(view: vscode.WebviewView): void {
+        this.sidebar = view.webview;
+        view.onDidDispose(() => {
+            this.sidebar = undefined;
+        });
         view.webview.options = { enableScripts: true, localResourceRoots: this.resourceRoots() };
         this.attach(view.webview, view.onDidDispose.bind(view), 'workspace');
     }
 
+    private sidebar: vscode.Webview | undefined;
+
     /** Opens the chat in the sidebar; `prompt` is sent right away. */
     show(prompt?: string): void {
-        void vscode.commands.executeCommand('brokspace.chat.focus');
+        // A sidebar still loading starts on the chat; one already open may be on another tab.
+        void vscode.commands.executeCommand('brokspace.chat.focus').then(() => this.sidebar?.postMessage({ type: 'chat/reveal' }));
         this.sendPrompt(prompt);
     }
 
@@ -408,6 +415,8 @@ export class ChatPanel extends BrokspaceWebview {
 
     protected override onReady(): void {
         this.post({ type: 'chat/state', turns: this.turns });
+        // The stored choices, or a page opened later (after a restart) would start the checklist from nothing.
+        this.postOnboarding();
         this.postContext();
         this.postEditor();
     }
@@ -499,10 +508,10 @@ export class ChatPanel extends BrokspaceWebview {
                 this.updateProgress({ skipped: this.progress.skipped.filter((id) => id !== msg.step), dismissed: false });
                 return;
             case 'onboarding/dismiss':
-                this.updateProgress({ dismissed: true });
+                this.updateProgress({ dismissed: true, reopened: false });
                 return;
             case 'onboarding/reopen':
-                this.updateProgress({ dismissed: false, skipped: [] });
+                this.getStarted();
                 return;
         }
     }
