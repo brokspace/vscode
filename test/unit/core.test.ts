@@ -4,7 +4,7 @@ import * as assert from 'node:assert/strict';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
-import { cleanError, isAtLeast, parseEvent, parseShardInfo, resolveBrok } from '../../src/core/brok';
+import { cleanError, isAtLeast, lastLine, parseEvent, parseShardInfo, resolveBrok, startFailure } from '../../src/core/brok';
 import { resolveHitPath } from '../../src/core/paths';
 import {
     age,
@@ -132,5 +132,32 @@ describe('formatting', () => {
         assert.equal(firstLine('\n# Title\n// comment\nbody'), 'Title');
         assert.equal(cite({ path: 'a.ts', start_line: 1, end_line: 3 }), 'a.ts:1-3');
         assert.equal(lastLines('a\n\nb\nc\n', 2), 'b\nc');
+    });
+});
+
+describe('why brok does not start', () => {
+    const failed = (cause: object) => startFailure(new Error('failed', { cause }));
+
+    it('is not broken when there is nothing to run', () => {
+        assert.equal(failed({ code: 'ENOENT' }).broken, undefined);
+    });
+
+    it('names the missing Windows runtime', () => {
+        const failure = failed({ code: 3221225781 });
+        assert.equal(failure.missingRuntime, true);
+        assert.equal(failure.error, 'exit code 0xC0000135');
+    });
+
+    it('is broken on any other failure, with the reason', () => {
+        assert.deepEqual(failed({ code: 1 }), { error: 'failed', broken: true });
+        assert.match(failed({ killed: true }).error, /no answer within 60 seconds/);
+    });
+});
+
+describe('progress of a command', () => {
+    it('keeps the last line, shortened', () => {
+        assert.equal(lastLine('Indexing\r10%\r20%\n\n'), '20%');
+        assert.equal(lastLine('\n'), undefined);
+        assert.equal(lastLine('x'.repeat(200))?.length, 100);
     });
 });

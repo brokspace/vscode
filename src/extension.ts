@@ -6,7 +6,15 @@ import * as vscode from 'vscode';
 import { registerChatParticipant } from './chat';
 import { message } from './core/brok';
 import { assetName, installBrok, lacksAgent, networkCause } from './core/installer';
-import { type BugInput, type Memory, type MemoryKind, type MemoryScope, MINIMUM_BROK_VERSION, type Readiness } from './core/protocol';
+import {
+    type BrokInfo,
+    type BugInput,
+    type Memory,
+    type MemoryKind,
+    type MemoryScope,
+    MINIMUM_BROK_VERSION,
+    type Readiness,
+} from './core/protocol';
 import { embeddedPercent, type NextStep, nextStep, searchBroken } from './core/readiness';
 import { AGENT_PLAN_ARGS, parseAgentPlan, setupArgs } from './core/setup';
 import { lastLines } from './core/text';
@@ -20,6 +28,7 @@ import { ChatPanel, SettingsPanel } from './webviews';
 
 const t = vscode.l10n.t;
 const INSTALL_URL = 'https://brokspace.org/docs/getting-started#1-install-brok';
+const VC_RUNTIME_URL = 'https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist';
 const SECTIONS: SettingsSection[] = ['overview', 'model', 'search', 'memory', 'links', 'agents', 'diagnostics', 'report'];
 
 /** What the extension exposes to other extensions and tests. */
@@ -58,10 +67,12 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         output.appendLine(`\n${title}: brok ${args.join(' ')}`);
         const result = await vscode.window.withProgress(
             { location: vscode.ProgressLocation.Notification, title: `${title}…`, cancellable },
-            (_progress, token) => {
+            (progress, token) => {
                 const abort = new AbortController();
                 token.onCancellationRequested(() => abort.abort());
-                return model.brok.run(root, args, abort.signal).then((done) => ({ ...done, cancelled: token.isCancellationRequested }));
+                return model.brok
+                    .run(root, args, abort.signal, (message) => progress.report({ message }))
+                    .then((done) => ({ ...done, cancelled: token.isCancellationRequested }));
             },
         );
         if (result.cancelled) {
@@ -311,7 +322,8 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     );
 
     // ---------------------------------------------------------------- service, setup, shards
-    register('brokspace.setup', async () => {
+    let settingUp: Promise<boolean> | undefined;
+    const setupWorkspace = async (): Promise<boolean> => {
         let withAgentFiles = false;
         const root = model.root;
         if (root) {
@@ -343,6 +355,16 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             }
         }
         return runInOutput(t('Setting up Brokspace'), setupArgs(withAgentFiles), t('Brokspace is ready.'), true);
+    };
+    register('brokspace.setup', () => {
+        settingUp ??= (async () => {
+            chat.setBusy('setup');
+            return setupWorkspace();
+        })().finally(() => {
+            settingUp = undefined;
+            chat.setBusy(undefined);
+        });
+        return settingUp;
     });
     register('brokspace.start', () => runQuiet(['start'], t('Brokspace started.')));
     register('brokspace.stop', () => runQuiet(['stop'], t('Brokspace stopped.')));
@@ -472,6 +494,39 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             .then((choice) => choice === setUp && vscode.commands.executeCommand('brokspace.setup'));
     };
 
+    /** Says why the brok that is there cannot be used, with the way out. */
+    const reportUnusable = (info: BrokInfo) => {
+        const runtime = t('Get the Runtime');
+        const guide = t('Install Guide');
+        void vscode.window
+            .showErrorMessage(
+                info.missingRuntime
+                    ? t('brok cannot start: Windows is missing the Microsoft Visual C++ Redistributable (x64).')
+                    : t('brok does not start ({0}): {1}', info.path, info.error ?? ''),
+                ...(info.missingRuntime ? [runtime, guide] : [guide]),
+            )
+            .then((choice) => {
+                if (choice === runtime) {
+                    void vscode.env.openExternal(vscode.Uri.parse(VC_RUNTIME_URL));
+                } else if (choice === guide) {
+                    void vscode.commands.executeCommand('brokspace.installHelp');
+                }
+            });
+    };
+
+    register('brokspace.checkBrok', async () => {
+        const state = await model.reloadBrok();
+        if (state.kind === 'no-brok') {
+            if (state.info.broken) {
+                reportUnusable(state.info);
+            } else {
+                void vscode.window.showWarningMessage(t('brok was not found yet. Install it, then check again.'));
+            }
+        } else if (state.kind !== 'loading' && state.info?.version) {
+            void vscode.window.showInformationMessage(t('Found brok {0} at {1}.', state.info.version, state.info.path));
+        }
+    });
+
     // Download brok on first use, only with the user's consent and never over an existing install.
     let installing: Promise<boolean> | undefined;
     const installBrokCommand = (): Promise<boolean> => {
@@ -496,6 +551,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
                 return false;
             }
             try {
+                chat.setBusy('install');
                 const installed = await vscode.window.withProgress(
                     { location: vscode.ProgressLocation.Notification, title: t('Downloading brok'), cancellable: true },
                     async (progress, token) => {
@@ -523,7 +579,14 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
                         });
                     },
                 );
-                await model.reloadBrok();
+                const state = await model.reloadBrok();
+                // Back to the checklist, at the step that follows (or at what is wrong).
+                chat.resumeGuide();
+                chat.show();
+                if (state.kind === 'no-brok') {
+                    reportUnusable(state.info);
+                    return false;
+                }
                 offerAgentSetup(t('brok {0} and brok-agent {1} installed.', installed.tag, installed.agent.tag));
                 return true;
             } catch (error) {
@@ -554,6 +617,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             }
         })().finally(() => {
             installing = undefined;
+            chat.setBusy(undefined);
         });
         return installing;
     };
@@ -577,6 +641,10 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             if (choice === add) {
                 await installBrokCommand();
             }
+            return;
+        }
+        if (state.kind === 'no-brok' && state.info.broken) {
+            reportUnusable(state.info);
             return;
         }
         if (state.kind !== 'no-brok' || context.globalState.get<boolean>('brokspace.skipInstallPrompt')) {
@@ -698,9 +766,9 @@ function statusBar(model: BrokspaceModel): vscode.Disposable {
                 item.tooltip = t('This folder has no Brokspace workspace yet. Click to set it up.');
                 break;
             case 'no-brok':
-                item.text = `$(warning) ${t('brok not found')}`;
-                item.tooltip = t('Install brok to use Brokspace. Click for the options.');
-                item.command = 'brokspace.installBrok';
+                item.text = `$(warning) ${state.info.broken ? t('brok does not start') : t('brok not found')}`;
+                item.tooltip = t('Install brok to use Brokspace. Click for the steps.');
+                item.command = 'brokspace.getStarted';
                 item.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
                 break;
             case 'outdated':
