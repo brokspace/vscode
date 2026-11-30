@@ -6,6 +6,14 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A **Meta Workspace** view in the sidebar lists the member repositories, whether each is searched, and how they relate. It appears only in a workspace with members ([#102](https://github.com/brokspace/vscode/issues/102)).
+
+### Fixed
+
+- A shard in the **Shards** view can be expanded again to show its permissions and topics.
+
 ## [0.6.3] - 2026-11-30
 
 ### Fixed

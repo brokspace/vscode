@@ -4,6 +4,7 @@
   "view.overview": "Visão Geral",
   "view.memory": "Memória",
   "view.links": "Workspaces Vinculados",
+  "view.members": "Meta Workspace",
   "view.shards": "Shards",
   "view.skills": "Skills",
   "welcome.noFolder": "O Brokspace trabalha na pasta que você abre: um repositório ou uma pasta com vários.\n[Abrir Pasta](command:workbench.action.files.openFolder)",

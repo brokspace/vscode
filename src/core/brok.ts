@@ -19,6 +19,7 @@ import type {
     Memory,
     MemoryInput,
     MemoryScope,
+    Relationship,
     SearchHit,
     ShardDetails,
     ShardManifest,
@@ -105,6 +106,12 @@ export class Brok {
         const args = ['search', '--json', '-n', String(limit), '--', query];
         const result = await this.json<{ hits: SearchHit[] }>(root, args, signal);
         return result.hits ?? [];
+    }
+
+    /** How the Meta Workspace members relate to each other. */
+    async relationships(root: string): Promise<Relationship[]> {
+        const result = await this.json<{ relationships?: Relationship[] }>(root, ['workspace', 'list', '--json']);
+        return result.relationships ?? [];
     }
 
     skills(root: string): Promise<SkillInfo[]> {
