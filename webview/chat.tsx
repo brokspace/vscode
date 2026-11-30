@@ -177,6 +177,13 @@ export function ChatApp({
         ['pick', '@files', t('Files you pick'), 'files'],
     ];
     const at = /(^|\s)@([a-z]*)$/i.exec(draft);
+    /** Why a source cannot be attached right now; `undefined` when it can. */
+    const unavailable = (source: ContextSource): string | undefined => {
+        if (source === 'selection') {
+            return editor.selection ? undefined : t('Nothing is selected');
+        }
+        return (source === 'file' || source === 'diagnostics') && !editor.file ? t('No file of this folder is open') : undefined;
+    };
     const attachNow = (source: ContextSource) => {
         host.post({ type: 'context/add', source });
         setDraft(at ? draft.slice(0, draft.length - at[0].length) + at[1] : draft);
@@ -288,7 +295,6 @@ export function ChatApp({
                 <span className="bk-chat-title" title={host.root ?? 'Brokspace'}>
                     {folder ?? 'Brokspace'}
                 </span>
-                <ModelPill host={host} model={llm} busy={running} onOpenSettings={openSettings} onIndexOnly={() => suggest('/search ')} />
                 <span className="bk-spacer" />
                 <PopMenu
                     label={t('Tools: search, memories, skills and more')}
@@ -453,42 +459,29 @@ export function ChatApp({
                         aria-autocomplete="list"
                         aria-activedescendant={menu.length ? `bk-slash-${active}` : undefined}
                     />
-                    <div className="bk-composer-bar" role="group" aria-label={t('Attach context')}>
+                    <div className="bk-composer-bar">
                         <PopMenu
                             label={t('Add context: files, selection, Git changes, problems')}
                             triggerClassName="bk-context-button"
-                            trigger={
-                                <>
-                                    <span className={codicon('add')} aria-hidden="true" />
-                                    <span>{t('Context')}</span>
-                                </>
-                            }
+                            trigger={<span className={codicon('add')} aria-hidden="true" />}
                             items={sources.map(([source, , description, icon]) => ({
                                 id: source,
                                 icon,
                                 label: description,
-                                disabled: !ready,
+                                hint: unavailable(source),
+                                disabled: !ready || !!unavailable(source),
                                 run: () => host.post({ type: 'context/add', source }),
                             }))}
                             up
                         />
-                        <button
-                            type="button"
-                            className={`bk-icon-button ${codicon('file-code')}`}
-                            title={t('Attach the active file')}
-                            aria-label={t('Attach the active file')}
-                            disabled={!ready || !editor.file}
-                            onClick={() => host.post({ type: 'context/add', source: 'file' })}
-                        />
-                        <button
-                            type="button"
-                            className={`bk-icon-button ${codicon('list-selection')}`}
-                            title={t('Attach the selected code')}
-                            aria-label={t('Attach the selected code')}
-                            disabled={!ready || !editor.selection}
-                            onClick={() => host.post({ type: 'context/add', source: 'selection' })}
-                        />
                         <span className="bk-spacer" />
+                        <ModelPill
+                            host={host}
+                            model={llm}
+                            busy={running}
+                            onOpenSettings={openSettings}
+                            onIndexOnly={() => suggest('/search ')}
+                        />
                         {running ? (
                             <button
                                 type="button"

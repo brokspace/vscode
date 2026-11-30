@@ -27,9 +27,6 @@
   "Ask this question again": "Fazer esta pergunta de novo",
   "Ask your first question": "Faça sua primeira pergunta",
   "Attach": "Anexar",
-  "Attach context": "Anexar contexto",
-  "Attach the active file": "Anexar o arquivo ativo",
-  "Attach the selected code": "Anexar o código selecionado",
   "Attached context": "Contexto anexado",
   "Backends": "Backends",
   "Base URL": "URL base",
@@ -539,5 +536,7 @@
   "Global memories and your Obsidian vault are neither read nor written here.": "As memórias globais e o seu vault do Obsidian não são lidos nem gravados aqui.",
   "This workspace is isolated: global memories are off.": "Este workspace está isolado: as memórias globais estão desligadas.",
   "The handover document needs brok {0} or newer. Run \"brok upgrade\" in a terminal.": "O documento de entrega precisa do brok {0} ou mais novo. Execute \"brok upgrade\" em um terminal.",
-  "Brokspace could not write the handover document: {0}": "O Brokspace não conseguiu escrever o documento de entrega: {0}"
+  "Brokspace could not write the handover document: {0}": "O Brokspace não conseguiu escrever o documento de entrega: {0}",
+  "Nothing is selected": "Nada está selecionado",
+  "No file of this folder is open": "Nenhum arquivo desta pasta está aberto"
 }
