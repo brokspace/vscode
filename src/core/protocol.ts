@@ -18,6 +18,12 @@ export interface BrokInfo {
     version?: string;
     /** Why `brok` could not be used. */
     error?: string;
+    /** brok is there, and does not start. */
+    broken?: boolean;
+    /** Windows cannot start brok without the Microsoft Visual C++ Redistributable. */
+    missingRuntime?: boolean;
+    /** The platform brok would run on (`win32`, `darwin`, `linux`). */
+    platform?: string;
 }
 
 /** `brok status --json`. */

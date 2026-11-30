@@ -3,7 +3,7 @@
 import type * as React from 'react';
 import { checklist, indexingUnfinished, type Progress, type Step, type StepId } from '../src/core/onboarding';
 import { embeddedPercent } from '../src/core/readiness';
-import type { SettingsSection } from '../src/webview-protocol';
+import type { Busy, SettingsSection } from '../src/webview-protocol';
 import { codicon, type Host, t } from './host';
 
 const ICON: Record<Step['status'], string> = {
@@ -13,7 +13,21 @@ const ICON: Record<Step['status'], string> = {
     skipped: 'debug-step-over',
 };
 
-function title(id: StepId): string {
+/** The one-line installers, for who prefers a terminal. */
+function installCommand(platform: string | undefined): string {
+    switch (platform) {
+        case 'win32':
+            return 'irm https://raw.githubusercontent.com/brokspace/brok/main/scripts/install.ps1 | iex';
+        case 'darwin':
+            return 'brew install brokspace/brok/brok';
+        default:
+            return 'curl -fsSL https://raw.githubusercontent.com/brokspace/brok/main/scripts/install.sh | sh';
+    }
+}
+
+const VC_RUNTIME_URL = 'https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist';
+
+export function title(id: StepId): string {
     switch (id) {
         case 'local':
             return t('How your data is handled');
@@ -45,12 +59,14 @@ export function Onboarding({
     host,
     progress,
     mcpEnabled,
+    busy,
     onOpenSettings,
     onSuggest,
 }: {
     host: Host;
     progress: Progress;
     mcpEnabled: boolean;
+    busy?: Busy;
     onOpenSettings: (section?: SettingsSection) => void;
     onSuggest: (text: string) => void;
 }): React.ReactElement {
@@ -69,6 +85,83 @@ export function Onboarding({
     );
     const skip = (id: StepId) => button(t('Skip for now'), () => host.post({ type: 'onboarding/skip', step: id }), false);
 
+    const working = (text: string) => (
+        <p className="bk-progress" role="status">
+            <span className={`${codicon('loading')} codicon-modifier-spin`} aria-hidden="true" /> {text}
+        </p>
+    );
+    const checkAgain = () => button(t('Check again'), command('brokspace.checkBrok'), false);
+
+    const brokStep = (): React.ReactNode => {
+        if (busy === 'install') {
+            return working(t('Installing brok. Answer the dialog, then follow the progress in the notification.'));
+        }
+        const info = state.kind === 'no-brok' || state.kind === 'outdated' ? state.info : undefined;
+        if (info?.broken) {
+            return (
+                <>
+                    <p role="alert">
+                        {info.missingRuntime
+                            ? t(
+                                  'brok is here, but Windows cannot start it: the Microsoft Visual C++ Redistributable (x64) is missing. Install it, then check again.',
+                              )
+                            : t('brok is here, but it does not start: {0}', info.error ?? '')}
+                    </p>
+                    <p className="bk-onboarding-hint">
+                        <code>{info.path}</code>
+                    </p>
+                    <div className="bk-buttons">
+                        {info.missingRuntime && button(t('Get the Runtime'), () => host.openExternal(VC_RUNTIME_URL))}
+                        {button(t('Check again'), command('brokspace.checkBrok'), !info.missingRuntime)}
+                        {button(t('Download again'), command('brokspace.installBrok'), false)}
+                        {button(t('Install guide'), command('brokspace.installHelp'), false)}
+                    </div>
+                </>
+            );
+        }
+        if (state.kind === 'outdated') {
+            return (
+                <>
+                    <p>
+                        {t(
+                            'The brok found here is too old for this extension. Installing downloads a compatible brok and brok-agent, only after you confirm.',
+                        )}
+                    </p>
+                    <div className="bk-buttons">
+                        {button(t('Install brok'), command('brokspace.installBrok'))}
+                        {checkAgain()}
+                        {button(t('Install guide'), command('brokspace.installHelp'), false)}
+                    </div>
+                </>
+            );
+        }
+        const line = installCommand(info?.platform);
+        return (
+            <>
+                <p>{t('Brokspace runs through brok and brok-agent, which were not found on this machine. Choose one way:')}</p>
+                <ol className="bk-substeps">
+                    <li>
+                        <p>
+                            {t(
+                                'Let Brokspace do it: it downloads both from GitHub after you confirm, checks them and keeps them in the extension folder.',
+                            )}
+                        </p>
+                        <div className="bk-buttons">{button(t('Install brok'), command('brokspace.installBrok'))}</div>
+                    </li>
+                    <li>
+                        <p>{t('Or run this in a terminal, wait for it to finish, then check again:')}</p>
+                        <code className="bk-command">{line}</code>
+                        <div className="bk-buttons">
+                            {button(t('Copy command'), () => void host.rpc('copy', line), false)}
+                            {checkAgain()}
+                            {button(t('Install guide'), command('brokspace.installHelp'), false)}
+                        </div>
+                    </li>
+                </ol>
+            </>
+        );
+    };
+
     const body = (step: Step): React.ReactNode => {
         switch (step.id) {
             case 'local':
@@ -83,28 +176,7 @@ export function Onboarding({
                     </>
                 );
             case 'brok':
-                return (
-                    <>
-                        <p>
-                            {state.kind === 'outdated'
-                                ? t(
-                                      'The brok found here is too old for this extension. Installing downloads a compatible brok and brok-agent, only after you confirm.',
-                                  )
-                                : t(
-                                      'Brokspace runs through brok and brok-agent. Installing downloads both from GitHub after you confirm, checks them and keeps them in the extension folder.',
-                                  )}
-                        </p>
-                        <p className="bk-onboarding-hint">
-                            {t(
-                                'Offline, or you prefer a package manager? Use the install guide (Homebrew, APT or the release binary), then reload.',
-                            )}
-                        </p>
-                        <div className="bk-buttons">
-                            {button(t('Install brok'), command('brokspace.installBrok'))}
-                            {button(t('Install guide'), command('brokspace.installHelp'), false)}
-                        </div>
-                    </>
-                );
+                return brokStep();
             case 'folder':
                 return (
                     <>
@@ -113,6 +185,9 @@ export function Onboarding({
                     </>
                 );
             case 'workspace': {
+                if (busy === 'setup') {
+                    return working(t('Setting up this folder. Answer the dialog, then follow the progress in the notification.'));
+                }
                 const readiness = state.kind === 'ready' ? state.status.readiness : undefined;
                 if (indexingUnfinished(readiness)) {
                     const percent = embeddedPercent(readiness);
@@ -227,6 +302,9 @@ export function Onboarding({
                     </button>
                 )}
             </div>
+            {step.id === 'brok' && step.status === 'done' && state.kind !== 'loading' && 'info' in state && state.info?.version && (
+                <p className="bk-guide-detail">{t('brok {0} found at {1}.', state.info.version, state.info.path)}</p>
+            )}
             {(step.status === 'current' || (step.optional && step.status === 'todo')) && <div className="bk-guide-body">{body(step)}</div>}
         </li>
     );

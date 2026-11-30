@@ -4,14 +4,14 @@ import MarkdownIt from 'markdown-it';
 import * as React from 'react';
 import { type ActivityStep, duration } from '../src/core/activity';
 import { matchSlash, type SlashEntry, stepHistory } from '../src/core/composer';
-import { emptyProgress, isActive, type Progress } from '../src/core/onboarding';
+import { checklist, emptyProgress, isActive, type Progress } from '../src/core/onboarding';
 import type { SkillInfo } from '../src/core/protocol';
 import { cite, formatMs } from '../src/core/text';
-import type { ChatTurn, ContextChip, ContextSource, SettingsSection } from '../src/webview-protocol';
+import type { Busy, ChatTurn, ContextChip, ContextSource, SettingsSection } from '../src/webview-protocol';
 import { codicon, type Host, t } from './host';
 import { type MenuItem, PopMenu } from './menu';
 import { ModelPill } from './modelpill';
-import { Onboarding } from './onboarding';
+import { Onboarding, title as stepTitle } from './onboarding';
 
 // No raw HTML from the model; links open outside (see `onClick`).
 const markdown = new MarkdownIt({ html: false, linkify: true, breaks: false });
@@ -38,7 +38,10 @@ export function ChatApp({
     const [chips, setChips] = React.useState<{ items: ContextChip[]; limit: number }>({ items: [], limit: 0 });
     const [announcement, setAnnouncement] = React.useState('');
     const [, setState] = React.useState(host.state);
-    const [guide, setGuide] = React.useState<{ progress: Progress; mcpEnabled: boolean }>({ progress: emptyProgress(), mcpEnabled: true });
+    const [guide, setGuide] = React.useState<{ progress: Progress; mcpEnabled: boolean; busy?: Busy }>({
+        progress: emptyProgress(),
+        mcpEnabled: true,
+    });
     const [editor, setEditor] = React.useState<{ file?: string; selection: boolean; sendWith: 'enter' | 'ctrlEnter' }>({
         selection: false,
         sendWith: 'enter',
@@ -59,7 +62,7 @@ export function ChatApp({
                         setState(host.state);
                         break;
                     case 'onboarding/state':
-                        setGuide({ progress: msg.progress, mcpEnabled: msg.mcpEnabled });
+                        setGuide({ progress: msg.progress, mcpEnabled: msg.mcpEnabled, busy: msg.busy });
                         break;
                     case 'editor/state':
                         setEditor({ file: msg.file, selection: msg.selection, sendWith: msg.sendWith });
@@ -103,7 +106,10 @@ export function ChatApp({
     );
     // biome-ignore lint/correctness/useExhaustiveDependencies: scroll down whenever the conversation grows.
     React.useEffect(() => {
-        end.current?.scrollIntoView({ block: 'end' });
+        // An empty conversation starts at the top, where the checklist begins.
+        if (turns.length) {
+            end.current?.scrollIntoView({ block: 'end' });
+        }
     }, [turns, progress]);
     // biome-ignore lint/correctness/useExhaustiveDependencies: focus on opening, and each time the chat is asked for.
     React.useEffect(() => {
@@ -114,6 +120,10 @@ export function ChatApp({
     // Asked for again, the checklist shows above the conversation too.
     const guiding = isActive(host.state, guide.progress) && (turns.length === 0 || guide.progress.reopened);
     const ready = host.state.kind === 'ready';
+    const steps = checklist(host.state, guide.progress, guide.mcpEnabled);
+    const nextStep = steps.find((step) => step.status === 'current');
+    const required = steps.filter((step) => !step.optional);
+    const resumeGuide = () => host.post({ type: 'onboarding/reopen' });
     const send = (text: string) => {
         if (!text.trim() || running) {
             return;
@@ -264,6 +274,7 @@ export function ChatApp({
         { id: 'shards', icon: 'package', label: t('Shards'), run: command('brokspace.shards.focus') },
         { id: 'overview', icon: 'dashboard', label: t('Overview'), divider: true, run: command('brokspace.overview.focus') },
         { id: 'doctor', icon: 'pulse', label: t('Check the setup'), run: command('brokspace.doctor') },
+        { id: 'guide', icon: 'checklist', label: t('Getting started'), run: resumeGuide },
         ...(onOpenSettings
             ? [{ id: 'editor', icon: 'multiple-windows', label: t('Open chat in the editor'), run: command('brokspace.openChatInEditor') }]
             : []),
@@ -310,15 +321,33 @@ export function ChatApp({
                         host={host}
                         progress={guide.progress}
                         mcpEnabled={guide.mcpEnabled}
+                        busy={guide.busy}
                         onOpenSettings={openSettings}
                         onSuggest={(text) => suggest(text)}
                     />
                 )}
-                {!ready && !guiding && (
+                {host.state.kind === 'loading' && (
+                    <div className="bk-chat-empty">
+                        <p>
+                            <span className={`${codicon('loading')} codicon-modifier-spin`} aria-hidden="true" /> {t('Checking brok…')}
+                        </p>
+                    </div>
+                )}
+                {!ready && !guiding && host.state.kind !== 'loading' && (
                     <div className="bk-chat-empty">
                         <p>{t('Brokspace is not ready in this folder yet.')}</p>
-                        <button type="button" className="bk-button" onClick={() => host.command('workbench.view.extension.brokspace')}>
-                            {t('Open Brokspace')}
+                        {nextStep && (
+                            <p className="bk-muted">
+                                {t(
+                                    '{0} of {1} done. Next: {2}',
+                                    required.filter((step) => step.status === 'done').length,
+                                    required.length,
+                                    stepTitle(nextStep.id),
+                                )}
+                            </p>
+                        )}
+                        <button type="button" className="bk-button" onClick={resumeGuide}>
+                            {t('Continue setup')}
                         </button>
                     </div>
                 )}
@@ -388,95 +417,98 @@ export function ChatApp({
                 </div>
             )}
 
-            <form
-                className="bk-composer"
-                onSubmit={(e) => {
-                    e.preventDefault();
-                    send(draft);
-                }}
-            >
-                {chips.items.length > 0 && (
-                    <ul className="bk-chips" aria-label={t('Context for your next question')}>
-                        {chips.items.map((chip) => (
-                            <Chip key={chip.id} chip={chip} host={host} />
-                        ))}
-                    </ul>
-                )}
-                <textarea
-                    ref={input}
-                    rows={Math.min(8, Math.max(2, draft.split('\n').length))}
-                    value={draft}
-                    disabled={!ready}
-                    placeholder={t('Ask a question, / for commands, @ for context')}
-                    aria-label={t('Ask Brokspace')}
-                    onChange={(e) => {
-                        setDraft(e.currentTarget.value);
-                        setPick(0);
-                        setMenuClosed(false);
-                        setRecall(undefined);
+            {/* Nothing can be asked before setup: the checklist gets the room. */}
+            {(ready || turns.length > 0) && (
+                <form
+                    className="bk-composer"
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        send(draft);
                     }}
-                    onKeyDown={keyDown}
-                    role="combobox"
-                    aria-expanded={menu.length > 0}
-                    aria-controls="bk-slash-menu"
-                    aria-autocomplete="list"
-                    aria-activedescendant={menu.length ? `bk-slash-${active}` : undefined}
-                />
-                <div className="bk-composer-bar" role="group" aria-label={t('Attach context')}>
-                    <PopMenu
-                        label={t('Add context: files, selection, Git changes, problems')}
-                        triggerClassName="bk-context-button"
-                        trigger={
-                            <>
-                                <span className={codicon('add')} aria-hidden="true" />
-                                <span>{t('Context')}</span>
-                            </>
-                        }
-                        items={sources.map(([source, , description, icon]) => ({
-                            id: source,
-                            icon,
-                            label: description,
-                            disabled: !ready,
-                            run: () => host.post({ type: 'context/add', source }),
-                        }))}
-                        up
+                >
+                    {chips.items.length > 0 && (
+                        <ul className="bk-chips" aria-label={t('Context for your next question')}>
+                            {chips.items.map((chip) => (
+                                <Chip key={chip.id} chip={chip} host={host} />
+                            ))}
+                        </ul>
+                    )}
+                    <textarea
+                        ref={input}
+                        rows={Math.min(8, Math.max(2, draft.split('\n').length))}
+                        value={draft}
+                        disabled={!ready}
+                        placeholder={t('Ask a question, / for commands, @ for context')}
+                        aria-label={t('Ask Brokspace')}
+                        onChange={(e) => {
+                            setDraft(e.currentTarget.value);
+                            setPick(0);
+                            setMenuClosed(false);
+                            setRecall(undefined);
+                        }}
+                        onKeyDown={keyDown}
+                        role="combobox"
+                        aria-expanded={menu.length > 0}
+                        aria-controls="bk-slash-menu"
+                        aria-autocomplete="list"
+                        aria-activedescendant={menu.length ? `bk-slash-${active}` : undefined}
                     />
-                    <button
-                        type="button"
-                        className={`bk-icon-button ${codicon('file-code')}`}
-                        title={t('Attach the active file')}
-                        aria-label={t('Attach the active file')}
-                        disabled={!ready || !editor.file}
-                        onClick={() => host.post({ type: 'context/add', source: 'file' })}
-                    />
-                    <button
-                        type="button"
-                        className={`bk-icon-button ${codicon('list-selection')}`}
-                        title={t('Attach the selected code')}
-                        aria-label={t('Attach the selected code')}
-                        disabled={!ready || !editor.selection}
-                        onClick={() => host.post({ type: 'context/add', source: 'selection' })}
-                    />
-                    <span className="bk-spacer" />
-                    {running ? (
+                    <div className="bk-composer-bar" role="group" aria-label={t('Attach context')}>
+                        <PopMenu
+                            label={t('Add context: files, selection, Git changes, problems')}
+                            triggerClassName="bk-context-button"
+                            trigger={
+                                <>
+                                    <span className={codicon('add')} aria-hidden="true" />
+                                    <span>{t('Context')}</span>
+                                </>
+                            }
+                            items={sources.map(([source, , description, icon]) => ({
+                                id: source,
+                                icon,
+                                label: description,
+                                disabled: !ready,
+                                run: () => host.post({ type: 'context/add', source }),
+                            }))}
+                            up
+                        />
                         <button
                             type="button"
-                            className={`bk-send ${codicon('debug-stop')}`}
-                            title={t('Stop')}
-                            aria-label={t('Stop')}
-                            onClick={() => host.post({ type: 'chat/cancel' })}
+                            className={`bk-icon-button ${codicon('file-code')}`}
+                            title={t('Attach the active file')}
+                            aria-label={t('Attach the active file')}
+                            disabled={!ready || !editor.file}
+                            onClick={() => host.post({ type: 'context/add', source: 'file' })}
                         />
-                    ) : (
                         <button
-                            type="submit"
-                            className={`bk-send ${codicon('send')}`}
-                            title={t('Send')}
-                            aria-label={t('Send')}
-                            disabled={!draft.trim() || !ready}
+                            type="button"
+                            className={`bk-icon-button ${codicon('list-selection')}`}
+                            title={t('Attach the selected code')}
+                            aria-label={t('Attach the selected code')}
+                            disabled={!ready || !editor.selection}
+                            onClick={() => host.post({ type: 'context/add', source: 'selection' })}
                         />
-                    )}
-                </div>
-            </form>
+                        <span className="bk-spacer" />
+                        {running ? (
+                            <button
+                                type="button"
+                                className={`bk-send ${codicon('debug-stop')}`}
+                                title={t('Stop')}
+                                aria-label={t('Stop')}
+                                onClick={() => host.post({ type: 'chat/cancel' })}
+                            />
+                        ) : (
+                            <button
+                                type="submit"
+                                className={`bk-send ${codicon('send')}`}
+                                title={t('Send')}
+                                aria-label={t('Send')}
+                                disabled={!draft.trim() || !ready}
+                            />
+                        )}
+                    </div>
+                </form>
+            )}
         </div>
     );
 }

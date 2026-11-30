@@ -748,6 +748,28 @@ body.page-settings #root {
 .bk-guide-body p {
     margin: 0 0 6px;
 }
+.bk-guide-detail {
+    margin: 0 0 0 22px;
+    color: var(--vscode-descriptionForeground);
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+}
+.bk-substeps {
+    margin: 0;
+    padding-left: 18px;
+}
+.bk-substeps li {
+    margin-bottom: 8px;
+}
+.bk-command {
+    display: block;
+    margin-bottom: 6px;
+    padding: 4px 6px;
+    border-radius: 3px;
+    background: var(--vscode-textCodeBlock-background);
+    overflow-wrap: anywhere;
+    user-select: all;
+}
 .bk-onboarding .bk-buttons {
     display: flex;
     flex-wrap: wrap;

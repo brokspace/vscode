@@ -79,7 +79,10 @@ export function checklist(state: BrokspaceState, progress: Progress, mcpEnabled 
     const done: Record<StepId, boolean> = {
         local: progress.acknowledged,
         brok: state.kind !== 'loading' && state.kind !== 'no-brok' && state.kind !== 'outdated',
-        folder: state.kind !== 'loading' && state.kind !== 'no-folder',
+        folder:
+            state.kind === 'no-brok' || state.kind === 'outdated'
+                ? state.folder !== false
+                : state.kind !== 'loading' && state.kind !== 'no-folder',
         // Set up and then cancelled: the folder is readable, and indexing still waits to be finished.
         workspace: ready && !indexingUnfinished(status?.readiness),
         // A configured model that brok reports unusable still needs the user (brok 0.13 and newer).

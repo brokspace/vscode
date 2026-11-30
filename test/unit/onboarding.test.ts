@@ -114,3 +114,15 @@ test('stored progress ignores garbage', () => {
     assert.deepEqual(readProgress({ version: 2 }), emptyProgress());
     assert.deepEqual(readProgress({ version: 1, acknowledged: true, skipped: ['model', 'nope', 3] }).skipped, ['model']);
 });
+
+test('brok is checked before a folder is open', () => {
+    const progress = { ...emptyProgress(), acknowledged: true };
+    const missing = { found: false, path: 'brok' };
+    const without = checklist({ kind: 'no-brok', info: missing, folder: false }, progress);
+    assert.equal(status(without, 'brok'), 'current');
+    assert.equal(status(without, 'folder'), 'todo');
+    assert.equal(status(checklist({ kind: 'no-brok', info: missing, folder: true }, progress), 'folder'), 'done');
+    const installed = checklist({ kind: 'no-folder', info }, progress);
+    assert.equal(status(installed, 'brok'), 'done');
+    assert.equal(status(installed, 'folder'), 'current');
+});

@@ -95,7 +95,7 @@ This is the only network access the extension itself makes; everything else goes
 
 ## Getting started
 
-1. Install brok, then this extension.
+1. Install this extension. It offers to download brok, or use a brok you installed yourself.
 2. Open a folder and run **Brokspace: Set Up Workspace** from the Brokspace sidebar or
    the Command Palette. It creates `.brokspace/brok.yml`, indexes the folder
    and starts brok.
@@ -103,7 +103,9 @@ This is the only network access the extension itself makes; everything else goes
 
 With brok 0.13 or newer, the status bar tooltip shows what works and suggests the next step.
 
-The chat walks you through this with a checklist (**Brokspace: Get Started** shows it again). A model is optional: without one, search and answers from the index still work.
+The chat walks you through this with a checklist, including installing brok: let the extension download it, or run the terminal command it shows and select **Check again**. Closed it? **Continue setup** in the chat, **Tools → Getting started** or **Brokspace: Get Started** bring it back. A model is optional: without one, search and answers from the index still work.
+
+On Windows, brok needs the [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (x64). Most machines have it; the checklist says so when it is missing.
 
 Something wrong? **Brokspace: Doctor** shows `brok doctor`, and
 **Brokspace: Report a Bug** opens a prefilled GitHub issue with the

@@ -6,6 +6,22 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-11-30
+
+### Fixed
+
+- A closed getting-started checklist can be brought back: the chat says what is next and offers **Continue setup**, also after a restart, and **Tools → Getting started** opens it. The **Open Brokspace** button it replaces did nothing.
+- A brok that is installed but does not start is reported with the reason, instead of leaving the checklist on **Install brok**. On Windows, a missing Microsoft Visual C++ Redistributable is named, with a link to get it.
+- brok installed from a terminal while the editor is open is found by **Check again**.
+- After a download, the checklist moves to the next step even when a status check was already running.
+- Opening a folder no longer starts the checklist over.
+- Without a folder open, the checklist says whether brok is installed; it showed it as done without looking.
+
+### Changed
+
+- **Install brok** is a guide: let the extension download it, or copy the terminal command for your system, then check again. A finished step shows the version and path found.
+- Installing and setting up show that they are under way, in the checklist and with brok's latest line in the notification.
+
 ## [0.6.2] - 2026-11-28
 
 ### Fixed
