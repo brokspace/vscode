@@ -96,6 +96,13 @@
           "visibility": "collapsed"
         },
         {
+          "id": "brokspace.members",
+          "name": "%view.members%",
+          "icon": "media/mark.svg",
+          "visibility": "collapsed",
+          "when": "brokspace.memberCount > 0"
+        },
+        {
           "id": "brokspace.shards",
           "name": "%view.shards%",
           "icon": "media/mark.svg",

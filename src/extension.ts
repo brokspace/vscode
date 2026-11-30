@@ -22,7 +22,7 @@ import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
 import { searchWorkspace } from './search';
 import { readinessLines, stepLabel } from './status';
-import { type Item, kindIcon, LinksTree, MemoryTree, OverviewTree, ShardsTree, SkillsTree } from './views';
+import { type Item, kindIcon, LinksTree, MembersTree, MemoryTree, OverviewTree, ShardsTree, SkillsTree } from './views';
 import type { SettingsSection } from './webview-protocol';
 import { ChatPanel, SettingsPanel } from './webviews';
 
@@ -49,6 +49,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         vscode.window.registerTreeDataProvider('brokspace.overview', new OverviewTree(model)),
         vscode.window.registerTreeDataProvider('brokspace.memory', new MemoryTree(model, memory)),
         vscode.window.registerTreeDataProvider('brokspace.links', new LinksTree(model)),
+        vscode.window.registerTreeDataProvider('brokspace.members', new MembersTree(model)),
         vscode.window.registerTreeDataProvider('brokspace.shards', new ShardsTree(model)),
         vscode.window.registerTreeDataProvider('brokspace.skills', new SkillsTree(model)),
     );

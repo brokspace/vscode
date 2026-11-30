@@ -4,6 +4,7 @@
   "view.overview": "Overview",
   "view.memory": "Memory",
   "view.links": "Linked Workspaces",
+  "view.members": "Meta Workspace",
   "view.shards": "Shards",
   "view.skills": "Skills",
   "welcome.noFolder": "Brokspace works on the folder you open: one repository or a folder of several.\n[Open Folder](command:workbench.action.files.openFolder)",
