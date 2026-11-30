@@ -29,6 +29,10 @@ import type {
 const EXE = process.platform === 'win32' ? 'brok.exe' : 'brok';
 /** Output larger than this is cut (search results with whole chunks can be big). */
 const MAX_BUFFER = 32 * 1024 * 1024;
+/** `brok --version` answers at once; the first run of a new download can wait on an antivirus scan. */
+const VERSION_TIMEOUT_MS = 60_000;
+/** Exit codes of Windows for a missing DLL (0xC0000135) and a too old one (0xC0000139). */
+const MISSING_DLL = [3221225781, 3221225785];
 
 /**
  * Finds `brok`: the configured path, `BROK_PATH`, then the usual install
@@ -85,10 +89,10 @@ export class Brok {
 
     async info(): Promise<BrokInfo> {
         try {
-            const { stdout } = await this.exec(os.homedir(), ['--version']);
-            return { found: true, path: this.executable, version: stdout.trim().split(/\s+/).pop() };
+            const { stdout } = await this.exec(os.homedir(), ['--version'], undefined, undefined, VERSION_TIMEOUT_MS);
+            return { found: true, path: this.executable, version: stdout.trim().split(/\s+/).pop(), platform: process.platform };
         } catch (error) {
-            return { found: false, path: this.executable, error: message(error) };
+            return { found: false, path: this.executable, platform: process.platform, ...startFailure(error) };
         }
     }
 
@@ -292,10 +296,10 @@ export class Brok {
         return stdout.trim();
     }
 
-    /** Any other command; never throws, the exit code says how it went. */
-    run(root: string, args: string[], signal?: AbortSignal): Promise<CommandResult> {
+    /** Any other command; never throws, the exit code says how it went. `onLine` follows its output. */
+    run(root: string, args: string[], signal?: AbortSignal, onLine?: (line: string) => void): Promise<CommandResult> {
         return new Promise((resolve) => {
-            execFile(
+            const child = execFile(
                 this.executable,
                 args,
                 { cwd: root, env: env(), maxBuffer: MAX_BUFFER, windowsHide: true, signal },
@@ -304,6 +308,16 @@ export class Brok {
                     resolve({ code, stdout, stderr: stderr || (error && !stdout ? error.message : '') });
                 },
             );
+            if (onLine) {
+                for (const stream of [child.stdout, child.stderr]) {
+                    stream?.on('data', (data) => {
+                        const line = lastLine(String(data));
+                        if (line) {
+                            onLine(line);
+                        }
+                    });
+                }
+            }
         });
     }
 
@@ -313,17 +327,24 @@ export class Brok {
     }
 
     /** Runs brok; `input` goes to its stdin. */
-    protected exec(cwd: string, args: string[], input?: string, signal?: AbortSignal): Promise<{ stdout: string; stderr: string }> {
+    protected exec(
+        cwd: string,
+        args: string[],
+        input?: string,
+        signal?: AbortSignal,
+        timeout?: number,
+    ): Promise<{ stdout: string; stderr: string }> {
         return new Promise((resolve, reject) => {
             const child = execFile(
                 this.executable,
                 args,
-                { cwd, env: env(), maxBuffer: MAX_BUFFER, windowsHide: true, signal },
+                { cwd, env: env(), maxBuffer: MAX_BUFFER, windowsHide: true, signal, timeout },
                 (error, stdout, stderr) => {
                     if (signal?.aborted) {
                         reject(new CancelledError());
                     } else if (error) {
-                        reject(new Error(cleanError(stderr) || error.message));
+                        // The cause keeps the exit code, which says why a program did not start.
+                        reject(new Error(cleanError(stderr) || error.message, { cause: error }));
                     } else {
                         resolve({ stdout, stderr });
                     }
@@ -334,6 +355,31 @@ export class Brok {
             }
         });
     }
+}
+
+/** Why `brok --version` failed: nothing to run, or a brok that does not start. */
+export function startFailure(error: unknown): { error: string; broken?: boolean; missingRuntime?: boolean } {
+    const cause = ((error as { cause?: unknown })?.cause ?? error) as { code?: unknown; killed?: boolean };
+    if (cause?.code === 'ENOENT') {
+        return { error: message(error) };
+    }
+    if (typeof cause?.code === 'number' && MISSING_DLL.includes(cause.code)) {
+        return { error: `exit code 0x${cause.code.toString(16).toUpperCase()}`, broken: true, missingRuntime: true };
+    }
+    if (cause?.killed) {
+        return { error: `no answer within ${VERSION_TIMEOUT_MS / 1000} seconds`, broken: true };
+    }
+    return { error: message(error), broken: true };
+}
+
+/** The last line with text of a piece of output, short enough for a notification. */
+export function lastLine(output: string): string | undefined {
+    const line = output
+        .split(/[\r\n]+/)
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .pop();
+    return line && line.length > 100 ? `${line.slice(0, 99)}…` : line;
 }
 
 /** A cancelled answer. */

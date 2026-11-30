@@ -27,12 +27,14 @@ import { cite, parseRequest, type SessionTurn } from './core/text';
 import type { MemoryStore } from './memory';
 import type { BrokspaceModel } from './model';
 import { openHit } from './search';
-import type { ChatTurn, ContextSource, HostMessage, Page, SettingsSection, ShowOptions, WebviewMessage } from './webview-protocol';
+import type { Busy, ChatTurn, ContextSource, HostMessage, Page, SettingsSection, ShowOptions, WebviewMessage } from './webview-protocol';
 
 const t = vscode.l10n.t;
 
 const HISTORY_KEY = 'brokspace.chat.history';
 const ONBOARDING_KEY = 'brokspace.onboarding';
+/** Read once, in any folder: opening a folder must not start the checklist over. */
+const ACKNOWLEDGED_KEY = 'brokspace.acknowledged';
 
 /** Shared by both webviews: RPC with brok, commands, opening files and links. */
 abstract class BrokspaceWebview implements vscode.Disposable {
@@ -241,6 +243,7 @@ export class ChatPanel extends BrokspaceWebview {
         super(context, model, memory, 'chat', t('Brokspace Chat'));
         this.history = readHistory(context.workspaceState.get(HISTORY_KEY));
         this.progress = readProgress(context.workspaceState.get(ONBOARDING_KEY));
+        this.progress.acknowledged ||= context.globalState.get(ACKNOWLEDGED_KEY) === true;
         this.disposables.push(
             vscode.window.onDidChangeActiveTextEditor(() => this.postEditor()),
             vscode.window.onDidChangeTextEditorSelection(() => this.postEditor()),
@@ -265,6 +268,19 @@ export class ChatPanel extends BrokspaceWebview {
     getStarted(): void {
         this.updateProgress({ dismissed: false, skipped: [], reopened: true });
     }
+
+    /** Brings back a closed checklist where it stopped. */
+    resumeGuide(): void {
+        this.updateProgress({ dismissed: false, reopened: true });
+    }
+
+    /** Shows in the checklist that one of its actions is under way. */
+    setBusy(busy: Busy | undefined): void {
+        this.busy = busy;
+        this.postOnboarding();
+    }
+
+    private busy: Busy | undefined;
 
     /** Starts a new conversation (the command, the composer's button). */
     newChat(): void {
@@ -426,7 +442,7 @@ export class ChatPanel extends BrokspaceWebview {
 
     protected postOnboarding(): void {
         const mcpEnabled = vscode.workspace.getConfiguration('brokspace').get<boolean>('mcp.enabled', true);
-        this.post({ type: 'onboarding/state', progress: this.progress, mcpEnabled });
+        this.post({ type: 'onboarding/state', progress: this.progress, mcpEnabled, busy: this.busy });
     }
 
     protected updateProgress(patch: Partial<Progress>): void {
@@ -499,6 +515,7 @@ export class ChatPanel extends BrokspaceWebview {
                 this.reset();
                 return;
             case 'onboarding/acknowledge':
+                void this.context.globalState.update(ACKNOWLEDGED_KEY, true);
                 this.updateProgress({ acknowledged: true });
                 return;
             case 'onboarding/skip':
@@ -511,7 +528,7 @@ export class ChatPanel extends BrokspaceWebview {
                 this.updateProgress({ dismissed: true, reopened: false });
                 return;
             case 'onboarding/reopen':
-                this.getStarted();
+                this.resumeGuide();
                 return;
         }
     }

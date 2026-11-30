@@ -12,12 +12,16 @@ import type { BrokInfo, BrokStatus, BugInput, Memory, SourceRef } from './core/p
 
 export type BrokspaceState =
     | { kind: 'loading' }
-    | { kind: 'no-folder' }
-    | { kind: 'no-brok'; info: BrokInfo }
-    | { kind: 'outdated'; info: BrokInfo }
+    | { kind: 'no-folder'; info?: BrokInfo }
+    /** `folder`: whether a folder is open (assumed when absent). */
+    | { kind: 'no-brok'; info: BrokInfo; folder?: boolean }
+    | { kind: 'outdated'; info: BrokInfo; folder?: boolean }
     | { kind: 'not-initialized'; info: BrokInfo }
     | { kind: 'ready'; info: BrokInfo; status: BrokStatus }
     | { kind: 'error'; info: BrokInfo; message: string };
+
+/** An action of the checklist that is under way. */
+export type Busy = 'install' | 'setup';
 
 export type Page = 'settings' | 'chat' | 'workspace';
 
@@ -80,7 +84,7 @@ export type HostMessage =
     | { type: 'chat/chunk'; id: string; text: string }
     | { type: 'chat/steps'; id: string; steps: ActivityStep[] }
     | { type: 'chat/done'; turn: ChatTurn }
-    | { type: 'onboarding/state'; progress: Progress; mcpEnabled: boolean; busy?: 'setup' };
+    | { type: 'onboarding/state'; progress: Progress; mcpEnabled: boolean; busy?: Busy };
 
 export type WebviewMessage =
     | { type: 'ready' }

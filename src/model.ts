@@ -62,11 +62,22 @@ export class BrokspaceModel implements vscode.Disposable {
     }
 
     /** Looks for brok again (after an install, or when `brokspace.brokPath` changed). */
-    reloadBrok(): Promise<BrokspaceState> {
+    async reloadBrok(): Promise<BrokspaceState> {
         this._brok.dispose();
         this._brok = this.createBrok();
+        // A refresh already under way looked at the previous brok: let it end, then look again.
+        await this.refreshing?.catch(() => undefined);
         this.info = undefined;
         return this.refresh();
+    }
+
+    /** An install since the last look (from a terminal, say) can put brok somewhere new. */
+    protected locateBrok(): void {
+        const found = this.createBrok();
+        if (found.executable !== this._brok.executable) {
+            this._brok.dispose();
+            this._brok = found;
+        }
     }
 
     dispose(): void {
@@ -106,25 +117,27 @@ export class BrokspaceModel implements vscode.Disposable {
 
     protected async doRefresh(): Promise<BrokspaceState> {
         const root = this.root;
+        if (!this.info) {
+            this.locateBrok();
+        }
+        this.info ??= await this._brok.info();
+        const info = this.info;
         let state: BrokspaceState;
-        if (!root) {
-            state = { kind: 'no-folder' };
+        // brok comes first: whether it works is worth knowing before any folder is open.
+        if (!info.found) {
+            this.info = undefined; // look again next time: brok may get installed
+            state = { kind: 'no-brok', info, folder: !!root };
+        } else if (!isAtLeast(info.version, MINIMUM_BROK_VERSION)) {
+            this.info = undefined; // look again after `brok upgrade`
+            state = { kind: 'outdated', info, folder: !!root };
+        } else if (!root) {
+            state = { kind: 'no-folder', info };
         } else {
-            this.info ??= await this._brok.info();
-            const info = this.info;
-            if (!info.found) {
-                this.info = undefined; // look again next time: brok may get installed
-                state = { kind: 'no-brok', info };
-            } else if (!isAtLeast(info.version, MINIMUM_BROK_VERSION)) {
-                this.info = undefined; // look again after `brok upgrade`
-                state = { kind: 'outdated', info };
-            } else {
-                try {
-                    const status = await this._brok.status(root);
-                    state = status.initialized ? { kind: 'ready', info, status } : { kind: 'not-initialized', info };
-                } catch (error) {
-                    state = { kind: 'error', info, message: message(error) };
-                }
+            try {
+                const status = await this._brok.status(root);
+                state = status.initialized ? { kind: 'ready', info, status } : { kind: 'not-initialized', info };
+            } catch (error) {
+                state = { kind: 'error', info, message: message(error) };
             }
         }
         this._state = state;
