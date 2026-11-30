@@ -635,6 +635,35 @@ body.page-settings #root {
     color: inherit;
 }
 
+.bk-slash-title {
+    padding: 0 var(--bk-space-2) var(--bk-space-1);
+    color: var(--vscode-descriptionForeground);
+    font-size: 0.85em;
+    text-transform: uppercase;
+}
+
+.bk-slash-item code {
+    display: flex;
+    align-items: center;
+    gap: var(--bk-space-1);
+    overflow-wrap: anywhere;
+}
+
+.bk-slash-item code .codicon {
+    flex: none;
+}
+
+.bk-slash-note {
+    padding: 0 var(--bk-space-2);
+    color: var(--vscode-descriptionForeground);
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+}
+
+.bk-slash-note:not(:empty) {
+    padding-block: var(--bk-space-1);
+}
+
 /* ------------------------------------------------------------- activity */
 
 .bk-activity {

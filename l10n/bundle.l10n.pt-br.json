@@ -538,5 +538,15 @@
   "The handover document needs brok {0} or newer. Run \"brok upgrade\" in a terminal.": "O documento de entrega precisa do brok {0} ou mais novo. Execute \"brok upgrade\" em um terminal.",
   "Brokspace could not write the handover document: {0}": "O Brokspace não conseguiu escrever o documento de entrega: {0}",
   "Nothing is selected": "Nada está selecionado",
-  "No file of this folder is open": "Nenhum arquivo desta pasta está aberto"
+  "No file of this folder is open": "Nenhum arquivo desta pasta está aberto",
+  "No command matches. Press Enter to send it as a question.": "Nenhum comando corresponde. Pressione Enter para enviar como pergunta.",
+  "No context source matches": "Nenhuma fonte de contexto corresponde",
+  "No skill matches": "Nenhuma skill corresponde",
+  "Loading skills…": "Carregando skills…",
+  "Could not list the skills. Type the name, or try again.": "Não foi possível listar as skills. Digite o nome ou tente de novo.",
+  "Type the words to find": "Digite as palavras a procurar",
+  "Type what to remember": "Digite o que lembrar",
+  "Type a branch or commit": "Digite uma branch ou um commit",
+  "Type the task for the skill": "Digite a tarefa da skill",
+  "Add context": "Adicionar contexto"
 }

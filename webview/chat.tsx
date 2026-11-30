@@ -3,7 +3,7 @@
 import MarkdownIt from 'markdown-it';
 import * as React from 'react';
 import { type ActivityStep, duration } from '../src/core/activity';
-import { matchSlash, type SlashEntry, stepHistory } from '../src/core/composer';
+import { CONTEXT_WORD, matchSlash, type SlashEntry, type SuggestionNote, stepHistory, suggestionNote } from '../src/core/composer';
 import { checklist, emptyProgress, isActive, type Progress } from '../src/core/onboarding';
 import type { SkillInfo } from '../src/core/protocol';
 import { cite, formatMs } from '../src/core/text';
@@ -46,7 +46,9 @@ export function ChatApp({
         selection: false,
         sendWith: 'enter',
     });
-    const [skills, setSkills] = React.useState<SkillInfo[]>([]);
+    // `undefined` until they arrive; `skillsFailed` when brok could not list them.
+    const [skills, setSkills] = React.useState<SkillInfo[] | undefined>();
+    const [skillsFailed, setSkillsFailed] = React.useState(false);
     const [pick, setPick] = React.useState(0);
     const [menuClosed, setMenuClosed] = React.useState(false);
     // Walking back through the prompts of this conversation: `recall` is the position (prompts.length = the draft being written).
@@ -151,7 +153,7 @@ export function ChatApp({
         { insert: '/skill ', args: true, label: '/skill <name> <task>', description: t('Run a skill on your LLM') },
     ];
     const skillEntries = draft.toLowerCase().startsWith('/skill ')
-        ? skills
+        ? (skills ?? [])
               .filter((skill) => skill.user_invoked)
               .map((skill) => ({
                   insert: `/skill ${skill.name} `,
@@ -165,6 +167,8 @@ export function ChatApp({
         key: string;
         label: string;
         description: string;
+        /** The icon of a context source: commands have none. */
+        icon?: string;
         run: () => void;
     }
     const sources: [ContextSource, string, string, string][] = [
@@ -176,7 +180,7 @@ export function ChatApp({
         ['diagnostics', '@problems', t('Errors and warnings of the active file'), 'warning'],
         ['pick', '@files', t('Files you pick'), 'files'],
     ];
-    const at = /(^|\s)@([a-z]*)$/i.exec(draft);
+    const at = CONTEXT_WORD.exec(draft);
     /** Why a source cannot be attached right now; `undefined` when it can. */
     const unavailable = (source: ContextSource): string | undefined => {
         if (source === 'selection') {
@@ -194,7 +198,7 @@ export function ChatApp({
         : at && ready
           ? sources
                 .filter(([, label]) => label.startsWith(`@${at[2]?.toLowerCase() ?? ''}`))
-                .map(([source, label, description]) => ({ key: label, label, description, run: () => attachNow(source) }))
+                .map(([source, label, description, icon]) => ({ key: label, label, description, icon, run: () => attachNow(source) }))
           : matchSlash(skillEntries.length ? skillEntries : commands, draft).map((entry) => ({
                 key: entry.insert,
                 label: (entry as (typeof commands)[number]).label,
@@ -203,12 +207,42 @@ export function ChatApp({
             }));
     const menu = entries;
     const active = Math.min(pick, Math.max(0, menu.length - 1));
-    // biome-ignore lint/correctness/useExhaustiveDependencies: fetch the skills the first time a /skill command is typed.
+    const skillDraft = draft.toLowerCase().startsWith('/skill ');
+    // biome-ignore lint/correctness/useExhaustiveDependencies: fetch the skills when a /skill command is started.
     React.useEffect(() => {
-        if (draft.toLowerCase().startsWith('/skill ') && !skills.length && ready) {
-            host.rpc<SkillInfo[]>('skills').then(setSkills, () => undefined);
+        if (!skillDraft) {
+            // The next /skill tries again.
+            setSkillsFailed(false);
+        } else if (!skills && ready) {
+            host.rpc<SkillInfo[]>('skills').then(setSkills, () => setSkillsFailed(true));
         }
-    }, [draft, ready]);
+    }, [skillDraft, ready]);
+    const note =
+        menuClosed || !ready
+            ? undefined
+            : suggestionNote({
+                  draft,
+                  commands,
+                  matches: menu.length,
+                  skills: skills?.filter((skill) => skill.user_invoked),
+                  skillsFailed,
+              });
+    const notes: Record<SuggestionNote, string> = {
+        'no-command': t('No command matches. Press Enter to send it as a question.'),
+        'no-source': t('No context source matches'),
+        'no-skill': t('No skill matches'),
+        'skills-loading': t('Loading skills…'),
+        'skills-failed': t('Could not list the skills. Type the name, or try again.'),
+        words: t('Type the words to find'),
+        text: t('Type what to remember'),
+        ref: t('Type a branch or commit'),
+        task: t('Type the task for the skill'),
+    };
+    const popupTitle = at ? t('Add context') : skillDraft ? t('Skills') : t('Commands');
+    // A long list in a short sidebar follows the arrows.
+    React.useEffect(() => {
+        document.getElementById(`bk-slash-${active}`)?.scrollIntoView({ block: 'nearest' });
+    }, [active]);
     const choose = (entry: SlashEntry) => {
         setDraft(entry.insert);
         setPick(0);
@@ -401,25 +435,39 @@ export function ChatApp({
                 <div ref={end} />
             </main>
 
-            {menu.length > 0 && (
-                <div id="bk-slash-menu" className="bk-slash" role="listbox" aria-label={t('Commands')}>
-                    {menu.map((entry, i) => (
-                        <div
-                            key={entry.key}
-                            id={`bk-slash-${i}`}
-                            role="option"
-                            tabIndex={-1}
-                            aria-selected={i === active}
-                            className={`bk-slash-item ${i === active ? 'bk-slash-on' : ''}`}
-                            onMouseDown={(e) => {
-                                e.preventDefault();
-                                entry.run();
-                            }}
-                        >
-                            <code>{entry.label}</code>
-                            <span>{entry.description}</span>
+            {(menu.length > 0 || note) && (
+                <div className="bk-slash">
+                    <div className="bk-slash-title" aria-hidden="true">
+                        {popupTitle}
+                    </div>
+                    {menu.length > 0 && (
+                        <div id="bk-slash-menu" role="listbox" aria-label={popupTitle}>
+                            {menu.map((entry, i) => (
+                                <div
+                                    key={entry.key}
+                                    id={`bk-slash-${i}`}
+                                    role="option"
+                                    tabIndex={-1}
+                                    aria-selected={i === active}
+                                    className={`bk-slash-item ${i === active ? 'bk-slash-on' : ''}`}
+                                    onMouseDown={(e) => {
+                                        e.preventDefault();
+                                        entry.run();
+                                    }}
+                                >
+                                    <code>
+                                        {entry.icon && <span className={codicon(entry.icon)} aria-hidden="true" />}
+                                        {entry.label}
+                                    </code>
+                                    <span>{entry.description}</span>
+                                </div>
+                            ))}
                         </div>
-                    ))}
+                    )}
+                    {/* Always present while the popup is, so that a change is announced. */}
+                    <div className="bk-slash-note" role="status">
+                        {note && notes[note]}
+                    </div>
                 </div>
             )}
 
