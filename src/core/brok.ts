@@ -171,8 +171,9 @@ export class Brok {
         await this.exec(root, ['config', 'unset', '--', key]);
     }
 
-    async addLink(root: string, link: LinkInput): Promise<void> {
-        const args = ['link', 'add', '--json'];
+    /** `confirmed`: the user agreed to bring it into an isolated workspace. */
+    async addLink(root: string, link: LinkInput, confirmed = false): Promise<void> {
+        const args = ['link', 'add', '--json', ...(confirmed ? ['--yes'] : [])];
         if (link.branch) {
             args.push(`--branch=${link.branch}`);
         }

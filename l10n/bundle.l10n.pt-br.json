@@ -530,5 +530,12 @@
   "{0} uses {1} as a library": "{0} usa {1} como biblioteca",
   "{0} is deployed with {1}": "{0} é implantado junto com {1}",
   "{0} tests {1}": "{0} testa {1}",
-  "{0} shares a contract with {1}": "{0} compartilha um contrato com {1}"
+  "{0} shares a contract with {1}": "{0} compartilha um contrato com {1}",
+  "Add Anyway": "Adicionar mesmo assim",
+  "This workspace is isolated. {0} would be searched here: its content can reach your answers and coding agents. Add it?": "Este workspace está isolado. {0} seria pesquisado aqui: o conteúdo pode chegar às suas respostas e aos agentes de código. Adicionar?",
+  "This workspace is isolated: global memories and your Obsidian vault are neither read nor written here.": "Este workspace está isolado: as memórias globais e o seu vault do Obsidian não são lidos nem gravados aqui.",
+  "Isolated workspace": "Workspace isolado",
+  "global memories are off": "memórias globais desligadas",
+  "Global memories and your Obsidian vault are neither read nor written here.": "As memórias globais e o seu vault do Obsidian não são lidos nem gravados aqui.",
+  "This workspace is isolated: global memories are off.": "Este workspace está isolado: as memórias globais estão desligadas."
 }

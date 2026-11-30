@@ -2,6 +2,7 @@
 // Ported from Brokspace IDE's settings widget (brokspace/ide).
 
 import * as React from 'react';
+import { memoryScopes } from '../src/core/isolation';
 import type {
     BrokConfig,
     BugInput,
@@ -30,8 +31,6 @@ const SECTIONS: { id: SettingsSection; icon: string }[] = [
     { id: 'diagnostics', icon: 'pulse' },
     { id: 'report', icon: 'bug' },
 ];
-
-const MEMORY_SCOPES: MemoryScope[] = ['private', 'shared', 'global'];
 
 const MEMORY_KINDS: MemoryKind[] = ['note', 'decision', 'fact', 'handoff', 'session'];
 
@@ -429,6 +428,14 @@ export class SettingsApp extends React.Component<{ host: Host }> {
         );
     }
 
+    protected get isolated(): boolean {
+        return this.host.state.kind === 'ready' && !!this.host.state.status.isolated;
+    }
+
+    protected get memoryScopes(): MemoryScope[] {
+        return memoryScopes(this.isolated);
+    }
+
     protected renderMemory(): React.ReactNode {
         const config = this.config;
         if (!config) {
@@ -437,6 +444,11 @@ export class SettingsApp extends React.Component<{ host: Host }> {
         const enabled = config.memory.enabled;
         return (
             <>
+                {this.isolated && (
+                    <p role="note">
+                        {t('This workspace is isolated: global memories and your Obsidian vault are neither read nor written here.')}
+                    </p>
+                )}
                 <div className="bk-settings-group">
                     {this.toggle(
                         'memory.enabled',
@@ -456,7 +468,7 @@ export class SettingsApp extends React.Component<{ host: Host }> {
                         config.memory.global,
                         t('Use my global memories'),
                         t('Your personal memories, shared by every workspace (preferences, conventions).'),
-                        !enabled,
+                        !enabled || this.isolated,
                     )}
                 </div>
                 {enabled && this.renderMemories()}
@@ -501,7 +513,7 @@ export class SettingsApp extends React.Component<{ host: Host }> {
                         }}
                     />
                     <div className="bk-choices" role="radiogroup" aria-label={t('Who sees it')}>
-                        {(['all', ...MEMORY_SCOPES] as const).map((scope) => (
+                        {(['all', ...this.memoryScopes] as const).map((scope) => (
                             <button
                                 type="button"
                                 key={scope}
@@ -605,7 +617,7 @@ export class SettingsApp extends React.Component<{ host: Host }> {
                         aria-label={t('Who sees it')}
                         onChange={(e) => set({ scope: e.currentTarget.value as MemoryScope })}
                     >
-                        {MEMORY_SCOPES.map((scope) => (
+                        {this.memoryScopes.map((scope) => (
                             <option key={scope} value={scope}>
                                 {scopeDescription(scope)}
                             </option>
@@ -1464,9 +1476,11 @@ export class SettingsApp extends React.Component<{ host: Host }> {
         this.busy.add('link');
         this.update();
         try {
-            await this.host.rpc('addLink', { ...link, name: link.name.trim(), target: link.target.trim() });
-            this.linkDraft = emptyLink();
-            this.host.notify('info', t('Linked {0}. Questions and searches now include it.', link.name));
+            // Not added when the user declines in an isolated workspace: the form stays.
+            if (await this.host.rpc<boolean>('addLink', { ...link, name: link.name.trim(), target: link.target.trim() })) {
+                this.linkDraft = emptyLink();
+                this.host.notify('info', t('Linked {0}. Questions and searches now include it.', link.name));
+            }
         } catch (error) {
             this.host.notify('error', message(error));
         } finally {
