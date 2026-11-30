@@ -48,6 +48,7 @@
   "cmd.showLogs": "Show Logs",
   "cmd.connectAgents": "Connect Coding Agents",
   "cmd.exportSkills": "Export Skills to Coding Agents",
+  "cmd.exportHandover": "Export Handover Document",
   "cmd.installShard": "Install Shard…",
   "cmd.removeShard": "Remove Shard…",
   "cmd.addProvider": "Add LLM Provider…",
