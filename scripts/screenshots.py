@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 # Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
 """
-Renders the webview bundle (dist/) with a stand-in for the extension host and
-saves screenshots of the main states into docs/images, in a dark and a light
-theme and in a narrow sidebar. Needs `npm run build` and Playwright
-(`pip install playwright && playwright install chromium`). It shows the real
-React UI with sample data, not a running editor. `BROWSER_CHANNEL=chrome`
-uses an installed Google Chrome instead of Playwright's Chromium.
+Renders the webview bundle (dist/) with a stand-in for the extension host. It
+saves the documentation screenshots into docs/images (dark and light), and the
+states of the chat into out/screenshots (dark, light and high contrast, at two
+widths). Every rendered page is checked: a control without an accessible name
+fails the run. `--check` renders and checks without touching docs/images.
+
+Needs `npm run build` and Playwright (`pip install playwright && playwright
+install chromium`). It shows the real React UI with sample data, not a running
+editor. `BROWSER_CHANNEL=chrome` uses an installed Google Chrome instead of
+Playwright's Chromium.
 """
 import json
 import os
@@ -17,6 +21,14 @@ from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "images"
+STATES_OUT = ROOT / "out" / "screenshots"
+DOCUMENTED = ("dark", "light")
+WIDTHS = (380, 260)
+# Roles a person operates: each needs a name a screen reader can say.
+OPERABLE = {"button", "link", "menu", "menuitem", "menuitemcheckbox", "menuitemradio", "listbox", "option", "tab",
+            "switch", "checkbox", "radio", "textbox", "searchbox", "combobox", "slider", "spinbutton"}
+UNNAMED = []
+CHECK_ONLY = "--check" in sys.argv[1:]
 DIST = ROOT / "dist"
 
 THEMES = {
@@ -41,6 +53,16 @@ THEMES = {
         "toolbar-hoverBackground": "#b8b8b850", "badge-background": "#c4c4c4", "badge-foreground": "#333333", "input-placeholderForeground": "#767676", "icon-foreground": "#3b3b3b", "testing-iconPassed": "#388a34",
     }),
 }
+
+THEMES["contrast"] = dict(cls="vscode-high-contrast", vars={
+    **THEMES["dark"]["vars"], "foreground": "#ffffff", "descriptionForeground": "#ffffff", "focusBorder": "#f38518",
+    "contrastBorder": "#6fc3df", "editor-background": "#000000", "sideBar-background": "#000000",
+    "editorWidget-background": "#000000", "panel-border": "#6fc3df", "widget-border": "#6fc3df",
+    "input-background": "#000000", "input-foreground": "#ffffff", "input-border": "#6fc3df",
+    "button-background": "#000000", "button-foreground": "#ffffff", "list-hoverBackground": "#000000",
+    "list-activeSelectionBackground": "#000000", "list-activeSelectionForeground": "#ffffff",
+    "textCodeBlock-background": "#000000", "badge-background": "#000000", "icon-foreground": "#ffffff",
+})
 
 INFO = {"found": True, "path": "brok", "version": "0.6.0"}
 STATUS = {"version": "0.6.0", "initialized": True, "llm": {"provider": "ollama", "model": "qwen2.5-coder:14b"},
@@ -133,7 +155,24 @@ def open_model_menu(page):
     send(page, {"type": "rpc", "id": call["id"], "result": CONFIG})
 
 
-def shoot(browser, theme, width, name, state, messages, after=None, height=720):
+def unnamed_controls(page):
+    """The controls of the page that have no accessible name, from Chrome's accessibility tree."""
+    session = page.context.new_cdp_session(page)
+    nodes = session.send("Accessibility.getFullAXTree")["nodes"]
+    found = []
+    for node in nodes:
+        role = node.get("role", {}).get("value")
+        # An icon font's glyph reaches the tree as a "name": only letters or digits say something.
+        name = str(node.get("name", {}).get("value", ""))
+        if not node.get("ignored") and role in OPERABLE and not any(c.isalnum() for c in name):
+            element = session.send("DOM.describeNode", {"backendNodeId": node["backendDOMNodeId"]})["node"]
+            attributes = dict(zip(element.get("attributes", [])[::2], element.get("attributes", [])[1::2]))
+            found.append(f'{role} <{element["localName"]} class="{attributes.get("class", "")}" id="{attributes.get("id", "")}">')
+    session.detach()
+    return found
+
+
+def shoot(browser, theme, width, name, state, messages, after=None, height=720, out=None):
     spec = THEMES[theme]
     css = ";".join(f"--vscode-{k}:{v}" for k, v in spec["vars"].items()) + ";--vscode-font-family:system-ui,sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:monospace;--vscode-editor-font-size:12px"
     page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=2)
@@ -148,18 +187,51 @@ def shoot(browser, theme, width, name, state, messages, after=None, height=720):
     if after:
         after(page)
         page.wait_for_timeout(150)
-    page.screenshot(path=str(OUT / f"{name}-{theme}.png"))
+    UNNAMED.extend(f"{name}, {theme}, {width}px: {control}" for control in unnamed_controls(page))
+    if out or not CHECK_ONLY:
+        page.screenshot(path=str((out or OUT) / f"{name}-{theme}.png"))
     page.close()
+
+
+def states(browser):
+    """The states of the chat, in every theme and at both widths."""
+    started = {"type": "onboarding/state", "mcpEnabled": True,
+               "progress": {"version": 1, "acknowledged": True, "skipped": [], "firstAnswer": True, "dismissed": False}}
+    empty = [started, {"type": "chat/state", "turns": []}]
+    answered = [started, {"type": "chat/state", "turns": [TURN]}]
+    chips = [*answered, {"type": "context/state", "items": [*CHIPS, {**CHIPS[0], "id": "c2", "kind": "selection",
+             "label": "src/server.ts:30-41", "persistent": True, "redactions": 1}], "limit": 40000}]
+    running = [started, {"type": "chat/state", "turns": [{**TURN, "done": False, "answer": "Authentication is", "sources": []}]}]
+    failed = [started, {"type": "chat/state", "turns": [{**TURN, "answer": "", "sources": [],
+              "error": "ollama is not reachable at http://localhost:11434/v1: start it, then retry"}]}]
+
+    def typing(text):
+        def after(page):
+            page.click("textarea")
+            page.keyboard.type(text)
+        return after
+
+    scenes = (("idle", empty, None), ("plus-menu", empty, lambda page: page.click(".bk-context-button")),
+              ("suggestions", empty, typing("/")), ("context-sources", empty, typing("@")),
+              ("no-match", empty, typing("/nothing")), ("chips", chips, None), ("running", running, None),
+              ("error", failed, None))
+    for width in WIDTHS:
+        out = STATES_OUT / str(width)
+        out.mkdir(parents=True, exist_ok=True)
+        for theme in THEMES:
+            for name, messages, after in scenes:
+                shoot(browser, theme, width, name, READY, messages, after=after, height=640, out=out)
 
 
 def main():
     if not (DIST / "webview.js").exists():
         sys.exit("run `npm run build` first")
     OUT.mkdir(parents=True, exist_ok=True)
+    UNNAMED.clear()
     progress = {"version": 1, "acknowledged": False, "skipped": [], "firstAnswer": False, "dismissed": False}
     with sync_playwright() as p:
         browser = p.chromium.launch(channel=os.environ.get("BROWSER_CHANNEL") or None)
-        for theme in THEMES:
+        for theme in DOCUMENTED:
             shoot(browser, theme, 380, "first-run", FRESH,
                   [{"type": "onboarding/state", "progress": {**progress, "acknowledged": True}, "mcpEnabled": True},
                    {"type": "chat/state", "turns": []}])
@@ -172,7 +244,7 @@ def main():
                   after=lambda page: page.click(".bk-tools"))
         ready_msgs = [{"type": "onboarding/state", "progress": {**progress, "firstAnswer": True}, "mcpEnabled": True},
                       {"type": "chat/state", "turns": [TURN]}, {"type": "context/state", "items": CHIPS, "limit": 40000}]
-        for theme in THEMES:
+        for theme in DOCUMENTED:
             shoot(browser, theme, 380, "model-menu", READY, ready_msgs, after=open_model_menu)
             shoot(browser, theme, 380, "context-menu", READY, ready_msgs, after=lambda page: page.click(".bk-context-button"))
             no_llm = {**READY, "status": {**STATUS, "llm": {"provider": "none"}}}
@@ -183,8 +255,11 @@ def main():
         shoot(browser, "dark", 260, "narrow", READY,
               [{"type": "onboarding/state", "progress": {**progress, "firstAnswer": True}, "mcpEnabled": True},
                {"type": "chat/state", "turns": [TURN]}], height=640)
+        states(browser)
         browser.close()
-    print("saved to", OUT)
+    if UNNAMED:
+        sys.exit("controls without an accessible name:\n  " + "\n  ".join(UNNAMED))
+    print("every control has a name;", "checked" if CHECK_ONLY else f"saved to {OUT} and", STATES_OUT)
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Every pull request renders the chat and settings in dark, light and high-contrast themes at two widths and fails on a control without an accessible name ([#101](https://github.com/brokspace/vscode/issues/101)).
 - The `/` and `@` popup has a title, says what to type next and when nothing matches, and shows skills loading or failing to load ([#100](https://github.com/brokspace/vscode/issues/100)).
 - The chat's message box comes first: one **+** button lists every context source, saying why one is unavailable, and the model sits next to **Send**. The two extra attach buttons are gone ([#99](https://github.com/brokspace/vscode/issues/99)).
 
