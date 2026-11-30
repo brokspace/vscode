@@ -21,6 +21,7 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The `/` and `@` popup has a title, says what to type next and when nothing matches, and shows skills loading or failing to load ([#100](https://github.com/brokspace/vscode/issues/100)).
 - The chat's message box comes first: one **+** button lists every context source, saying why one is unavailable, and the model sits next to **Send**. The two extra attach buttons are gone ([#99](https://github.com/brokspace/vscode/issues/99)).
 
 ## [0.6.3] - 2026-11-30
