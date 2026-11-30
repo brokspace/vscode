@@ -95,6 +95,16 @@ export class OverviewTree extends Tree {
                 description: status.memory?.enabled === false ? t('off') : undefined,
                 command: command('brokspace.settings', t('Settings'), 'memory'),
             }),
+            ...(status.isolated
+                ? [
+                      item(t('Isolated workspace'), {
+                          iconPath: new vscode.ThemeIcon('shield'),
+                          description: t('global memories are off'),
+                          tooltip: t('Global memories and your Obsidian vault are neither read nor written here.'),
+                          command: command('brokspace.settings', t('Settings'), 'memory'),
+                      }),
+                  ]
+                : []),
             item(t('{0} linked workspaces', (status.links?.length ?? 0).toLocaleString()), {
                 iconPath: new vscode.ThemeIcon('link'),
                 command: command('brokspace.settings', t('Settings'), 'links'),

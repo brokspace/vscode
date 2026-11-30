@@ -6,6 +6,7 @@ import * as vscode from 'vscode';
 import { registerChatParticipant } from './chat';
 import { message } from './core/brok';
 import { assetName, installBrok, lacksAgent, networkCause } from './core/installer';
+import { memoryScopes } from './core/isolation';
 import {
     type BrokInfo,
     type BugInput,
@@ -694,13 +695,13 @@ async function remember(memory: MemoryStore, body?: string): Promise<void> {
     if (!kind) {
         return;
     }
-    const scopes: [MemoryScope, string][] = [
-        ['private', t('Private: only me, this workspace')],
-        ['shared', t('Shared: my team, through git')],
-        ['global', t('Global: me, every workspace')],
-    ];
+    const labels: Record<MemoryScope, string> = {
+        private: t('Private: only me, this workspace'),
+        shared: t('Shared: my team, through git'),
+        global: t('Global: me, every workspace'),
+    };
     const scope = await vscode.window.showQuickPick(
-        scopes.map(([id, label]) => ({ id, label })),
+        memoryScopes(memory.isolated).map((id) => ({ id, label: labels[id] })),
         { placeHolder: t('Who should it be for?') },
     );
     if (!scope) {
@@ -759,7 +760,8 @@ function statusBar(model: BrokspaceModel): vscode.Disposable {
                 const summary = running
                     ? t('Brokspace is running: the index follows your edits. Click to open.')
                     : t('Brokspace is stopped: start it for live indexing. Click to open.');
-                item.tooltip = readiness ? readinessTooltip(summary, readiness) : summary;
+                const said = state.status.isolated ? `${summary} ${t('This workspace is isolated: global memories are off.')}` : summary;
+                item.tooltip = readiness ? readinessTooltip(said, readiness) : said;
                 break;
             }
             case 'not-initialized':

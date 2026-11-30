@@ -10,7 +10,7 @@ import { message } from './core/brok';
 import { type LocalCommand, parseLocalCommand } from './core/composer';
 import { type ContextItem, chipOf, contextTurns, MAX_TOTAL_CHARS, withinBudget } from './core/context';
 import { emptyProgress, type Progress, readProgress } from './core/onboarding';
-import type { BugInput } from './core/protocol';
+import type { BugInput, LinkInput } from './core/protocol';
 import {
     markInterrupted,
     readHistory,
@@ -145,6 +145,29 @@ abstract class BrokspaceWebview implements vscode.Disposable {
 
     protected onOtherMessage(_msg: WebviewMessage): void {}
 
+    /** Adds a link; an isolated workspace asks first. `false` when nothing was added. */
+    protected async addLink(root: string, link: LinkInput): Promise<boolean> {
+        // The status may be a minute old, and isolation is turned on from a terminal.
+        await this.model.refresh();
+        const isolated = !!this.model.ready?.status.isolated;
+        if (isolated) {
+            const add = t('Add Anyway');
+            const choice = await vscode.window.showWarningMessage(
+                t(
+                    'This workspace is isolated. {0} would be searched here: its content can reach your answers and coding agents. Add it?',
+                    link.target,
+                ),
+                { modal: true },
+                add,
+            );
+            if (choice !== add) {
+                return false;
+            }
+        }
+        await this.model.brok.addLink(root, link, isolated);
+        return true;
+    }
+
     /** The webview's calls into brok (with the workspace root) and the editor. */
     protected async call(method: string, params: unknown[]): Promise<unknown> {
         const brok = this.model.brok;
@@ -165,7 +188,7 @@ abstract class BrokspaceWebview implements vscode.Disposable {
             case 'bugReport':
                 return brok.bugReport(this.model.root, { ...(params[0] as BugInput), context: editorContext() });
             case 'addLink':
-                return brok.addLink(root, params[0] as Parameters<typeof brok.addLink>[1]);
+                return this.addLink(root, params[0] as Parameters<typeof brok.addLink>[1]);
             case 'removeLink':
                 return brok.removeLink(root, params[0] as string);
             case 'syncLinks':

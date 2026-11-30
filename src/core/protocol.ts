@@ -38,6 +38,8 @@ export interface BrokStatus {
     index?: IndexPartition[];
     shards?: ShardInfo[];
     links?: LinkStatus[];
+    /** Present, and true, only in an isolated workspace (brok 0.15 and newer). */
+    isolated?: boolean;
     /** Present only in a Meta Workspace (brok 0.6 and newer). */
     members?: MemberStatus[];
     memory?: { enabled: boolean; sessions: boolean; global: boolean; counts: Record<MemoryScope, number> };

@@ -55,6 +55,11 @@ export class MemoryStore implements vscode.Disposable {
         return this.loaded;
     }
 
+    /** Whether brok says global memories are off because the workspace is isolated. */
+    get isolated(): boolean {
+        return !!this.model.ready?.status.isolated;
+    }
+
     /** Whether brok keeps memories in this workspace. */
     get enabled(): boolean {
         return this.model.ready?.status.memory?.enabled !== false;
