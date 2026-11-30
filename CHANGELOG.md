@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-11-30
+
 ### Fixed
 
 - A closed getting-started checklist can be brought back: the chat says what is next and offers **Continue setup**, also after a restart, and **Tools → Getting started** opens it. The **Open Brokspace** button it replaces did nothing.
