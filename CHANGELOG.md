@@ -19,6 +19,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 - A shard in the **Shards** view can be expanded again to show its permissions and topics.
 
+### Changed
+
+- The chat's message box comes first: one **+** button lists every context source, saying why one is unavailable, and the model sits next to **Send**. The two extra attach buttons are gone ([#99](https://github.com/brokspace/vscode/issues/99)).
+
 ## [0.6.3] - 2026-11-30
 
 ### Fixed

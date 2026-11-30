@@ -5,9 +5,11 @@ Renders the webview bundle (dist/) with a stand-in for the extension host and
 saves screenshots of the main states into docs/images, in a dark and a light
 theme and in a narrow sidebar. Needs `npm run build` and Playwright
 (`pip install playwright && playwright install chromium`). It shows the real
-React UI with sample data, not a running editor.
+React UI with sample data, not a running editor. `BROWSER_CHANNEL=chrome`
+uses an installed Google Chrome instead of Playwright's Chromium.
 """
 import json
+import os
 import pathlib
 import sys
 
@@ -156,7 +158,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     progress = {"version": 1, "acknowledged": False, "skipped": [], "firstAnswer": False, "dismissed": False}
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = p.chromium.launch(channel=os.environ.get("BROWSER_CHANNEL") or None)
         for theme in THEMES:
             shoot(browser, theme, 380, "first-run", FRESH,
                   [{"type": "onboarding/state", "progress": {**progress, "acknowledged": True}, "mcpEnabled": True},
