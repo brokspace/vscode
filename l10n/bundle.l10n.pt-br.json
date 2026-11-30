@@ -537,5 +537,7 @@
   "Isolated workspace": "Workspace isolado",
   "global memories are off": "memórias globais desligadas",
   "Global memories and your Obsidian vault are neither read nor written here.": "As memórias globais e o seu vault do Obsidian não são lidos nem gravados aqui.",
-  "This workspace is isolated: global memories are off.": "Este workspace está isolado: as memórias globais estão desligadas."
+  "This workspace is isolated: global memories are off.": "Este workspace está isolado: as memórias globais estão desligadas.",
+  "The handover document needs brok {0} or newer. Run \"brok upgrade\" in a terminal.": "O documento de entrega precisa do brok {0} ou mais novo. Execute \"brok upgrade\" em um terminal.",
+  "Brokspace could not write the handover document: {0}": "O Brokspace não conseguiu escrever o documento de entrega: {0}"
 }

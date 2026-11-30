@@ -114,6 +114,12 @@ export class Brok {
         return result.relationships ?? [];
     }
 
+    /** The handover document (brok 0.15 and newer): shared knowledge only, nothing is written. */
+    async handover(root: string): Promise<string> {
+        const { stdout } = await this.exec(root, ['workspace', 'export', '--format=md']);
+        return stdout;
+    }
+
     skills(root: string): Promise<SkillInfo[]> {
         return this.json<SkillInfo[]>(root, ['skill', 'list', '--json']);
     }

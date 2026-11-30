@@ -331,6 +331,12 @@
         "icon": "$(export)"
       },
       {
+        "command": "brokspace.exportHandover",
+        "title": "%cmd.exportHandover%",
+        "category": "Brokspace",
+        "icon": "$(file-text)"
+      },
+      {
         "command": "brokspace.installShard",
         "title": "%cmd.installShard%",
         "category": "Brokspace",
@@ -410,6 +416,11 @@
         {
           "command": "brokspace.exportSkills",
           "when": "view == brokspace.skills",
+          "group": "navigation@1"
+        },
+        {
+          "command": "brokspace.exportHandover",
+          "when": "view == brokspace.members",
           "group": "navigation@1"
         }
       ],
