@@ -10,9 +10,6 @@ uses [Semantic Versioning](https://semver.org/).
 
 - **Export Handover Document**, in the Meta Workspace view and the command palette (brok 0.15 or newer), opens the workspace's repositories, shared memories, skills and shards as an unsaved Markdown document ([#102](https://github.com/brokspace/vscode/issues/102)).
 - Isolated workspaces (brok 0.15 and newer) are shown in the Overview, the status bar and the memory settings, global memories are not offered there, and **Link a workspace** asks before adding another folder ([brok#272](https://github.com/brokspace/brok/issues/272)).
-
-### Added
-
 - A **Meta Workspace** view in the sidebar lists the member repositories, whether each is searched, and how they relate. It appears only in a workspace with members ([#102](https://github.com/brokspace/vscode/issues/102)).
 
 ### Fixed
