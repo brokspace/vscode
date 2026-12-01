@@ -519,6 +519,7 @@
   "cloned by brok": "clonado pelo brok",
   "searchable": "pesquisável",
   "not searched: set it up first": "não pesquisado: configure-o primeiro",
+  "{0} is out of quota or rate limited, so your fallback model answered.": "{0} está sem cota ou com limite de requisições, então o seu modelo reserva respondeu.",
   "not cloned yet": "ainda não clonado",
   "not indexed yet": "ainda não indexado",
   "Run: brok workspace sync {0}": "Execute: brok workspace sync {0}",

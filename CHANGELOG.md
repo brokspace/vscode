@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The chat says when your fallback model answered because the chosen provider was out of quota or rate limited (`llm.fallback`, brok 0.17 or newer with brok-agent 0.6 or newer) ([brok-agent#82](https://github.com/brokspace/brok-agent/issues/82)).
+
 ### Fixed
 
 - The **Meta Workspace** view shows a folder that brok indexes itself, without a Brokspace of its own, as searchable, or as not indexed yet, instead of asking to set it up ([brok#264](https://github.com/brokspace/brok/issues/264)).
