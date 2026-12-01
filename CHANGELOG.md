@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-01
+
 ### Added
 
 - **Export Handover Document**, in the Meta Workspace view and the command palette (brok 0.15 or newer), opens the workspace's repositories, shared memories, skills and shards as an unsaved Markdown document ([#102](https://github.com/brokspace/vscode/issues/102)).
