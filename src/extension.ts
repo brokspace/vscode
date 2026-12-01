@@ -19,6 +19,7 @@ import {
 import { embeddedPercent, type NextStep, nextStep, searchBroken } from './core/readiness';
 import { AGENT_PLAN_ARGS, parseAgentPlan, setupArgs } from './core/setup';
 import { lastLines } from './core/text';
+import { announcement } from './core/whatsnew';
 import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
 import { searchWorkspace } from './search';
@@ -154,6 +155,10 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         chat.show();
     });
     register('brokspace.stopChat', () => chat.stop());
+    register('brokspace.whatsNew', async () => {
+        // The changelog shipped inside this extension: every version, newest first.
+        await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.joinPath(context.extensionUri, 'CHANGELOG.md'));
+    });
     register('brokspace.getStarted', () => {
         chat.getStarted();
         chat.show();
@@ -690,10 +695,28 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             await vscode.env.openExternal(vscode.Uri.parse(INSTALL_URL));
         }
     });
+    void announceUpdate(context);
     return { state: () => model.state.kind };
 }
 
 export function deactivate(): void {}
+
+const LAST_SEEN_VERSION = 'brokspace.lastSeenVersion';
+
+/** After an update, once: say so and offer the changelog. A first install says nothing here. */
+async function announceUpdate(context: vscode.ExtensionContext): Promise<void> {
+    const current = String(context.extension.packageJSON.version ?? '');
+    const kind = announcement(context.globalState.get<string>(LAST_SEEN_VERSION), current);
+    await context.globalState.update(LAST_SEEN_VERSION, current);
+    if (kind !== 'updated') {
+        return;
+    }
+    const open = t('See what changed');
+    const choice = await vscode.window.showInformationMessage(t('Brokspace was updated to {0}.', current), open);
+    if (choice === open) {
+        await vscode.commands.executeCommand('brokspace.whatsNew');
+    }
+}
 
 /** Remember something: a title, then its kind and who sees it. */
 async function remember(memory: MemoryStore, body?: string): Promise<void> {

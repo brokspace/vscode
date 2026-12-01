@@ -18,6 +18,7 @@
   "cmd.search": "Buscar no Workspace",
   "cmd.ask": "Perguntar ao Brokspace",
   "cmd.getStarted": "Primeiros Passos",
+  "cmd.whatsNew": "Novidades",
   "cmd.newChat": "Nova Conversa",
   "cmd.stopChat": "Parar a Resposta",
   "config.sendWith": "Qual tecla envia uma mensagem do chat. A outra insere uma nova linha.",
