@@ -65,6 +65,17 @@ jobs:
           "./$name" --version
       - name: Unit tests
         run: npm run test:unit
+      # Renders the chat and settings in three themes and two widths, and
+      # fails on a control a screen reader could not name.
+      - name: Accessible names in the rendered pages
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m pip install --quiet playwright==1.59.0
+          npm run build
+          python3 scripts/screenshots.py --check
+        env:
+          # The runner's own Chrome: Playwright downloads no browser for every runner image.
+          BROWSER_CHANNEL: chrome
       - name: Integration tests
         if: runner.os == 'Linux'
         run: xvfb-run -a npm run test:integration
