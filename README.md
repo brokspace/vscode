@@ -110,6 +110,8 @@ The chat walks you through this with a checklist, including installing brok: let
 
 On Windows, brok needs the [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (x64). Most machines have it; the checklist says so when it is missing.
 
+After an update the extension tells you once and offers the changelog; **Brokspace: What's New** opens it any time. Installs from the Marketplace or Open VSX update through the editor's own **Extensions: Auto Update** setting; one installed from a `.vsix` is updated by installing the newer file.
+
 Something wrong? **Brokspace: Doctor** shows `brok doctor`, and
 **Brokspace: Report a Bug** opens a prefilled GitHub issue with the
 diagnostics (secrets masked) in the right repository.

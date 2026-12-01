@@ -178,6 +178,12 @@
         "icon": "$(comment-discussion)"
       },
       {
+        "command": "brokspace.whatsNew",
+        "title": "%cmd.whatsNew%",
+        "category": "Brokspace",
+        "icon": "$(megaphone)"
+      },
+      {
         "command": "brokspace.getStarted",
         "title": "%cmd.getStarted%",
         "category": "Brokspace",

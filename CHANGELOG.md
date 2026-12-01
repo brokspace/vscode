@@ -8,6 +8,7 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Brokspace: What's New** opens the changelog, and after an update the extension says so once and offers it. Marketplace and Open VSX installs update through the editor's own Auto Update setting.
 - The chat says when your fallback model answered because the chosen provider was out of quota or rate limited (`llm.fallback`, brok 0.17 or newer with brok-agent 0.6 or newer) ([brok-agent#82](https://github.com/brokspace/brok-agent/issues/82)).
 
 ### Fixed
