@@ -1,4 +1,4 @@
-// Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
+// Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 /** Keeps only the newest of a series of cancellable operations alive. */
 export class Latest {

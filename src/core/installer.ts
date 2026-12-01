@@ -1,4 +1,4 @@
-// Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
+// Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';

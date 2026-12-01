@@ -1,4 +1,4 @@
-// Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
+// Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 /**
  * Turns brok's readiness report into what the status bar shows and does. The
