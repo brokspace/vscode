@@ -498,6 +498,8 @@
   "no": "no",
   "none": "none",
   "not cloned yet": "not cloned yet",
+  "not indexed yet": "not indexed yet",
+  "Run: brok workspace sync {0}": "Run: brok workspace sync {0}",
   "not indexed": "not indexed",
   "not searched": "not searched",
   "not searched: set it up first": "not searched: set it up first",

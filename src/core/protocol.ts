@@ -118,6 +118,8 @@ export interface MemberStatus {
     state: string;
     /** Whether the directory has a Brokspace of its own. */
     has_brokspace: boolean;
+    /** For a member brok indexes itself (brok 0.17 and newer): whether it has. */
+    indexed?: boolean;
     git?: string | null;
 }
 

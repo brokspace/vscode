@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The **Meta Workspace** view shows a folder that brok indexes itself, without a Brokspace of its own, as searchable, or as not indexed yet, instead of asking to set it up ([brok#264](https://github.com/brokspace/brok/issues/264)).
+
 ## [0.7.0] - 2026-12-01
 
 ### Added

@@ -31,3 +31,9 @@ test('a member shows the relationships it is on either end of', () => {
     assert.deepEqual(relationshipsOf('api', relationships), relationships.slice(0, 2));
     assert.deepEqual(relationshipsOf('other', relationships), []);
 });
+
+test('a folder brok indexes itself is searched once it is indexed', () => {
+    assert.equal(memberCondition(member('directory', { indexed: true })), 'searchable');
+    assert.equal(memberCondition(member('directory', { indexed: false })), 'not-indexed');
+    assert.equal(memberCondition(member('missing', { indexed: false })), 'missing');
+});
