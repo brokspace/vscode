@@ -635,6 +635,35 @@ body.page-settings #root {
     color: inherit;
 }
 
+.bk-slash-title {
+    padding: 0 var(--bk-space-2) var(--bk-space-1);
+    color: var(--vscode-descriptionForeground);
+    font-size: 0.85em;
+    text-transform: uppercase;
+}
+
+.bk-slash-item code {
+    display: flex;
+    align-items: center;
+    gap: var(--bk-space-1);
+    overflow-wrap: anywhere;
+}
+
+.bk-slash-item code .codicon {
+    flex: none;
+}
+
+.bk-slash-note {
+    padding: 0 var(--bk-space-2);
+    color: var(--vscode-descriptionForeground);
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+}
+
+.bk-slash-note:not(:empty) {
+    padding-block: var(--bk-space-1);
+}
+
 /* ------------------------------------------------------------- activity */
 
 .bk-activity {
@@ -816,7 +845,11 @@ body.vscode-high-contrast-light .bk-onboarding,
 body.vscode-high-contrast .bk-button,
 body.vscode-high-contrast-light .bk-button,
 body.vscode-high-contrast .bk-suggestion,
-body.vscode-high-contrast-light .bk-suggestion {
+body.vscode-high-contrast-light .bk-suggestion,
+body.vscode-high-contrast .bk-context-button,
+body.vscode-high-contrast-light .bk-context-button,
+body.vscode-high-contrast .bk-composer,
+body.vscode-high-contrast-light .bk-composer {
     border: 1px solid var(--vscode-contrastBorder, var(--vscode-focusBorder));
 }
 
@@ -827,6 +860,7 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
 
 @media (forced-colors: active) {
     .bk-icon-button,
+    .bk-context-button,
     .bk-workspace-tab,
     .bk-suggestion {
         border: 1px solid ButtonText;
@@ -932,29 +966,18 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
     color: var(--vscode-menu-selectionForeground, inherit);
 }
 
-/* The header gives the folder name room first and the model pill what is left. */
+/* In the narrowest sidebar the folder name and decorations make room. */
 .bk-chat-head .bk-chat-title {
     flex: 0 1 auto;
-    max-width: 40%;
 }
 
-.bk-chat-head .bk-spacer {
-    flex: 0;
-}
-
-/* In the narrowest sidebar the folder name and decorations make room for the model. */
 @container (max-width: 220px) {
     .bk-chat-head {
         gap: var(--bk-space-1);
         padding-inline: var(--bk-space-2);
     }
-    .bk-chat-head .bk-chat-title,
     .bk-chat-head .bk-tools .codicon-chevron-down {
         display: none;
-    }
-    .bk-chat-head .bk-nav:has(.bk-pill) {
-        flex: 1;
-        min-width: 0;
     }
 }
 
@@ -1047,9 +1070,22 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
     color: var(--vscode-foreground);
 }
 
-.bk-chat-head .bk-nav:has(.bk-pill) {
+/* The bottom row: context on the left, then the model, which gives way first, and Send or Stop. */
+.bk-composer-bar .bk-nav:has(.bk-pill),
+.bk-composer-bar > .bk-pill {
+    flex: 0 1 auto;
     min-width: 0;
-    flex: 1 1 0;
+}
+
+.bk-composer-bar > .bk-nav:first-child {
+    flex: none;
+}
+
+.bk-composer-bar .bk-context-button {
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
 }
 
 .bk-turn-foot {
@@ -1126,8 +1162,7 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
 }
 
 @container (max-width: 300px) {
-    .bk-tools-label,
-    .bk-context-button span:not(.codicon) {
+    .bk-tools-label {
         position: absolute;
         width: 1px;
         height: 1px;

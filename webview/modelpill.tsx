@@ -87,6 +87,9 @@ export function ModelPill({
             }
             items={items}
             onOpen={load}
+            // It sits at the bottom right of the composer.
+            up
+            align="right"
         />
     );
 }

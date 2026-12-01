@@ -19,6 +19,7 @@ import type {
     Memory,
     MemoryInput,
     MemoryScope,
+    Relationship,
     SearchHit,
     ShardDetails,
     ShardManifest,
@@ -107,6 +108,18 @@ export class Brok {
         return result.hits ?? [];
     }
 
+    /** How the Meta Workspace members relate to each other. */
+    async relationships(root: string): Promise<Relationship[]> {
+        const result = await this.json<{ relationships?: Relationship[] }>(root, ['workspace', 'list', '--json']);
+        return result.relationships ?? [];
+    }
+
+    /** The handover document (brok 0.15 and newer): shared knowledge only, nothing is written. */
+    async handover(root: string): Promise<string> {
+        const { stdout } = await this.exec(root, ['workspace', 'export', '--format=md']);
+        return stdout;
+    }
+
     skills(root: string): Promise<SkillInfo[]> {
         return this.json<SkillInfo[]>(root, ['skill', 'list', '--json']);
     }
@@ -164,8 +177,9 @@ export class Brok {
         await this.exec(root, ['config', 'unset', '--', key]);
     }
 
-    async addLink(root: string, link: LinkInput): Promise<void> {
-        const args = ['link', 'add', '--json'];
+    /** `confirmed`: the user agreed to bring it into an isolated workspace. */
+    async addLink(root: string, link: LinkInput, confirmed = false): Promise<void> {
+        const args = ['link', 'add', '--json', ...(confirmed ? ['--yes'] : [])];
         if (link.branch) {
             args.push(`--branch=${link.branch}`);
         }

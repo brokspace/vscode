@@ -38,6 +38,10 @@ export interface BrokStatus {
     index?: IndexPartition[];
     shards?: ShardInfo[];
     links?: LinkStatus[];
+    /** Present, and true, only in an isolated workspace (brok 0.15 and newer). */
+    isolated?: boolean;
+    /** Present only in a Meta Workspace (brok 0.6 and newer). */
+    members?: MemberStatus[];
     memory?: { enabled: boolean; sessions: boolean; global: boolean; counts: Record<MemoryScope, number> };
     /** What works right now (brok 0.13 and newer). */
     readiness?: Readiness;
@@ -103,6 +107,26 @@ export interface LinkStatus {
     files: number;
     chunks: number;
     error?: string;
+}
+
+/** One Meta Workspace member in `brok status --json`. */
+export interface MemberStatus {
+    id: string;
+    /** Absolute directory of its sources. */
+    root: string;
+    /** `repository`, `directory`, `missing` or `not_cloned`; a newer brok may add values. */
+    state: string;
+    /** Whether the directory has a Brokspace of its own. */
+    has_brokspace: boolean;
+    git?: string | null;
+}
+
+/** An edge of `brok workspace list --json`. */
+export interface Relationship {
+    from: string;
+    /** `consumes_api`, `depends_on`...; a newer brok may add kinds. */
+    kind: string;
+    to: string;
 }
 
 /** What to link (`brok link add`). */

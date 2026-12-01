@@ -4,8 +4,9 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { registerChatParticipant } from './chat';
-import { message } from './core/brok';
+import { isAtLeast, message } from './core/brok';
 import { assetName, installBrok, lacksAgent, networkCause } from './core/installer';
+import { memoryScopes } from './core/isolation';
 import {
     type BrokInfo,
     type BugInput,
@@ -22,13 +23,15 @@ import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
 import { searchWorkspace } from './search';
 import { readinessLines, stepLabel } from './status';
-import { type Item, kindIcon, LinksTree, MemoryTree, OverviewTree, ShardsTree, SkillsTree } from './views';
+import { type Item, kindIcon, LinksTree, MembersTree, MemoryTree, OverviewTree, ShardsTree, SkillsTree } from './views';
 import type { SettingsSection } from './webview-protocol';
 import { ChatPanel, SettingsPanel } from './webviews';
 
 const t = vscode.l10n.t;
 const INSTALL_URL = 'https://brokspace.org/docs/getting-started#1-install-brok';
 const VC_RUNTIME_URL = 'https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist';
+/** The first brok with `brok workspace export`. */
+const HANDOVER_BROK_VERSION = '0.15.0';
 const SECTIONS: SettingsSection[] = ['overview', 'model', 'search', 'memory', 'links', 'agents', 'diagnostics', 'report'];
 
 /** What the extension exposes to other extensions and tests. */
@@ -49,6 +52,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         vscode.window.registerTreeDataProvider('brokspace.overview', new OverviewTree(model)),
         vscode.window.registerTreeDataProvider('brokspace.memory', new MemoryTree(model, memory)),
         vscode.window.registerTreeDataProvider('brokspace.links', new LinksTree(model)),
+        vscode.window.registerTreeDataProvider('brokspace.members', new MembersTree(model)),
         vscode.window.registerTreeDataProvider('brokspace.shards', new ShardsTree(model)),
         vscode.window.registerTreeDataProvider('brokspace.skills', new SkillsTree(model)),
     );
@@ -382,6 +386,26 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     register('brokspace.exportSkills', () =>
         runInOutput(t('Exporting skills'), ['skill', 'export'], t('Skills exported to your coding agents.')),
     );
+    register('brokspace.exportHandover', async () => {
+        const root = model.root;
+        if (!root || !requireReady()) {
+            return;
+        }
+        if (!isAtLeast(model.ready?.info.version, HANDOVER_BROK_VERSION)) {
+            void vscode.window.showInformationMessage(
+                t('The handover document needs brok {0} or newer. Run "brok upgrade" in a terminal.', HANDOVER_BROK_VERSION),
+            );
+            return;
+        }
+        try {
+            // An unsaved document: the developer reads it before deciding where it goes.
+            const content = await model.brok.handover(root);
+            const document = await vscode.workspace.openTextDocument({ language: 'markdown', content });
+            await vscode.window.showTextDocument(document, { preview: false });
+        } catch (error) {
+            void vscode.window.showErrorMessage(t('Brokspace could not write the handover document: {0}', message(error)));
+        }
+    });
     register('brokspace.installShard', async () => {
         const source = await vscode.window.showInputBox({
             prompt: t('Install a shard: a git URL or a local folder. Its permissions are listed in the output.'),
@@ -693,13 +717,13 @@ async function remember(memory: MemoryStore, body?: string): Promise<void> {
     if (!kind) {
         return;
     }
-    const scopes: [MemoryScope, string][] = [
-        ['private', t('Private: only me, this workspace')],
-        ['shared', t('Shared: my team, through git')],
-        ['global', t('Global: me, every workspace')],
-    ];
+    const labels: Record<MemoryScope, string> = {
+        private: t('Private: only me, this workspace'),
+        shared: t('Shared: my team, through git'),
+        global: t('Global: me, every workspace'),
+    };
     const scope = await vscode.window.showQuickPick(
-        scopes.map(([id, label]) => ({ id, label })),
+        memoryScopes(memory.isolated).map((id) => ({ id, label: labels[id] })),
         { placeHolder: t('Who should it be for?') },
     );
     if (!scope) {
@@ -758,7 +782,8 @@ function statusBar(model: BrokspaceModel): vscode.Disposable {
                 const summary = running
                     ? t('Brokspace is running: the index follows your edits. Click to open.')
                     : t('Brokspace is stopped: start it for live indexing. Click to open.');
-                item.tooltip = readiness ? readinessTooltip(summary, readiness) : summary;
+                const said = state.status.isolated ? `${summary} ${t('This workspace is isolated: global memories are off.')}` : summary;
+                item.tooltip = readiness ? readinessTooltip(said, readiness) : said;
                 break;
             }
             case 'not-initialized':

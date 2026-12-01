@@ -2,7 +2,7 @@
 
 import * as assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { matchSlash, parseLocalCommand, type SlashEntry, stepHistory } from '../../src/core/composer';
+import { matchSlash, parseLocalCommand, type SlashEntry, stepHistory, suggestionNote } from '../../src/core/composer';
 import { parseRequest } from '../../src/core/text';
 
 const entries: SlashEntry[] = [
@@ -60,5 +60,51 @@ describe('slash commands in the composer', () => {
         assert.equal(stepHistory(prompts, 0, 'up'), 0);
         assert.equal(stepHistory(prompts, 2, 'down'), 3);
         assert.equal(stepHistory(prompts, 3, 'down'), 3);
+    });
+});
+
+describe('what the popup says besides the suggestions', () => {
+    const skills = [{ name: 'tdd' }];
+    const note = (draft: string, more: { skills?: { name: string }[]; skillsFailed?: boolean; matches?: number } = {}) =>
+        suggestionNote({
+            draft,
+            commands: entries,
+            matches: more.matches ?? matchSlash(entries, draft).length,
+            skills: 'skills' in more ? more.skills : skills,
+            skillsFailed: more.skillsFailed ?? false,
+        });
+
+    it('says when nothing matches', () => {
+        assert.equal(note('/nothing'), 'no-command');
+        assert.equal(note('see @nothing', { matches: 0 }), 'no-source');
+        assert.equal(note('/skill zz', { matches: 0 }), 'no-skill');
+        assert.equal(note('/skill ', { skills: [], matches: 0 }), 'no-skill');
+    });
+
+    it('says while the skills load, and when they cannot', () => {
+        assert.equal(note('/skill t', { skills: undefined }), 'skills-loading');
+        assert.equal(note('/skill t', { skills: undefined, skillsFailed: true }), 'skills-failed');
+    });
+
+    it('says what to type after a command that needs it', () => {
+        assert.equal(note('/search '), 'words');
+        assert.equal(note('/Remember '), 'text');
+        assert.equal(note('/review base '), 'ref');
+        assert.equal(note('/skill tdd '), 'task');
+    });
+
+    it('stays quiet for ordinary text and for commands ready to send', () => {
+        for (const draft of [
+            '',
+            'how does it work',
+            'mail a@b',
+            '/review',
+            '/review staged',
+            '/search auth',
+            '/skill tdd the tests',
+            '/a\nb',
+        ]) {
+            assert.equal(note(draft), undefined, JSON.stringify(draft));
+        }
     });
 });

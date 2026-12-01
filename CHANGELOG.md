@@ -6,6 +6,24 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-01
+
+### Added
+
+- **Export Handover Document**, in the Meta Workspace view and the command palette (brok 0.15 or newer), opens the workspace's repositories, shared memories, skills and shards as an unsaved Markdown document ([#102](https://github.com/brokspace/vscode/issues/102)).
+- Isolated workspaces (brok 0.15 and newer) are shown in the Overview, the status bar and the memory settings, global memories are not offered there, and **Link a workspace** asks before adding another folder ([brok#272](https://github.com/brokspace/brok/issues/272)).
+- A **Meta Workspace** view in the sidebar lists the member repositories, whether each is searched, and how they relate. It appears only in a workspace with members ([#102](https://github.com/brokspace/vscode/issues/102)).
+
+### Fixed
+
+- A shard in the **Shards** view can be expanded again to show its permissions and topics.
+
+### Changed
+
+- Every pull request renders the chat and settings in dark, light and high-contrast themes at two widths and fails on a control without an accessible name ([#101](https://github.com/brokspace/vscode/issues/101)).
+- The `/` and `@` popup has a title, says what to type next and when nothing matches, and shows skills loading or failing to load ([#100](https://github.com/brokspace/vscode/issues/100)).
+- The chat's message box comes first: one **+** button lists every context source, saying why one is unavailable, and the model sits next to **Send**. The two extra attach buttons are gone ([#99](https://github.com/brokspace/vscode/issues/99)).
+
 ## [0.6.3] - 2026-11-30
 
 ### Fixed

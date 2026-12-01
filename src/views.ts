@@ -2,7 +2,8 @@
 
 import * as vscode from 'vscode';
 import { message } from './core/brok';
-import type { LinkStatus, Memory, ShardDetails, ShardInfo, SkillInfo } from './core/protocol';
+import { memberCondition, relationshipsOf } from './core/members';
+import type { LinkStatus, MemberStatus, Memory, Relationship, ShardDetails, ShardInfo, SkillInfo } from './core/protocol';
 import { age, firstLine } from './core/text';
 import type { MemoryStore } from './memory';
 import type { BrokspaceModel } from './model';
@@ -24,7 +25,8 @@ export type Item = vscode.TreeItem & {
 function item(label: string, options: Partial<Item> = {}): Item {
     const node = new vscode.TreeItem(label) as Item;
     Object.assign(node, options);
-    if (options.children && node.collapsibleState === undefined) {
+    // A new TreeItem is not collapsible: only an explicit state overrides this.
+    if (options.children && options.collapsibleState === undefined) {
         node.collapsibleState = vscode.TreeItemCollapsibleState.Collapsed;
     }
     return node;
@@ -93,6 +95,16 @@ export class OverviewTree extends Tree {
                 description: status.memory?.enabled === false ? t('off') : undefined,
                 command: command('brokspace.settings', t('Settings'), 'memory'),
             }),
+            ...(status.isolated
+                ? [
+                      item(t('Isolated workspace'), {
+                          iconPath: new vscode.ThemeIcon('shield'),
+                          description: t('global memories are off'),
+                          tooltip: t('Global memories and your Obsidian vault are neither read nor written here.'),
+                          command: command('brokspace.settings', t('Settings'), 'memory'),
+                      }),
+                  ]
+                : []),
             item(t('{0} linked workspaces', (status.links?.length ?? 0).toLocaleString()), {
                 iconPath: new vscode.ThemeIcon('link'),
                 command: command('brokspace.settings', t('Settings'), 'links'),
@@ -213,6 +225,70 @@ function linkItem(link: LinkStatus): Item {
         contextValue: 'link',
         link,
     });
+}
+
+/** The repositories of a Meta Workspace; expand one for how it relates to the others. */
+export class MembersTree extends Tree {
+    protected async roots(): Promise<Item[]> {
+        const root = this.model.root;
+        const members = this.model.ready?.status.members ?? [];
+        if (!root || !members.length) {
+            return [];
+        }
+        let relationships: Relationship[] = [];
+        let problem: Item | undefined;
+        try {
+            relationships = await this.model.brok.relationships(root);
+        } catch (error) {
+            problem = item(message(error), { iconPath: new vscode.ThemeIcon('error') });
+        }
+        const items = members.map((member) => memberItem(member, relationshipsOf(member.id, relationships)));
+        return problem ? [...items, problem] : items;
+    }
+}
+
+function memberItem(member: MemberStatus, relationships: Relationship[]): Item {
+    const condition = memberCondition(member);
+    const note = {
+        searchable: member.git ? t('cloned by brok') : t('searchable'),
+        'no-brokspace': t('not searched: set it up first'),
+        'not-cloned': t('not cloned yet'),
+        missing: t('folder not found'),
+    }[condition];
+    const tooltip = new vscode.MarkdownString();
+    tooltip.appendText(`${member.id} · ${member.git ?? member.root}\n\n${note}`);
+    const rows = relationships.map((relationship) => {
+        const sentence = relationSentence(relationship);
+        return item(sentence, { iconPath: new vscode.ThemeIcon('arrow-right'), tooltip: sentence });
+    });
+    return item(member.id, {
+        id: `member:${member.id}`,
+        iconPath: new vscode.ThemeIcon(condition === 'searchable' ? (member.git ? 'repo' : 'folder') : 'warning'),
+        description: note,
+        tooltip,
+        children: rows.length ? () => rows : undefined,
+    });
+}
+
+function relationSentence({ from, kind, to }: Relationship): string {
+    switch (kind) {
+        case 'depends_on':
+            return t('{0} depends on {1}', from, to);
+        case 'consumes_api':
+            return t('{0} calls the API of {1}', from, to);
+        case 'publishes_api':
+            return t('{0} publishes an API for {1}', from, to);
+        case 'uses_library':
+            return t('{0} uses {1} as a library', from, to);
+        case 'deploys_with':
+            return t('{0} is deployed with {1}', from, to);
+        case 'tests':
+            return t('{0} tests {1}', from, to);
+        case 'shares_contract_with':
+            return t('{0} shares a contract with {1}', from, to);
+        default:
+            return `${from} ${kind} ${to}`;
+    }
 }
 
 /** Installed shards; expand one for its permissions and topics. */

@@ -158,6 +158,7 @@ export class BrokspaceModel implements vscode.Disposable {
             counts ? counts.private + counts.shared + counts.global : 0,
         );
         void vscode.commands.executeCommand('setContext', 'brokspace.linkCount', status?.links?.length ?? 0);
+        void vscode.commands.executeCommand('setContext', 'brokspace.memberCount', status?.members?.length ?? 0);
         void vscode.commands.executeCommand('setContext', 'brokspace.shardCount', status?.shards?.length ?? 0);
         void vscode.commands.executeCommand('setContext', 'brokspace.running', !!status?.daemon?.running);
     }

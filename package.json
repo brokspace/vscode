@@ -2,7 +2,7 @@
   "name": "brokspace",
   "displayName": "Brokspace: Local AI Code Search & Memory",
   "description": "%description%",
-  "version": "0.6.3",
+  "version": "0.7.0",
   "publisher": "brokspace",
   "license": "MIT OR Apache-2.0",
   "icon": "media/icon.png",
@@ -94,6 +94,13 @@
           "name": "%view.links%",
           "icon": "media/mark.svg",
           "visibility": "collapsed"
+        },
+        {
+          "id": "brokspace.members",
+          "name": "%view.members%",
+          "icon": "media/mark.svg",
+          "visibility": "collapsed",
+          "when": "brokspace.memberCount > 0"
         },
         {
           "id": "brokspace.shards",
@@ -324,6 +331,12 @@
         "icon": "$(export)"
       },
       {
+        "command": "brokspace.exportHandover",
+        "title": "%cmd.exportHandover%",
+        "category": "Brokspace",
+        "icon": "$(file-text)"
+      },
+      {
         "command": "brokspace.installShard",
         "title": "%cmd.installShard%",
         "category": "Brokspace",
@@ -403,6 +416,11 @@
         {
           "command": "brokspace.exportSkills",
           "when": "view == brokspace.skills",
+          "group": "navigation@1"
+        },
+        {
+          "command": "brokspace.exportHandover",
+          "when": "view == brokspace.members",
           "group": "navigation@1"
         }
       ],
