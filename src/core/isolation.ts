@@ -1,4 +1,4 @@
-// Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
+// Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 /**
  * Isolated workspaces (brok 0.15 and newer): `status.isolated` says global

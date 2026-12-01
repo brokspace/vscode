@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
+# Brokspace for VS Code. SPDX-License-Identifier: MIT
 """
 Renders the webview bundle (dist/) with a stand-in for the extension host. It
 saves the documentation screenshots into docs/images (dark and light), and the

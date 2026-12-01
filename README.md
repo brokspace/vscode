@@ -94,7 +94,7 @@ This is the only network access the extension itself makes; everything else goes
 - **Your LLM, your machine.** Ollama or any OpenAI-compatible provider; nothing is sent anywhere you did not configure.
 - **Across repositories.** One search over a folder of several repositories and the ones you link, not one file at a time.
 - **Memory that lasts.** Decisions and conventions survive across sessions, and the same index and memory serve your terminal and your coding agents through MCP.
-- **Open source.** MIT or Apache-2.0, and no account.
+- **Open source.** MIT, and no account.
 
 ## Getting started
 
@@ -206,4 +206,4 @@ Contributor and agent guide: [AGENTS.md](AGENTS.md). UI tokens, components and a
 
 ## License
 
-MIT or Apache-2.0, at your option.
+MIT. Versions up to 0.7.0 were also available under Apache-2.0, at your option, and stay so.

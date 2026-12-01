@@ -1,4 +1,4 @@
-// Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
+// Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 import type { Memory } from '../src/core/protocol';
 import type { BrokspaceState, HostMessage, Page, WebviewMessage } from '../src/webview-protocol';

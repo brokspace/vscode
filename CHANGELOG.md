@@ -14,6 +14,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 - The **Meta Workspace** view shows a folder that brok indexes itself, without a Brokspace of its own, as searchable, or as not indexed yet, instead of asking to set it up ([brok#264](https://github.com/brokspace/brok/issues/264)).
 
+### Changed
+
+- The extension is licensed under MIT only. Releases up to 0.7.0 stay available under MIT or Apache-2.0, at your option.
+
 ## [0.7.0] - 2026-12-01
 
 ### Added
