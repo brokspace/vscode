@@ -71,9 +71,11 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           python3 -m pip install --quiet playwright==1.59.0
-          python3 -m playwright install --with-deps chromium
           npm run build
           python3 scripts/screenshots.py --check
+        env:
+          # The runner's own Chrome: Playwright downloads no browser for every runner image.
+          BROWSER_CHANNEL: chrome
       - name: Integration tests
         if: runner.os == 'Linux'
         run: xvfb-run -a npm run test:integration
