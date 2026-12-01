@@ -657,6 +657,7 @@ export class ChatPanel extends BrokspaceWebview {
             turn.answer = result.text;
             turn.sources = result.done?.sources ?? [];
             turn.model = result.done?.model ? [result.done.provider, result.done.model].filter(Boolean).join('/') : undefined;
+            turn.fallbackFrom = result.done?.fallbackFrom;
             turn.local = result.local;
             turn.cancelled = running.token.isCancellationRequested;
             turn.done = true;

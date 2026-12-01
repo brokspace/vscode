@@ -228,6 +228,8 @@ export type AnswerRequest =
 export interface AnswerDone {
     provider?: string;
     model?: string;
+    /** The provider that was asked, when the configured fallback answered instead. */
+    fallbackFrom?: string;
     sources: SourceRef[];
 }
 

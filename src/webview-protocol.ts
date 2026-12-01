@@ -58,6 +58,8 @@ export interface ChatTurn {
     sources: SourceRef[];
     /** `provider/model` that answered. */
     model?: string;
+    /** The provider that was out of quota, when the fallback answered. */
+    fallbackFrom?: string;
     /** Answered from the local index (no LLM). */
     local?: boolean;
     done?: boolean;
