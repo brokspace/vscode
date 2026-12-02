@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-02
+
 ### Added
 
 - **Brokspace: What's New** opens the changelog, and after an update the extension says so once and offers it. Marketplace and Open VSX installs update through the editor's own Auto Update setting.
