@@ -222,6 +222,12 @@ def states(browser):
         for theme in THEMES:
             for name, messages, after in scenes:
                 shoot(browser, theme, width, name, READY, messages, after=after, height=640, out=out)
+            setting_up = [{**started, "progress": {**started["progress"], "firstAnswer": False}},
+                          {"type": "onboarding/state", "mcpEnabled": True, "progress": {**started["progress"], "firstAnswer": False},
+                           "task": {"title": "Setting up Brokspace", "text": "Indexed 1 284 files (9 912 chunks)", "step": 5, "total": 6,
+                                    "cancellable": True}},
+                          {"type": "chat/state", "turns": []}]
+            shoot(browser, theme, width, "setting-up", FRESH, setting_up, height=640, out=out)
 
 
 def main():

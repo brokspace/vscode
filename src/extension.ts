@@ -19,6 +19,7 @@ import {
 import { embeddedPercent, type NextStep, nextStep, searchBroken } from './core/readiness';
 import { AGENT_PLAN_ARGS, parseAgentPlan, setupArgs } from './core/setup';
 import { lastLines } from './core/text';
+import { type TaskDetail, tidy, withLine } from './core/progress';
 import { checkDue, latestExtensionRelease, newerRelease } from './core/updates';
 import { announcement } from './core/whatsnew';
 import { MemoryStore } from './memory';
@@ -62,6 +63,18 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     registerMcp(context, model);
     context.subscriptions.push(statusBar(model));
 
+    /** The background task the chat can cancel. */
+    let activeTask: { abort: AbortController; title: string } | undefined;
+    context.subscriptions.push(
+        vscode.commands.registerCommand('brokspace.cancelTask', () => {
+            if (activeTask) {
+                activeTask.abort.abort();
+            } else {
+                void vscode.window.showInformationMessage(t('Nothing is running.'));
+            }
+        }),
+    );
+
     /** Runs a brok command, shows its output, refreshes; offers a bug report when it fails. */
     const runInOutput = async (title: string, args: string[], success?: string, cancellable = false): Promise<boolean> => {
         const root = model.root;
@@ -69,18 +82,42 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             void vscode.window.showWarningMessage(t('Open a folder first.'));
             return false;
         }
-        output.show(true);
         output.appendLine(`\n${title}: brok ${args.join(' ')}`);
-        const result = await vscode.window.withProgress(
-            { location: vscode.ProgressLocation.Notification, title: `${title}…`, cancellable },
-            (progress, token) => {
-                const abort = new AbortController();
-                token.onCancellationRequested(() => abort.abort());
-                return model.brok
-                    .run(root, args, abort.signal, (message) => progress.report({ message }))
-                    .then((done) => ({ ...done, cancelled: token.isCancellationRequested }));
-            },
-        );
+        // A task that can be stopped runs in the background: the status bar spins, the output channel stays closed, and the
+        // chat shows how it is going with a Cancel button. The others keep their notification.
+        const abort = new AbortController();
+        let task: TaskDetail | undefined;
+        if (cancellable) {
+            activeTask = { abort, title };
+            task = { title, text: '', cancellable: true };
+            chat.setTask(task);
+        } else {
+            output.show(true);
+        }
+        let result: Awaited<ReturnType<typeof model.brok.run>> & { cancelled: boolean };
+        try {
+            result = await vscode.window.withProgress(
+                {
+                    location: cancellable ? vscode.ProgressLocation.Window : vscode.ProgressLocation.Notification,
+                    title: `${title}…`,
+                },
+                (progress) =>
+                    model.brok
+                        .run(root, args, abort.signal, (line) => {
+                            progress.report({ message: tidy(line) });
+                            if (task) {
+                                task = withLine(task, line);
+                                chat.setTask(task);
+                            }
+                        })
+                        .then((done) => ({ ...done, cancelled: abort.signal.aborted })),
+            );
+        } finally {
+            if (cancellable) {
+                activeTask = undefined;
+                chat.setTask(undefined);
+            }
+        }
         if (result.cancelled) {
             output.appendLine(t('Cancelled. Nothing is lost: run it again to continue.'));
             void model.refresh();
@@ -583,33 +620,44 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             }
             try {
                 chat.setBusy('install');
-                const installed = await vscode.window.withProgress(
-                    { location: vscode.ProgressLocation.Notification, title: t('Downloading brok'), cancellable: true },
-                    async (progress, token) => {
-                        const abort = new AbortController();
-                        token.onCancellationRequested(() => abort.abort());
-                        let last = 0;
-                        let downloading = '';
-                        return installBrok({
-                            storageDir: context.globalStorageUri.fsPath,
-                            signal: abort.signal,
-                            onProgress: (received, total, program) => {
-                                if (!total) {
-                                    return;
-                                }
-                                const percent = Math.floor((received / total) * 100);
-                                if (program !== downloading) {
-                                    // The bar starts over for each of the two files.
-                                    progress.report({ increment: -last, message: program });
-                                    downloading = program;
-                                    last = 0;
-                                }
-                                progress.report({ increment: percent - last, message: `${program} ${percent}%` });
-                                last = percent;
-                            },
-                        });
-                    },
-                );
+                const abort = new AbortController();
+                const title = t('Downloading brok');
+                activeTask = { abort, title };
+                let task: TaskDetail = { title, text: '', cancellable: true };
+                chat.setTask(task);
+                let installed: Awaited<ReturnType<typeof installBrok>>;
+                try {
+                    installed = await vscode.window.withProgress(
+                        { location: vscode.ProgressLocation.Window, title: `${title}…` },
+                        async (progress) => {
+                            let last = 0;
+                            let downloading = '';
+                            return installBrok({
+                                storageDir: context.globalStorageUri.fsPath,
+                                signal: abort.signal,
+                                onProgress: (received, total, program) => {
+                                    if (!total) {
+                                        return;
+                                    }
+                                    const percent = Math.floor((received / total) * 100);
+                                    if (program !== downloading) {
+                                        // The bar starts over for each of the two files.
+                                        progress.report({ increment: -last, message: program });
+                                        downloading = program;
+                                        last = 0;
+                                    }
+                                    progress.report({ increment: percent - last, message: `${program} ${percent}%` });
+                                    last = percent;
+                                    task = { ...task, text: `${program} ${percent}%`, percent };
+                                    chat.setTask(task);
+                                },
+                            });
+                        },
+                    );
+                } finally {
+                    activeTask = undefined;
+                    chat.setTask(undefined);
+                }
                 const state = await model.reloadBrok();
                 // Back to the checklist, at the step that follows (or at what is wrong).
                 chat.resumeGuide();

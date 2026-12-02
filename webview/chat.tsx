@@ -7,7 +7,7 @@ import { CONTEXT_WORD, matchSlash, type SlashEntry, type SuggestionNote, stepHis
 import { checklist, emptyProgress, isActive, type Progress } from '../src/core/onboarding';
 import type { SkillInfo } from '../src/core/protocol';
 import { cite, formatMs } from '../src/core/text';
-import type { Busy, ChatTurn, ContextChip, ContextSource, SettingsSection } from '../src/webview-protocol';
+import type { Busy, ChatTurn, ContextChip, ContextSource, SettingsSection, TaskDetail } from '../src/webview-protocol';
 import { codicon, type Host, t } from './host';
 import { type MenuItem, PopMenu } from './menu';
 import { ModelPill } from './modelpill';
@@ -38,7 +38,7 @@ export function ChatApp({
     const [chips, setChips] = React.useState<{ items: ContextChip[]; limit: number }>({ items: [], limit: 0 });
     const [announcement, setAnnouncement] = React.useState('');
     const [, setState] = React.useState(host.state);
-    const [guide, setGuide] = React.useState<{ progress: Progress; mcpEnabled: boolean; busy?: Busy }>({
+    const [guide, setGuide] = React.useState<{ progress: Progress; mcpEnabled: boolean; busy?: Busy; task?: TaskDetail }>({
         progress: emptyProgress(),
         mcpEnabled: true,
     });
@@ -64,7 +64,7 @@ export function ChatApp({
                         setState(host.state);
                         break;
                     case 'onboarding/state':
-                        setGuide({ progress: msg.progress, mcpEnabled: msg.mcpEnabled, busy: msg.busy });
+                        setGuide({ progress: msg.progress, mcpEnabled: msg.mcpEnabled, busy: msg.busy, task: msg.task });
                         break;
                     case 'editor/state':
                         setEditor({ file: msg.file, selection: msg.selection, sendWith: msg.sendWith });
@@ -362,6 +362,7 @@ export function ChatApp({
                         progress={guide.progress}
                         mcpEnabled={guide.mcpEnabled}
                         busy={guide.busy}
+                        task={guide.task}
                         onOpenSettings={openSettings}
                         onSuggest={(text) => suggest(text)}
                     />

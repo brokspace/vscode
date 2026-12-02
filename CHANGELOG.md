@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Setting up a folder, indexing, downloading the search model and downloading brok now run in the background (the status bar spins instead of a notification covering the editor), and the chat's getting-started step shows how it is going: brok's latest line, a progress bar from its `[n/6]` steps or the download percentage, and a **Cancel** button. **Brokspace: Cancel the Running Task** does the same from the Command Palette.
+
 ### Added
 
 - `brokspace.updates.check` (off by default) and **Brokspace: Check for a Newer Version**: for installs from a `.vsix` file, ask GitHub's releases API (this repository's latest release, nothing else) once a day whether a newer version exists, and offer the release page once per version. It installs nothing.

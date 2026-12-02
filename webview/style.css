@@ -1170,3 +1170,10 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
         clip-path: inset(50%);
     }
 }
+
+.bk-task-bar {
+    width: 100%;
+    height: 6px;
+    margin: var(--bk-space-2) 0;
+    accent-color: var(--theia-progressBar-background);
+}

@@ -326,9 +326,10 @@ export class Brok {
             if (onLine) {
                 for (const stream of [child.stdout, child.stderr]) {
                     stream?.on('data', (data) => {
-                        const line = lastLine(String(data));
-                        if (line) {
-                            onLine(line);
+                        for (const line of String(data).split(/[\r\n]+/)) {
+                            if (line.trim()) {
+                                onLine(line);
+                            }
                         }
                     });
                 }
