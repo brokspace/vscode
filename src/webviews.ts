@@ -27,7 +27,17 @@ import { cite, parseRequest, type SessionTurn } from './core/text';
 import type { MemoryStore } from './memory';
 import type { BrokspaceModel } from './model';
 import { openHit } from './search';
-import type { Busy, ChatTurn, ContextSource, HostMessage, Page, SettingsSection, ShowOptions, WebviewMessage } from './webview-protocol';
+import type {
+    Busy,
+    ChatTurn,
+    ContextSource,
+    HostMessage,
+    Page,
+    SettingsSection,
+    ShowOptions,
+    TaskDetail,
+    WebviewMessage,
+} from './webview-protocol';
 
 const t = vscode.l10n.t;
 
@@ -305,6 +315,14 @@ export class ChatPanel extends BrokspaceWebview {
 
     private busy: Busy | undefined;
 
+    /** Shows, where the person is looking, how a long task is going (`undefined` when it ended). */
+    setTask(task: TaskDetail | undefined): void {
+        this.task = task;
+        this.postOnboarding();
+    }
+
+    private task: TaskDetail | undefined;
+
     /** Starts a new conversation (the command, the composer's button). */
     newChat(): void {
         this.reset();
@@ -465,7 +483,7 @@ export class ChatPanel extends BrokspaceWebview {
 
     protected postOnboarding(): void {
         const mcpEnabled = vscode.workspace.getConfiguration('brokspace').get<boolean>('mcp.enabled', true);
-        this.post({ type: 'onboarding/state', progress: this.progress, mcpEnabled, busy: this.busy });
+        this.post({ type: 'onboarding/state', progress: this.progress, mcpEnabled, busy: this.busy, task: this.task });
     }
 
     protected updateProgress(patch: Partial<Progress>): void {
@@ -552,6 +570,9 @@ export class ChatPanel extends BrokspaceWebview {
                 return;
             case 'onboarding/reopen':
                 this.resumeGuide();
+                return;
+            case 'task/cancel':
+                void vscode.commands.executeCommand('brokspace.cancelTask');
                 return;
         }
     }

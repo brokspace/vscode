@@ -8,6 +8,7 @@
 
 import type { ActivityStep } from './core/activity';
 import type { Progress, StepId } from './core/onboarding';
+import type { TaskDetail } from './core/progress';
 import type { BrokInfo, BrokStatus, BugInput, Memory, SourceRef } from './core/protocol';
 
 export type BrokspaceState =
@@ -19,6 +20,8 @@ export type BrokspaceState =
     | { kind: 'not-initialized'; info: BrokInfo }
     | { kind: 'ready'; info: BrokInfo; status: BrokStatus }
     | { kind: 'error'; info: BrokInfo; message: string };
+
+export type { TaskDetail };
 
 /** An action of the checklist that is under way. */
 export type Busy = 'install' | 'setup';
@@ -86,7 +89,7 @@ export type HostMessage =
     | { type: 'chat/chunk'; id: string; text: string }
     | { type: 'chat/steps'; id: string; steps: ActivityStep[] }
     | { type: 'chat/done'; turn: ChatTurn }
-    | { type: 'onboarding/state'; progress: Progress; mcpEnabled: boolean; busy?: Busy };
+    | { type: 'onboarding/state'; progress: Progress; mcpEnabled: boolean; busy?: Busy; task?: TaskDetail };
 
 export type WebviewMessage =
     | { type: 'ready' }
@@ -105,4 +108,5 @@ export type WebviewMessage =
     | { type: 'onboarding/skip'; step: StepId }
     | { type: 'onboarding/resume'; step: StepId }
     | { type: 'onboarding/dismiss' }
-    | { type: 'onboarding/reopen' };
+    | { type: 'onboarding/reopen' }
+    | { type: 'task/cancel' };

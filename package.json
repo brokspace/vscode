@@ -178,6 +178,10 @@
         "icon": "$(comment-discussion)"
       },
       {
+        "command": "brokspace.cancelTask",
+        "title": "%cmd.cancelTask%"
+      },
+      {
         "command": "brokspace.checkForUpdate",
         "title": "%cmd.checkForUpdate%"
       },

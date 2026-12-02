@@ -506,7 +506,6 @@
   "Checking brok…": "Verificando o brok…",
   "{0} of {1} done. Next: {2}": "{0} de {1} concluídos. Próximo: {2}",
   "Continue setup": "Continuar a configuração",
-  "Installing brok. Answer the dialog, then follow the progress in the notification.": "Instalando o brok. Responda à caixa de diálogo e acompanhe o progresso na notificação.",
   "brok is here, but Windows cannot start it: the Microsoft Visual C++ Redistributable (x64) is missing. Install it, then check again.": "O brok está aqui, mas o Windows não consegue iniciá-lo: falta o Microsoft Visual C++ Redistributable (x64). Instale-o e verifique de novo.",
   "brok is here, but it does not start: {0}": "O brok está aqui, mas não inicia: {0}",
   "Download again": "Baixar de novo",
@@ -514,7 +513,6 @@
   "Let Brokspace do it: it downloads both from GitHub after you confirm, checks them and keeps them in the extension folder.": "Deixe o Brokspace fazer: ele baixa os dois do GitHub depois que você confirmar, confere-os e guarda-os na pasta da extensão.",
   "Or run this in a terminal, wait for it to finish, then check again:": "Ou execute isto em um terminal, espere terminar e verifique de novo:",
   "Copy command": "Copiar o comando",
-  "Setting up this folder. Answer the dialog, then follow the progress in the notification.": "Configurando esta pasta. Responda à caixa de diálogo e acompanhe o progresso na notificação.",
   "brok {0} found at {1}.": "brok {0} encontrado em {1}.",
   "cloned by brok": "clonado pelo brok",
   "searchable": "pesquisável",
@@ -557,5 +555,10 @@
   "Brokspace {0} is the latest version.": "O Brokspace {0} é a versão mais recente.",
   "Open the release page": "Abrir a página do release",
   "Brokspace {0} is available. You have {1}. If you installed from the Marketplace, VS Code updates it by itself.": "O Brokspace {0} está disponível. Você tem a {1}. Se instalou pelo Marketplace, o VS Code atualiza sozinho.",
-  "Could not check for a newer version: {0}": "Não foi possível verificar se há versão mais nova: {0}"
+  "Could not check for a newer version: {0}": "Não foi possível verificar se há versão mais nova: {0}",
+  "Nothing is running.": "Nada em andamento.",
+  "(step {0} of {1})": "(etapa {0} de {1})",
+  "Starting…": "Iniciando…",
+  "Installing brok. Answer the dialog, then the progress shows here.": "Instalando o brok. Responda ao diálogo e o progresso aparece aqui.",
+  "Setting up this folder. Answer the dialog, then the progress shows here.": "Configurando esta pasta. Responda ao diálogo e o progresso aparece aqui."
 }

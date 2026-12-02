@@ -19,6 +19,7 @@
   "cmd.ask": "Perguntar ao Brokspace",
   "cmd.getStarted": "Primeiros Passos",
   "cmd.whatsNew": "Novidades",
+  "cmd.cancelTask": "Cancelar a Tarefa em Andamento",
   "cmd.checkForUpdate": "Verificar se Há Versão Mais Nova",
   "cmd.newChat": "Nova Conversa",
   "cmd.stopChat": "Parar a Resposta",
