@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `brokspace.updates.check` (off by default) and **Brokspace: Check for a Newer Version**: for installs from a `.vsix` file, ask GitHub's releases API (this repository's latest release, nothing else) once a day whether a newer version exists, and offer the release page once per version. It installs nothing.
+
 ## [0.8.0] - 2026-12-02
 
 ### Added

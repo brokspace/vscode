@@ -51,7 +51,7 @@ The sidebar chat is the full experience; the participant is a convenient way in 
 
 ## What stays local and what is sent
 
-- **Local:** the index, the memories, the chat history of a workspace (in the workspace's own storage) and everything search does. The extension itself makes one network request, the optional brok download from GitHub, and only after you agree.
+- **Local:** the index, the memories, the chat history of a workspace (in the workspace's own storage) and everything search does. The extension itself makes two kinds of network request, both to GitHub: the optional brok download, only after you agree, and the optional check for a newer version of the extension (`brokspace.updates.check`, off by default).
 - **Sent to your model:** when you ask for an answer, a review or a commit message, brok sends your question, the passages it retrieved, the recent turns of the conversation and any context you attached to the LLM provider you configured. A local provider (Ollama, LM Studio) keeps that on your machine; a hosted one receives it.
 - **Guardrails on attached context:** files that hold credentials and files Git ignores are never attached; secrets in text are masked; each item and the total are size-bounded; a file outside the workspace is attached only when you pick it. Context reaches the model only with the question you send.
 - **No LLM configured:** nothing is sent anywhere; search and index answers still work.
@@ -87,7 +87,15 @@ It never replaces a brok you already have: `brokspace.brokPath`, `BROK_PATH`, th
 the `PATH` all win over the downloaded copy. Run **Brokspace: Download and Install brok** to do it later, and
 remove it by uninstalling the extension. The download is a convenience, not a substitute for your package
 manager: `brew install brokspace/brok/brok`, APT or the release binary keep working and update brok on their own.
-This is the only network access the extension itself makes; everything else goes through brok.
+This and the update check below are the only network access the extension itself makes; everything else goes through brok.
+
+### Checking for a newer version of the extension
+
+The Marketplace and Open VSX update the extension by themselves. If you installed it from a `.vsix` file, turn on
+`brokspace.updates.check` (off by default): once a day the extension asks `api.github.com/repos/brokspace/vscode/releases/latest`,
+and only that, whether a newer release exists, and tells you once per version with a link to the release page. It
+installs nothing and sends nothing but the request. **Brokspace: Check for a Newer Version** asks right away,
+whatever the setting.
 
 ## Why Brokspace
 
@@ -134,7 +142,7 @@ Everything else (the model, providers, memory, linked workspaces) lives in
 
 ## FAQ
 
-**Does my code leave my machine?** Not through the extension. Search and memory are local; answers go to the LLM you configured, which can be a local one. The only network access the extension makes itself is the optional brok download.
+**Does my code leave my machine?** Not through the extension. Search and memory are local; answers go to the LLM you configured, which can be a local one. The only network access the extension makes itself is the optional brok download and the optional check for a newer extension version (off by default).
 
 **Do I need to install anything else?** The `brok` CLI. If it is missing the extension offers to download it, or install it with Homebrew, APT or the release binary.
 

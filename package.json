@@ -178,6 +178,10 @@
         "icon": "$(comment-discussion)"
       },
       {
+        "command": "brokspace.checkForUpdate",
+        "title": "%cmd.checkForUpdate%"
+      },
+      {
         "command": "brokspace.whatsNew",
         "title": "%cmd.whatsNew%",
         "category": "Brokspace",
@@ -570,6 +574,11 @@
           "default": "",
           "scope": "machine-overridable",
           "markdownDescription": "%config.brokPath%"
+        },
+        "brokspace.updates.check": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%config.updatesCheck%"
         },
         "brokspace.mcp.enabled": {
           "type": "boolean",
