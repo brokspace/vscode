@@ -19,6 +19,7 @@ import {
 import { embeddedPercent, type NextStep, nextStep, searchBroken } from './core/readiness';
 import { AGENT_PLAN_ARGS, parseAgentPlan, setupArgs } from './core/setup';
 import { lastLines } from './core/text';
+import { checkDue, latestExtensionRelease, newerRelease } from './core/updates';
 import { announcement } from './core/whatsnew';
 import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
@@ -155,6 +156,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         chat.show();
     });
     register('brokspace.stopChat', () => chat.stop());
+    register('brokspace.checkForUpdate', () => checkForUpdate(context, true));
     register('brokspace.whatsNew', async () => {
         // The changelog shipped inside this extension: every version, newest first.
         await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.joinPath(context.extensionUri, 'CHANGELOG.md'));
@@ -696,6 +698,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         }
     });
     void announceUpdate(context);
+    void checkForUpdate(context, false);
     return { state: () => model.state.kind };
 }
 
@@ -715,6 +718,54 @@ async function announceUpdate(context: vscode.ExtensionContext): Promise<void> {
     const choice = await vscode.window.showInformationMessage(t('Brokspace was updated to {0}.', current), open);
     if (choice === open) {
         await vscode.commands.executeCommand('brokspace.whatsNew');
+    }
+}
+
+const LAST_UPDATE_CHECK = 'brokspace.lastUpdateCheck';
+const LAST_OFFERED_VERSION = 'brokspace.lastOfferedVersion';
+
+/**
+ * Asks GitHub whether a newer version of this extension exists. Automatic only when
+ * `brokspace.updates.check` is on (off by default), at most once a day, and each version is offered once;
+ * the command asks right away and always answers.
+ */
+async function checkForUpdate(context: vscode.ExtensionContext, manual: boolean): Promise<void> {
+    if (!manual) {
+        const enabled = vscode.workspace.getConfiguration('brokspace').get<boolean>('updates.check', false);
+        if (!enabled || !checkDue(context.globalState.get<number>(LAST_UPDATE_CHECK), Date.now())) {
+            return;
+        }
+    }
+    const current = String(context.extension.packageJSON.version ?? '');
+    try {
+        await context.globalState.update(LAST_UPDATE_CHECK, Date.now());
+        const release = newerRelease(current, await latestExtensionRelease(fetch, AbortSignal.timeout(10_000)));
+        if (!release) {
+            if (manual) {
+                void vscode.window.showInformationMessage(t('Brokspace {0} is the latest version.', current));
+            }
+            return;
+        }
+        if (!manual && context.globalState.get<string>(LAST_OFFERED_VERSION) === release.version) {
+            return;
+        }
+        await context.globalState.update(LAST_OFFERED_VERSION, release.version);
+        const open = t('Open the release page');
+        const choice = await vscode.window.showInformationMessage(
+            t(
+                'Brokspace {0} is available. You have {1}. If you installed from the Marketplace, VS Code updates it by itself.',
+                release.version,
+                current,
+            ),
+            open,
+        );
+        if (choice === open) {
+            await vscode.env.openExternal(vscode.Uri.parse(release.url));
+        }
+    } catch (error) {
+        if (manual) {
+            void vscode.window.showWarningMessage(t('Could not check for a newer version: {0}', message(error)));
+        }
     }
 }
 

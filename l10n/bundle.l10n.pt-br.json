@@ -553,5 +553,9 @@
   "Type what to remember": "Digite o que lembrar",
   "Type a branch or commit": "Digite uma branch ou um commit",
   "Type the task for the skill": "Digite a tarefa da skill",
-  "Add context": "Adicionar contexto"
+  "Add context": "Adicionar contexto",
+  "Brokspace {0} is the latest version.": "O Brokspace {0} é a versão mais recente.",
+  "Open the release page": "Abrir a página do release",
+  "Brokspace {0} is available. You have {1}. If you installed from the Marketplace, VS Code updates it by itself.": "O Brokspace {0} está disponível. Você tem a {1}. Se instalou pelo Marketplace, o VS Code atualiza sozinho.",
+  "Could not check for a newer version: {0}": "Não foi possível verificar se há versão mais nova: {0}"
 }
