@@ -7,6 +7,7 @@ import { registerChatParticipant } from './chat';
 import { isAtLeast, message } from './core/brok';
 import { assetName, installBrok, lacksAgent, networkCause } from './core/installer';
 import { memoryScopes } from './core/isolation';
+import { type TaskDetail, tidy, withLine } from './core/progress';
 import {
     type BrokInfo,
     type BugInput,
@@ -19,7 +20,6 @@ import {
 import { embeddedPercent, type NextStep, nextStep, searchBroken } from './core/readiness';
 import { AGENT_PLAN_ARGS, parseAgentPlan, setupArgs } from './core/setup';
 import { lastLines } from './core/text';
-import { type TaskDetail, tidy, withLine } from './core/progress';
 import { checkDue, latestExtensionRelease, newerRelease } from './core/updates';
 import { announcement } from './core/whatsnew';
 import { MemoryStore } from './memory';

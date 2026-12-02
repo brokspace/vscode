@@ -2,7 +2,7 @@
 
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { stepProgress, tidy, type TaskDetail, withLine } from '../../src/core/progress';
+import { stepProgress, type TaskDetail, tidy, withLine } from '../../src/core/progress';
 
 test('a step is read from the line that starts it, and only a plausible one', () => {
     assert.deepEqual(stepProgress('[3/6] Semantic search  ✓ Embedding model ready'), { step: 3, total: 6 });
