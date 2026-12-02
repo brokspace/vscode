@@ -18,19 +18,20 @@ _Searching by meaning with `Ctrl+Alt+F`, in the brok repository itself, with tex
 
 ## What's inside
 
-|                                  |                                                                                                                                                                                                                                                                                                                                               |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Search** (`Ctrl+Alt+F`)        | Semantic and keyword search across the workspace and its linked workspaces, as you type.                                                                                                                                                                                                                                                      |
-| **Chat** (`Ctrl+Shift+Alt+B`)    | The first view of the Brokspace sidebar (or an editor tab). Ask about the code and get answers from your LLM with their sources; attach files, a selection or errors as context; type `/` for commands; see what the assistant did under each answer; resume earlier chats from the History tab. Without an LLM, answers come from the index. |
-| **`@brokspace` in Copilot Chat** | The same agent as a chat participant, where the editor has the Chat API.                                                                                                                                                                                                                                                                      |
-| **Memory** (`Ctrl+Alt+M`)        | Remember a decision, a convention or the selected code; browse, search and forget memories in the sidebar. Chats can be saved as session memories.                                                                                                                                                                                            |
-| **Linked workspaces**            | Link a local folder or a Git repository (for example the `checkout` service your `user` service calls) and search both.                                                                                                                                                                                                                       |
-| **Meta Workspace**               | In a workspace with member repositories (`brok workspace add`), a sidebar view lists them, whether each is searched, and how they relate. **Export Handover Document** opens the shared knowledge for the next engineer.                                                                                                                      |
-| **Isolated workspaces**          | With brok 0.15 or newer, a workspace kept apart with `brok isolate` is shown as such, offers no global memories, and asks before linking another folder.                                                                                                                                                                                      |
-| **Review and commit messages**   | Review the working tree or the staged changes; write the commit message from the Source Control title bar.                                                                                                                                                                                                                                    |
-| **Skills and shards**            | Run skills, install and remove shards, export skills to your agents.                                                                                                                                                                                                                                                                          |
-| **MCP**                          | Registers brok's MCP server, so Copilot agent mode and other MCP clients get Brokspace search and memory.                                                                                                                                                                                                                                     |
-| **Settings** (`Ctrl+Alt+,`)      | Model and providers, memory, linked workspaces, metrics, diagnostics and bug reports, in one page.                                                                                                                                                                                                                                            |
+|                                  |                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Search** (`Ctrl+Alt+F`)        | Semantic and keyword search across the workspace and its linked workspaces, as you type.                                                                                                                                                                                                                                                                                                                     |
+| **Chat** (`Ctrl+Shift+Alt+B`)    | The first view of the Brokspace sidebar (or an editor tab). Ask about the code and get answers from your LLM with their sources; one message box: add files, a selection, changes or errors with **+** or `@`, pick the model next to **Send**, type `/` for commands; see what the assistant did under each answer; resume earlier chats from the History tab. Without an LLM, answers come from the index. |
+| **`@brokspace` in Copilot Chat** | The same agent as a chat participant, where the editor has the Chat API.                                                                                                                                                                                                                                                                                                                                     |
+| **Memory** (`Ctrl+Alt+M`)        | Remember a decision, a convention or the selected code; browse, search and forget memories in the sidebar. Chats can be saved as session memories.                                                                                                                                                                                                                                                           |
+| **Linked workspaces**            | Link a local folder or a Git repository (for example the `checkout` service your `user` service calls) and search both.                                                                                                                                                                                                                                                                                      |
+| **Meta Workspace**               | In a workspace with member repositories (`brok workspace add`), a sidebar view lists them, whether each is searched (with brok 0.17 or newer, also folders without their own `.brokspace`), and how they relate. **Export Handover Document** opens the shared knowledge for the next engineer.                                                                                                              |
+| **Isolated workspaces**          | With brok 0.15 or newer, a workspace kept apart with `brok isolate` is shown as such, offers no global memories, and asks before linking another folder.                                                                                                                                                                                                                                                     |
+| **Local fallback**               | With `llm.fallback` set (brok 0.17 and brok-agent 0.6 or newer), a question a hosted model refuses for quota or rate limits is answered by your [local model](https://brokspace.org/docs/local-llm), and the chat says so.                                                                                                                                                                                   |
+| **Review and commit messages**   | Review the working tree or the staged changes; write the commit message from the Source Control title bar.                                                                                                                                                                                                                                                                                                   |
+| **Skills and shards**            | Run skills, install and remove shards, export skills to your agents.                                                                                                                                                                                                                                                                                                                                         |
+| **MCP**                          | Registers brok's MCP server, so Copilot agent mode and other MCP clients get Brokspace search and memory.                                                                                                                                                                                                                                                                                                    |
+| **Settings** (`Ctrl+Alt+,`)      | Model and providers, memory, linked workspaces, metrics, diagnostics and bug reports, in one page.                                                                                                                                                                                                                                                                                                           |
 
 ## Chat in the sidebar and `@brokspace` in Copilot Chat
 
@@ -50,16 +51,16 @@ The sidebar chat is the full experience; the participant is a convenient way in 
 
 ## What stays local and what is sent
 
-- **Local:** the index, the memories, the chat history of a workspace (in the workspace's own storage) and everything search does. The extension itself makes one network request, the optional brok download from GitHub, and only after you agree.
+- **Local:** the index, the memories, the chat history of a workspace (in the workspace's own storage) and everything search does. The extension itself makes two kinds of network request, both to GitHub: the optional brok download, only after you agree, and the optional check for a newer version of the extension (`brokspace.updates.check`, off by default).
 - **Sent to your model:** when you ask for an answer, a review or a commit message, brok sends your question, the passages it retrieved, the recent turns of the conversation and any context you attached to the LLM provider you configured. A local provider (Ollama, LM Studio) keeps that on your machine; a hosted one receives it.
 - **Guardrails on attached context:** files that hold credentials and files Git ignores are never attached; secrets in text are masked; each item and the total are size-bounded; a file outside the workspace is attached only when you pick it. Context reaches the model only with the question you send.
 - **No LLM configured:** nothing is sent anywhere; search and index answers still work.
 
 ## A look at it
 
-| First run                                                                                             | A conversation                                                                                     | Navigation                                                                          |
-| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| ![The getting-started checklist in the Brokspace sidebar, dark theme](docs/images/first-run-dark.png) | ![An answer with its context, activity and sources, dark theme](docs/images/conversation-dark.png) | ![The model menu of the chat header, light theme](docs/images/model-menu-light.png) |
+| First run                                                                                             | A conversation                                                                                     | Navigation                                                                    |
+| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| ![The getting-started checklist in the Brokspace sidebar, dark theme](docs/images/first-run-dark.png) | ![An answer with its context, activity and sources, dark theme](docs/images/conversation-dark.png) | ![The model menu next to Send, light theme](docs/images/model-menu-light.png) |
 
 _Rendered from the extension's own UI with sample data (`python3 scripts/screenshots.py`; History, Settings, Diagnostics and the dark, light and narrow variants are in `docs/images`)._
 
@@ -86,14 +87,22 @@ It never replaces a brok you already have: `brokspace.brokPath`, `BROK_PATH`, th
 the `PATH` all win over the downloaded copy. Run **Brokspace: Download and Install brok** to do it later, and
 remove it by uninstalling the extension. The download is a convenience, not a substitute for your package
 manager: `brew install brokspace/brok/brok`, APT or the release binary keep working and update brok on their own.
-This is the only network access the extension itself makes; everything else goes through brok.
+This and the update check below are the only network access the extension itself makes; everything else goes through brok.
+
+### Checking for a newer version of the extension
+
+The Marketplace and Open VSX update the extension by themselves. If you installed it from a `.vsix` file, turn on
+`brokspace.updates.check` (off by default): once a day the extension asks `api.github.com/repos/brokspace/vscode/releases/latest`,
+and only that, whether a newer release exists, and tells you once per version with a link to the release page. It
+installs nothing and sends nothing but the request. **Brokspace: Check for a Newer Version** asks right away,
+whatever the setting.
 
 ## Why Brokspace
 
 - **Your LLM, your machine.** Ollama or any OpenAI-compatible provider; nothing is sent anywhere you did not configure.
 - **Across repositories.** One search over a folder of several repositories and the ones you link, not one file at a time.
 - **Memory that lasts.** Decisions and conventions survive across sessions, and the same index and memory serve your terminal and your coding agents through MCP.
-- **Open source.** MIT or Apache-2.0, and no account.
+- **Open source.** MIT, and no account.
 
 ## Getting started
 
@@ -109,13 +118,15 @@ The chat walks you through this with a checklist, including installing brok: let
 
 On Windows, brok needs the [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (x64). Most machines have it; the checklist says so when it is missing.
 
+After an update the extension tells you once and offers the changelog; **Brokspace: What's New** opens it any time. Installs from the Marketplace or Open VSX update through the editor's own **Extensions: Auto Update** setting; one installed from a `.vsix` is updated by installing the newer file.
+
 Something wrong? **Brokspace: Doctor** shows `brok doctor`, and
 **Brokspace: Report a Bug** opens a prefilled GitHub issue with the
 diagnostics (secrets masked) in the right repository.
 
 ## Roadmap
 
-The chat-first experience is tracked in [brokspace/vscode issues](https://github.com/brokspace/vscode/issues): the chat as the first view (#40), settings in the sidebar (#41), conversation history (#42), context attachments (#43), the composer (#44), agent activity and approvals (#45), guided first run (#46), design and accessibility (#47) and these docs (#48). Diff previews and approvals for edits (#45) wait for brok to report tool events.
+Open work is tracked in [brokspace/vscode issues](https://github.com/brokspace/vscode/issues). Diff previews and approvals for edits wait for brok to report tool events.
 
 ## Settings
 
@@ -131,7 +142,7 @@ Everything else (the model, providers, memory, linked workspaces) lives in
 
 ## FAQ
 
-**Does my code leave my machine?** Not through the extension. Search and memory are local; answers go to the LLM you configured, which can be a local one. The only network access the extension makes itself is the optional brok download.
+**Does my code leave my machine?** Not through the extension. Search and memory are local; answers go to the LLM you configured, which can be a local one. The only network access the extension makes itself is the optional brok download and the optional check for a newer extension version (off by default).
 
 **Do I need to install anything else?** The `brok` CLI. If it is missing the extension offers to download it, or install it with Homebrew, APT or the release binary.
 
@@ -146,7 +157,7 @@ feature that needs an API a fork lacks (the `@brokspace` chat participant, MCP r
 while the rest keeps working. The Visual Studio Marketplace serves Microsoft's products; editors that use
 [Open VSX](https://open-vsx.org/extension/brokspace/brokspace) (Cursor, Windsurf, VSCodium and others) can install
 `brokspace.brokspace` from their extensions view. Otherwise install the `.vsix` from the
-[GitHub releases](https://github.com/brokspace/vscode/releases) with **Extensions: Install from VSIX**. Please
+[GitHub releases](https://github.com/brokspace/vscode/releases) with **Extensions: Install from VSIX** (for a machine without internet access, see [Installing without internet](https://github.com/brokspace/brok/blob/main/docs/offline.md)). Please
 report problems with the editor and its version.
 
 ## Development
@@ -205,4 +216,4 @@ Contributor and agent guide: [AGENTS.md](AGENTS.md). UI tokens, components and a
 
 ## License
 
-MIT or Apache-2.0, at your option.
+MIT. Versions up to 0.7.0 were also available under Apache-2.0, at your option, and stay so.

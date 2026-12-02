@@ -1,4 +1,4 @@
-// Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
+// Brokspace for VS Code. SPDX-License-Identifier: MIT
 // Ported from Brokspace IDE's settings widget (brokspace/ide).
 
 import * as React from 'react';

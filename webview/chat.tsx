@@ -1,4 +1,4 @@
-// Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
+// Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 import MarkdownIt from 'markdown-it';
 import * as React from 'react';
@@ -612,6 +612,11 @@ function Turn({ turn, progress, host, busy }: { turn: ChatTurn; progress?: strin
                         >
                             {t('Report a Bug')}
                         </button>
+                    </div>
+                )}
+                {turn.fallbackFrom && (
+                    <div className="bk-muted" role="note">
+                        {t('{0} is out of quota or rate limited, so your fallback model answered.', turn.fallbackFrom)}
                     </div>
                 )}
                 {turn.cancelled && <div className="bk-muted">{t('Stopped.')}</div>}

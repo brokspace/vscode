@@ -1,4 +1,4 @@
-// Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
+// Brokspace for VS Code. SPDX-License-Identifier: MIT
 //
 // The extension in a real VS Code (`npm run test:integration`, .vscode-test.mjs):
 // it activates, registers its commands, and with a brok 0.4+ (BROK_TEST_PATH)
@@ -41,6 +41,8 @@ suite('Brokspace for VS Code', () => {
             'brokspace.showDiagnostics',
             'brokspace.commitMessage',
             'brokspace.nextStep',
+            'brokspace.whatsNew',
+            'brokspace.checkForUpdate',
         ]) {
             assert.ok(commands.includes(id), `${id} is registered`);
         }

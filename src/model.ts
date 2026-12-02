@@ -1,4 +1,4 @@
-// Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
+// Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 import * as vscode from 'vscode';
 import { Brok, isAtLeast, message, resolveBrok } from './core/brok';

@@ -1,4 +1,4 @@
-// Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
+// Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 import type * as React from 'react';
 import { checklist, indexingUnfinished, type Progress, type Step, type StepId } from '../src/core/onboarding';

@@ -1,4 +1,4 @@
-// Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
+// Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 /**
  * What `brok` prints with `--json` (docs/integrations.md in brokspace/brok):
@@ -118,6 +118,8 @@ export interface MemberStatus {
     state: string;
     /** Whether the directory has a Brokspace of its own. */
     has_brokspace: boolean;
+    /** For a member brok indexes itself (brok 0.17 and newer): whether it has. */
+    indexed?: boolean;
     git?: string | null;
 }
 
@@ -226,6 +228,8 @@ export type AnswerRequest =
 export interface AnswerDone {
     provider?: string;
     model?: string;
+    /** The provider that was asked, when the configured fallback answered instead. */
+    fallbackFrom?: string;
     sources: SourceRef[];
 }
 

@@ -6,6 +6,25 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `brokspace.updates.check` (off by default) and **Brokspace: Check for a Newer Version**: for installs from a `.vsix` file, ask GitHub's releases API (this repository's latest release, nothing else) once a day whether a newer version exists, and offer the release page once per version. It installs nothing.
+
+## [0.8.0] - 2026-12-02
+
+### Added
+
+- **Brokspace: What's New** opens the changelog, and after an update the extension says so once and offers it. Marketplace and Open VSX installs update through the editor's own Auto Update setting.
+- The chat says when your fallback model answered because the chosen provider was out of quota or rate limited (`llm.fallback`, brok 0.17 or newer with brok-agent 0.6 or newer) ([brok-agent#82](https://github.com/brokspace/brok-agent/issues/82)).
+
+### Fixed
+
+- The **Meta Workspace** view shows a folder that brok indexes itself, without a Brokspace of its own, as searchable, or as not indexed yet, instead of asking to set it up ([brok#264](https://github.com/brokspace/brok/issues/264)).
+
+### Changed
+
+- The extension is licensed under MIT only. Releases up to 0.7.0 stay available under MIT or Apache-2.0, at your option.
+
 ## [0.7.0] - 2026-12-01
 
 ### Added

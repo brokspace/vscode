@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
+# Brokspace for VS Code. SPDX-License-Identifier: MIT
 """
 Renders the webview bundle (dist/) with a stand-in for the extension host. It
 saves the documentation screenshots into docs/images (dark and light), and the
@@ -211,7 +211,8 @@ def states(browser):
             page.keyboard.type(text)
         return after
 
-    scenes = (("idle", empty, None), ("plus-menu", empty, lambda page: page.click(".bk-context-button")),
+    fallback = [started, {"type": "chat/state", "turns": [{**TURN, "fallbackFrom": "anthropic"}]}]
+    scenes = (("fallback", fallback, None), ("idle", empty, None), ("plus-menu", empty, lambda page: page.click(".bk-context-button")),
               ("suggestions", empty, typing("/")), ("context-sources", empty, typing("@")),
               ("no-match", empty, typing("/nothing")), ("chips", chips, None), ("running", running, None),
               ("error", failed, None))

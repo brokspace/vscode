@@ -1,4 +1,4 @@
-// Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
+// Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 /**
  * Messages between the extension and its webviews (settings, chat). Types
@@ -58,6 +58,8 @@ export interface ChatTurn {
     sources: SourceRef[];
     /** `provider/model` that answered. */
     model?: string;
+    /** The provider that was out of quota, when the fallback answered. */
+    fallbackFrom?: string;
     /** Answered from the local index (no LLM). */
     local?: boolean;
     done?: boolean;

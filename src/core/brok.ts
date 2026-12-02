@@ -1,4 +1,4 @@
-// Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
+// Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -276,7 +276,8 @@ export class Brok {
             if (event?.type === 'chunk' && event.text) {
                 onChunk(event.text);
             } else if (event?.type === 'done') {
-                done = { provider: event.provider, model: event.model, sources: event.sources ?? [] };
+                const { provider, model, fallback_from: fallbackFrom, sources } = event;
+                done = { provider, model, fallbackFrom, sources: sources ?? [] };
             }
         });
         try {
@@ -410,7 +411,7 @@ function env(): NodeJS.ProcessEnv {
     return { ...rest, NO_COLOR: '1', CLICOLOR: '0', TERM: 'dumb' };
 }
 
-type AnswerEvent = { type?: string; text?: string } & Partial<AnswerDone>;
+type AnswerEvent = { type?: string; text?: string; fallback_from?: string } & Partial<AnswerDone>;
 
 /** One line of `brok ask --json`; `undefined` for anything else (a stray line, an older brok). */
 export function parseEvent(line: string): AnswerEvent | undefined {

@@ -1,4 +1,4 @@
-// Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
+// Brokspace for VS Code. SPDX-License-Identifier: MIT
 //
 // The CLI contract, against a real brok: set BROK_TEST_PATH to a brok
 // 0.4.0 or newer (CI downloads the latest release). Skipped otherwise.

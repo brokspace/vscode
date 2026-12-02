@@ -8,8 +8,6 @@
 !README.md
 !CHANGELOG.md
 !LICENSE
-!LICENSE-MIT
-!LICENSE-APACHE
 !.github/brokspace.png
 !.github/brokspace-on-dark.png
 dist/**/*.map

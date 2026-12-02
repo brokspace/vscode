@@ -1,4 +1,4 @@
-// Brokspace for VS Code. SPDX-License-Identifier: MIT OR Apache-2.0
+// Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 import * as vscode from 'vscode';
 import { message } from './core/brok';
@@ -252,11 +252,15 @@ function memberItem(member: MemberStatus, relationships: Relationship[]): Item {
     const note = {
         searchable: member.git ? t('cloned by brok') : t('searchable'),
         'no-brokspace': t('not searched: set it up first'),
+        'not-indexed': t('not indexed yet'),
         'not-cloned': t('not cloned yet'),
         missing: t('folder not found'),
     }[condition];
     const tooltip = new vscode.MarkdownString();
     tooltip.appendText(`${member.id} · ${member.git ?? member.root}\n\n${note}`);
+    if (condition === 'not-indexed') {
+        tooltip.appendText(`\n\n${t('Run: brok workspace sync {0}', member.id)}`);
+    }
     const rows = relationships.map((relationship) => {
         const sentence = relationSentence(relationship);
         return item(sentence, { iconPath: new vscode.ThemeIcon('arrow-right'), tooltip: sentence });
