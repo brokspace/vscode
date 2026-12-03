@@ -3,7 +3,7 @@
 import type * as React from 'react';
 import { checklist, indexingUnfinished, type Progress, type Step, type StepId } from '../src/core/onboarding';
 import { embeddedPercent } from '../src/core/readiness';
-import type { Busy, SettingsSection } from '../src/webview-protocol';
+import type { Busy, SettingsSection, TaskDetail } from '../src/webview-protocol';
 import { codicon, type Host, t } from './host';
 
 const ICON: Record<Step['status'], string> = {
@@ -60,6 +60,7 @@ export function Onboarding({
     progress,
     mcpEnabled,
     busy,
+    task,
     onOpenSettings,
     onSuggest,
 }: {
@@ -67,6 +68,7 @@ export function Onboarding({
     progress: Progress;
     mcpEnabled: boolean;
     busy?: Busy;
+    task?: TaskDetail;
     onOpenSettings: (section?: SettingsSection) => void;
     onSuggest: (text: string) => void;
 }): React.ReactElement {
@@ -90,11 +92,37 @@ export function Onboarding({
             <span className={`${codicon('loading')} codicon-modifier-spin`} aria-hidden="true" /> {text}
         </p>
     );
+    /** A task under way: its latest line, a bar when brok says which step it is on, and Cancel. */
+    const running = (info: TaskDetail) => {
+        const known = info.percent === undefined && info.step !== undefined && info.total !== undefined;
+        const barValue = info.percent ?? info.step;
+        const barMax = info.percent === undefined ? info.total : 100;
+        return (
+            <div className="bk-task">
+                <p className="bk-progress">
+                    <span className={`${codicon('loading')} codicon-modifier-spin`} aria-hidden="true" /> {info.title}
+                    {known ? ` ${t('(step {0} of {1})', info.step ?? 0, info.total ?? 0)}` : ''}
+                </p>
+                {barValue !== undefined && barMax !== undefined && (
+                    <progress className="bk-task-bar" aria-label={info.title} value={barValue} max={barMax} />
+                )}
+                <p className="bk-onboarding-hint" role="status" aria-live="polite">
+                    {info.text || t('Starting…')}
+                </p>
+                {info.cancellable && (
+                    <div className="bk-buttons">{button(t('Cancel'), () => host.post({ type: 'task/cancel' }), false)}</div>
+                )}
+            </div>
+        );
+    };
     const checkAgain = () => button(t('Check again'), command('brokspace.checkBrok'), false);
 
     const brokStep = (): React.ReactNode => {
+        if (task) {
+            return running(task);
+        }
         if (busy === 'install') {
-            return working(t('Installing brok. Answer the dialog, then follow the progress in the notification.'));
+            return working(t('Installing brok. Answer the dialog, then the progress shows here.'));
         }
         const info = state.kind === 'no-brok' || state.kind === 'outdated' ? state.info : undefined;
         if (info?.broken) {
@@ -185,8 +213,11 @@ export function Onboarding({
                     </>
                 );
             case 'workspace': {
+                if (task) {
+                    return running(task);
+                }
                 if (busy === 'setup') {
-                    return working(t('Setting up this folder. Answer the dialog, then follow the progress in the notification.'));
+                    return working(t('Setting up this folder. Answer the dialog, then the progress shows here.'));
                 }
                 const readiness = state.kind === 'ready' ? state.status.readiness : undefined;
                 if (indexingUnfinished(readiness)) {

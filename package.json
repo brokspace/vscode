@@ -2,7 +2,7 @@
   "name": "brokspace",
   "displayName": "Brokspace: Local AI Code Search & Memory",
   "description": "%description%",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "publisher": "brokspace",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -176,6 +176,10 @@
         "title": "%cmd.openChat%",
         "category": "Brokspace",
         "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "brokspace.cancelTask",
+        "title": "%cmd.cancelTask%"
       },
       {
         "command": "brokspace.checkForUpdate",

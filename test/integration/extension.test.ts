@@ -43,6 +43,7 @@ suite('Brokspace for VS Code', () => {
             'brokspace.nextStep',
             'brokspace.whatsNew',
             'brokspace.checkForUpdate',
+            'brokspace.cancelTask',
         ]) {
             assert.ok(commands.includes(id), `${id} is registered`);
         }
