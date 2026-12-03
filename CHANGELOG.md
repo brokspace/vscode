@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-03
+
 ### Changed
 
 - Setting up a folder, indexing, downloading the search model and downloading brok now run in the background (the status bar spins instead of a notification covering the editor), and the chat's getting-started step shows how it is going: brok's latest line, a progress bar from its `[n/6]` steps or the download percentage, and a **Cancel** button. **Brokspace: Cancel the Running Task** does the same from the Command Palette.
