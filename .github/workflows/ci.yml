@@ -83,6 +83,47 @@ jobs:
         if: runner.os != 'Linux'
         run: npm run test:integration
 
+  # The packaged extension driven in a real editor, on the oldest VS Code it
+  # supports and on the current one (test/editor/drive.py).
+  editor:
+    name: Editor (${{ matrix.vscode }})
+    strategy:
+      fail-fast: false
+      matrix:
+        vscode: [1.94.0, stable]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run package
+      - name: Download brok, brok-agent and VS Code
+        env:
+          BROK: https://github.com/brokspace/brok/releases/download/v0.20.0/brok-linux-x86_64
+          BROK_SHA256: 2053c9a69840d9e52fb84a0a9471b7eb729f74a7f2cfdfc322c3daf813a5d453
+          AGENT: https://github.com/brokspace/brok-agent/releases/download/v0.8.0/brok-agent-linux-x86_64
+          AGENT_SHA256: e97e9467f118080567251a2f03d886d5051cba04393a52cb6e7df6995231536c
+          VSCODE: ${{ matrix.vscode }}
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/brok" "$BROK"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/brok-agent" "$AGENT"
+          printf '%s  %s\n' "$BROK_SHA256" "$RUNNER_TEMP/brok" "$AGENT_SHA256" "$RUNNER_TEMP/brok-agent" | sha256sum -c -
+          executable=$(node -e "require('@vscode/test-electron').downloadAndUnzipVSCode(process.env.VSCODE).then((p) => process.stdout.write('\n' + p))" | tail -n 1)
+          echo "VSCODE_DIR=$(dirname "$executable")" >> "$GITHUB_ENV"
+      - name: Drive the extension
+        run: |
+          python3 -m pip install --quiet playwright==1.59.0
+          xvfb-run -a -s "-screen 0 1400x900x24" python3 test/editor/drive.py ./*.vsix "$VSCODE_DIR" "$RUNNER_TEMP/brok" "$RUNNER_TEMP/brok-agent"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: editor-${{ matrix.vscode }}
+          path: out/editor
+
   package:
     name: Package
     runs-on: ubuntu-latest

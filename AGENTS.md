@@ -28,7 +28,7 @@ your branch --PR, squash--> staging --release PR, merge commit--> main --> tag
 
 1. Branch from staging: `git fetch origin && git switch -c <type>/<topic> origin/staging`.
 2. Commit in small steps with Conventional Commits. End every commit message with a `Co-Authored-By:` trailer naming the agent: the PR gets the `ai-agent` label from it.
-3. Before pushing, run what CI runs: `npm run lint && npm run typecheck && npm run l10n:check && npm run test:unit`, and `npm run test:integration` when you touched activation, commands or webviews.
+3. Before pushing, run what CI runs: `npm run lint && npm run typecheck && npm run l10n:check && npm run test:unit`, and `npm run test:integration` when you touched activation, commands or webviews. For views, shortcuts, the Tools menu or layout, CI also drives the packaged extension in real editors; on Linux: `npm run package && xvfb-run -a python3 test/editor/drive.py <vsix> <VS Code folder> <brok> <brok-agent>` (see the file).
 4. Push, open the PR against staging, and turn on auto-merge:
 
     ```sh
