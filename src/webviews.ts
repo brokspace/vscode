@@ -9,6 +9,7 @@ import { Activity, ApprovalGate } from './core/activity';
 import { message } from './core/brok';
 import { type LocalCommand, parseLocalCommand } from './core/composer';
 import { type ContextItem, chipOf, contextTurns, MAX_TOTAL_CHARS, withinBudget } from './core/context';
+import { hasSecondarySidebar, viewId } from './core/layout';
 import { emptyProgress, type Progress, readProgress } from './core/onboarding';
 import type { BugInput, LinkInput } from './core/protocol';
 import {
@@ -453,7 +454,9 @@ export class ChatPanel extends BrokspaceWebview {
     /** Opens the chat in the sidebar; `prompt` is sent right away. */
     show(prompt?: string): void {
         // A sidebar still loading starts on the chat; one already open may be on another tab.
-        void vscode.commands.executeCommand('brokspace.chat.focus').then(() => this.sidebar?.postMessage({ type: 'chat/reveal' }));
+        void vscode.commands
+            .executeCommand(`${viewId('brokspace.chat', hasSecondarySidebar(vscode.version))}.focus`)
+            .then(() => this.sidebar?.postMessage({ type: 'chat/reveal' }));
         this.sendPrompt(prompt);
     }
 

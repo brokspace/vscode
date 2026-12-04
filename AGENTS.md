@@ -13,7 +13,8 @@ Operating guide for coding agents working in `brokspace/vscode`. Read the README
 ## Rules
 
 - brok is the only way to an LLM and to the index. Never call a model or read `.brokspace/` directly; add or use a brok `--json` command. Pass values as `--key=value` so a value starting with `-` is never read as an option.
-- Keep `engines.vscode` at `^1.90.0` so Cursor, Windsurf and other forks can install the extension. Feature-detect newer APIs (`vscode.chat`, `vscode.lm.registerMcpServerDefinitionProvider`).
+- Keep `engines.vscode` at `^1.94.0` so Cursor, Windsurf and other forks can install the extension. Feature-detect newer APIs (`vscode.chat`, `vscode.lm.registerMcpServerDefinitionProvider`).
+- Every view is contributed twice: under `brokspace` (Secondary Side Bar, VS Code 1.106+) and as `<id>.fallback` under `brokspace-fallback` (Activity Bar, older editors). Change both; `test/unit/layout.test.ts` checks it. Use `src/core/layout.ts` to pick an id.
 - New or changed strings: run `npm run l10n:check -- --write`, then add the Portuguese in `l10n/bundle.l10n.pt-br.json` (and `package.nls.pt-br.json`). CI fails on missing translations.
 - Never put API keys or other secrets in files, tests or logs.
 

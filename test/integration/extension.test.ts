@@ -69,6 +69,7 @@ suite('Brokspace for VS Code', () => {
     test('opens the chat in the sidebar without failing', async () => {
         // The chat is the first view of the Brokspace container; focusing it must resolve its webview.
         await vscode.commands.executeCommand('brokspace.openChat');
+        // The VS Code under test has a Secondary Side Bar (1.106 or newer).
         await vscode.commands.executeCommand('brokspace.chat.focus');
     });
 
