@@ -20,3 +20,12 @@ root.render(
     ),
 );
 host.start();
+if (host.boot.page === 'workspace') {
+    // For the shortcuts of the side bar chat (`brokspace.chatFocused`).
+    const focus = (focused: boolean) => host.post({ type: 'focus', focused });
+    window.addEventListener('focus', () => focus(true));
+    window.addEventListener('blur', () => focus(false));
+    if (document.hasFocus()) {
+        focus(true);
+    }
+}
