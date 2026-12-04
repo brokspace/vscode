@@ -155,6 +155,8 @@ stays on the left. Show or hide that bar with **View: Toggle Secondary Side Bar 
 `Cmd+Alt+B`), or run **Brokspace: Open Chat**. In VS Code 1.94 to 1.105, and in editors built on those, it has an
 icon in the Activity Bar instead. You can drag the views elsewhere.
 
+![VS Code with the Explorer on the left, a Python file in the middle and the Brokspace chat in the Secondary Side Bar on the right](docs/images/workbench-dark.png)
+
 ## Editors
 
 Visual Studio Code is the supported and tested editor. The extension uses only the public extension API

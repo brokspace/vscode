@@ -442,8 +442,18 @@ export class ChatPanel extends BrokspaceWebview {
     /** The chat in the Brokspace sidebar: the home of the assistant. It shares this conversation with the editor tab. */
     resolveWebviewView(view: vscode.WebviewView): void {
         this.sidebar = view.webview;
+        // VS Code does not always set `focusedView` while the focus is inside a
+        // webview view, so the view says it and the shortcuts use this key.
+        const focused = (value: boolean) => void vscode.commands.executeCommand('setContext', 'brokspace.chatFocused', value);
+        const listening = view.webview.onDidReceiveMessage((msg: WebviewMessage) => {
+            if (msg.type === 'focus') {
+                focused(msg.focused);
+            }
+        });
         view.onDidDispose(() => {
             this.sidebar = undefined;
+            listening.dispose();
+            focused(false);
         });
         view.webview.options = { enableScripts: true, localResourceRoots: this.resourceRoots() };
         this.attach(view.webview, view.onDidDispose.bind(view), 'workspace');

@@ -13,7 +13,7 @@ interface View {
 }
 
 const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../package.json'), 'utf8'));
-const { viewsContainers, views, viewsWelcome, menus } = manifest.contributes;
+const { viewsContainers, views, viewsWelcome, menus, keybindings } = manifest.contributes;
 const rest = ({ id: _id, when: _when, ...other }: View) => other;
 const condition = (when: string | undefined) => (when ?? '').split(' && ').slice(1).join(' && ');
 
@@ -68,5 +68,15 @@ describe('where the views are', () => {
             assert.equal(matched.length, 1, item.when);
             assert.ok(new RegExp(pattern).test(viewId(matched[0]?.id ?? '', false)), item.when);
         }
+    });
+
+    it('never names a view of one set only in a keybinding or a menu', () => {
+        const conditions = [...keybindings, ...Object.values(menus).flat()].map((item) => (item as View).when ?? '');
+        for (const when of conditions) {
+            assert.doesNotMatch(when, /(view|focusedView) == brokspace\./, when);
+        }
+        // The shortcut of the chat uses a key the chat view sets itself.
+        const newChat = keybindings.find((k: { command: string }) => k.command === 'brokspace.newChat');
+        assert.match(newChat.when, /^brokspace\.chatFocused \|\| /);
     });
 });

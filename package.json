@@ -619,7 +619,7 @@
         "command": "brokspace.newChat",
         "key": "ctrl+alt+n",
         "mac": "cmd+alt+n",
-        "when": "focusedView == brokspace.chat || activeWebviewPanelId == brokspace.chat"
+        "when": "brokspace.chatFocused || activeWebviewPanelId == brokspace.chat"
       },
       {
         "command": "brokspace.remember",

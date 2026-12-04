@@ -93,6 +93,8 @@ export type HostMessage =
 
 export type WebviewMessage =
     | { type: 'ready' }
+    /** The side bar view gained or lost the keyboard focus. */
+    | { type: 'focus'; focused: boolean }
     | { type: 'rpc'; id: number; method: string; params?: unknown[] }
     | { type: 'command'; command: string; args?: unknown[] }
     | { type: 'open'; path: string; line?: number; endLine?: number }

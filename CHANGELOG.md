@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A narrow side bar no longer scrolls sideways because of the model name under an answer, the tiles of Settings or, in older editors, a long title in History ([#121](https://github.com/brokspace/vscode/issues/121)).
+- **New Chat** (`Ctrl+Alt+N`) works while typing in the chat of the side bar: recent VS Code versions did not apply the shortcut there ([#121](https://github.com/brokspace/vscode/issues/121)).
+
 ### Changed
 
 - In VS Code 1.106 or newer, Brokspace is in the Secondary Side Bar (on the right by default) instead of the Activity Bar; VS Code 1.94 to 1.105 keeps the Activity Bar icon ([#119](https://github.com/brokspace/vscode/issues/119)). If you had moved its views, you may need to move them again.
