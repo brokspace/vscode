@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-04
+
 ### Added
 
 - **Integrations (MCP)** in the chat's Tools menu and a row in **Settings → Coding agents** say how brok's MCP server reaches this editor (offered, declared by the workspace, turned off, unsupported or waiting for setup), with a button to the setting ([#120](https://github.com/brokspace/vscode/issues/120)).
