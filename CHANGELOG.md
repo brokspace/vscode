@@ -14,6 +14,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 - CI drives the packaged extension in VS Code 1.94.0 and the current stable ([#134](https://github.com/brokspace/vscode/issues/134)).
 
+### Documentation
+
+- The README says what to do when brok is waiting for `brok trust` (brok 0.20.1 and newer), which the extension does not show yet.
+
 ## [0.10.0] - 2026-12-04
 
 ### Added
