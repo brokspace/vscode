@@ -6,6 +6,14 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- History no longer scrolls sideways in a very narrow side bar when saving conversations is off ([#134](https://github.com/brokspace/vscode/issues/134)).
+
+### Changed
+
+- CI drives the packaged extension in VS Code 1.94.0 and the current stable ([#134](https://github.com/brokspace/vscode/issues/134)).
+
 ## [0.10.0] - 2026-12-04
 
 ### Added
