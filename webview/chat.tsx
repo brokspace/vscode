@@ -7,8 +7,9 @@ import { CONTEXT_WORD, matchSlash, type SlashEntry, type SuggestionNote, stepHis
 import { checklist, emptyProgress, isActive, type Progress } from '../src/core/onboarding';
 import type { SkillInfo } from '../src/core/protocol';
 import { cite, formatMs } from '../src/core/text';
-import type { Busy, ChatTurn, ContextChip, ContextSource, SettingsSection, TaskDetail } from '../src/webview-protocol';
+import type { Busy, ChatTurn, ContextChip, ContextSource, McpStatus, SettingsSection, TaskDetail } from '../src/webview-protocol';
 import { codicon, type Host, t } from './host';
+import { mcpText } from './mcp';
 import { type MenuItem, PopMenu } from './menu';
 import { ModelPill } from './modelpill';
 import { Onboarding, title as stepTitle } from './onboarding';
@@ -307,12 +308,16 @@ export function ChatApp({
     const openSettings = (section: SettingsSection = 'overview') =>
         onOpenSettings ? onOpenSettings(section) : host.command('brokspace.settings', section);
     const command = (name: string) => () => host.command(name);
+    // Asked each time the menu opens: a setting or a file may have changed.
+    const [mcp, setMcp] = React.useState<McpStatus>();
+    const readMcp = () => void host.rpc<McpStatus>('mcpStatus').then(setMcp, () => setMcp(undefined));
     const tools: MenuItem[] = [
         { id: 'search', icon: 'search', label: t('Search the workspace'), run: command('brokspace.search') },
         { id: 'memory', icon: 'book', label: t('Memories'), run: () => openSettings('memory') },
         { id: 'links', icon: 'link', label: t('Linked workspaces'), run: () => openSettings('links') },
         { id: 'skills', icon: 'wand', label: t('Skills'), run: command('brokspace.skills.focus') },
         { id: 'shards', icon: 'package', label: t('Shards'), run: command('brokspace.shards.focus') },
+        { id: 'mcp', icon: 'plug', label: t('Integrations (MCP)'), hint: mcp && mcpText(mcp), run: () => openSettings('agents') },
         { id: 'overview', icon: 'dashboard', label: t('Overview'), divider: true, run: command('brokspace.overview.focus') },
         { id: 'doctor', icon: 'pulse', label: t('Check the setup'), run: command('brokspace.doctor') },
         { id: 'guide', icon: 'checklist', label: t('Getting started'), run: resumeGuide },
@@ -341,6 +346,7 @@ export function ChatApp({
                         </>
                     }
                     items={tools}
+                    onOpen={readMcp}
                     align="right"
                 />
                 <button

@@ -10,6 +10,7 @@ import { message } from './core/brok';
 import { type LocalCommand, parseLocalCommand } from './core/composer';
 import { type ContextItem, chipOf, contextTurns, MAX_TOTAL_CHARS, withinBudget } from './core/context';
 import { hasSecondarySidebar, localCommand, viewId } from './core/layout';
+import { declaredInWorkspace, mcpStatus } from './core/mcp';
 import { emptyProgress, type Progress, readProgress } from './core/onboarding';
 import type { BugInput, LinkInput } from './core/protocol';
 import {
@@ -184,6 +185,16 @@ abstract class BrokspaceWebview implements vscode.Disposable {
         const brok = this.model.brok;
         const root = this.model.root ?? '';
         switch (method) {
+            case 'mcpStatus':
+                return mcpStatus({
+                    declared: !!root && declaredInWorkspace(root),
+                    enabled: vscode.workspace.getConfiguration('brokspace').get<boolean>('mcp.enabled', true),
+                    supported:
+                        'McpStdioServerDefinition' in vscode &&
+                        !!(vscode as unknown as { lm?: object }).lm &&
+                        'registerMcpServerDefinitionProvider' in (vscode as unknown as { lm: object }).lm,
+                    ready: !!this.model.ready,
+                });
             case 'skills':
                 return root ? brok.skills(root) : [];
             case 'config':

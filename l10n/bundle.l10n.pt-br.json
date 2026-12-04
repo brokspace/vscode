@@ -560,5 +560,13 @@
   "(step {0} of {1})": "(etapa {0} de {1})",
   "Starting…": "Iniciando…",
   "Installing brok. Answer the dialog, then the progress shows here.": "Instalando o brok. Responda ao diálogo e o progresso aparece aqui.",
-  "Setting up this folder. Answer the dialog, then the progress shows here.": "Configurando esta pasta. Responda ao diálogo e o progresso aparece aqui."
+  "Setting up this folder. Answer the dialog, then the progress shows here.": "Configurando esta pasta. Responda ao diálogo e o progresso aparece aqui.",
+  "Integrations (MCP)": "Integrações (MCP)",
+  "Offered to the AI of this editor": "Oferecido à IA deste editor",
+  "Declared in .vscode/mcp.json": "Declarado em .vscode/mcp.json",
+  "Turned off in the settings": "Desativado nas configurações",
+  "This editor cannot register it": "Este editor não consegue registrá-lo",
+  "Available once the folder is set up": "Disponível depois que a pasta for configurada",
+  "MCP server in this editor": "Servidor MCP neste editor",
+  "Change": "Alterar"
 }
