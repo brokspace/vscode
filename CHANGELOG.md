@@ -6,6 +6,23 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-04
+
+### Added
+
+- **Integrations (MCP)** in the chat's Tools menu and a row in **Settings → Coding agents** say how brok's MCP server reaches this editor (offered, declared by the workspace, turned off, unsupported or waiting for setup), with a button to the setting ([#120](https://github.com/brokspace/vscode/issues/120)).
+
+### Changed
+
+- In VS Code 1.106 or newer, Brokspace is in the Secondary Side Bar (on the right by default) instead of the Activity Bar; VS Code 1.94 to 1.105 keeps the Activity Bar icon ([#119](https://github.com/brokspace/vscode/issues/119)). If you had moved its views, you may need to move them again.
+- The oldest supported editor is now VS Code 1.94 (was 1.90). Editors built on something older stay on 0.9.0.
+
+### Fixed
+
+- In editors older than VS Code 1.106, **Skills**, **Shards** and **Overview** in the chat's Tools menu, and the matching buttons in Settings, open their view again.
+- A narrow side bar no longer scrolls sideways because of the model name under an answer, the tiles of Settings or, in older editors, a long title in History ([#121](https://github.com/brokspace/vscode/issues/121)).
+- **New Chat** (`Ctrl+Alt+N`) works while typing in the chat of the side bar: recent VS Code versions did not apply the shortcut there ([#121](https://github.com/brokspace/vscode/issues/121)).
+
 ## [0.9.0] - 2026-12-03
 
 ### Changed

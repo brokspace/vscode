@@ -26,6 +26,19 @@ export type { TaskDetail };
 /** An action of the checklist that is under way. */
 export type Busy = 'install' | 'setup';
 
+/** How `brok mcp` reaches the AI of the editor (core/mcp.ts). */
+export type McpStatus =
+    /** The extension offers the server to the editor. */
+    | 'offered'
+    /** `.vscode/mcp.json` already declares it, so the extension does not. */
+    | 'workspace'
+    /** `brokspace.mcp.enabled` is off. */
+    | 'off'
+    /** The editor has no API to register it. */
+    | 'unsupported'
+    /** The folder is not ready for brok yet. */
+    | 'waiting';
+
 export type Page = 'settings' | 'chat' | 'workspace';
 
 export type SettingsSection = 'overview' | 'model' | 'search' | 'memory' | 'links' | 'agents' | 'diagnostics' | 'report';
@@ -93,6 +106,8 @@ export type HostMessage =
 
 export type WebviewMessage =
     | { type: 'ready' }
+    /** The side bar view gained or lost the keyboard focus. */
+    | { type: 'focus'; focused: boolean }
     | { type: 'rpc'; id: number; method: string; params?: unknown[] }
     | { type: 'command'; command: string; args?: unknown[] }
     | { type: 'open'; path: string; line?: number; endLine?: number }

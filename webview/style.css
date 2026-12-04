@@ -529,6 +529,8 @@ body.page-settings #root {
     display: flex;
     flex: 1;
     flex-direction: column;
+    /* Older Chromium does not stretch the children of a button by itself. */
+    align-items: stretch;
     min-width: 0;
     padding: var(--bk-space-1) var(--bk-space-2);
     border: none;
@@ -1090,9 +1092,16 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
 
 .bk-turn-foot {
     display: flex;
+    /* A long model name goes to its own line in a narrow side bar. */
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--bk-space-1);
     margin-top: var(--bk-space-2);
+}
+
+.bk-turn-foot .bk-turn-model {
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .bk-foot-button {

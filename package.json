@@ -2,7 +2,7 @@
   "name": "brokspace",
   "displayName": "Brokspace: Local AI Code Search & Memory",
   "description": "%description%",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "publisher": "brokspace",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -51,7 +51,7 @@
     "commit message"
   ],
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.94.0"
   },
   "main": "./dist/extension.js",
   "l10n": "./l10n",
@@ -61,11 +61,20 @@
   ],
   "contributes": {
     "viewsContainers": {
-      "activitybar": [
+      "secondarySidebar": [
         {
           "id": "brokspace",
           "title": "Brokspace",
-          "icon": "media/mark.svg"
+          "icon": "media/mark.svg",
+          "when": "!brokspace.noSecondarySidebar"
+        }
+      ],
+      "activitybar": [
+        {
+          "id": "brokspace-fallback",
+          "title": "Brokspace",
+          "icon": "media/mark.svg",
+          "when": "brokspace.noSecondarySidebar"
         }
       ]
     },
@@ -75,44 +84,101 @@
           "type": "webview",
           "id": "brokspace.chat",
           "name": "%view.chat%",
-          "icon": "media/mark.svg"
+          "icon": "media/mark.svg",
+          "when": "!brokspace.noSecondarySidebar"
         },
         {
           "id": "brokspace.overview",
           "name": "%view.overview%",
           "icon": "media/mark.svg",
-          "visibility": "collapsed"
+          "visibility": "collapsed",
+          "when": "!brokspace.noSecondarySidebar"
         },
         {
           "id": "brokspace.memory",
           "name": "%view.memory%",
           "icon": "media/mark.svg",
-          "visibility": "collapsed"
+          "visibility": "collapsed",
+          "when": "!brokspace.noSecondarySidebar"
         },
         {
           "id": "brokspace.links",
           "name": "%view.links%",
           "icon": "media/mark.svg",
-          "visibility": "collapsed"
+          "visibility": "collapsed",
+          "when": "!brokspace.noSecondarySidebar"
         },
         {
           "id": "brokspace.members",
           "name": "%view.members%",
           "icon": "media/mark.svg",
           "visibility": "collapsed",
-          "when": "brokspace.memberCount > 0"
+          "when": "!brokspace.noSecondarySidebar && brokspace.memberCount > 0"
         },
         {
           "id": "brokspace.shards",
           "name": "%view.shards%",
           "icon": "media/mark.svg",
-          "visibility": "collapsed"
+          "visibility": "collapsed",
+          "when": "!brokspace.noSecondarySidebar"
         },
         {
           "id": "brokspace.skills",
           "name": "%view.skills%",
           "icon": "media/mark.svg",
-          "visibility": "collapsed"
+          "visibility": "collapsed",
+          "when": "!brokspace.noSecondarySidebar"
+        }
+      ],
+      "brokspace-fallback": [
+        {
+          "type": "webview",
+          "id": "brokspace.chat.fallback",
+          "name": "%view.chat%",
+          "icon": "media/mark.svg",
+          "when": "brokspace.noSecondarySidebar"
+        },
+        {
+          "id": "brokspace.overview.fallback",
+          "name": "%view.overview%",
+          "icon": "media/mark.svg",
+          "visibility": "collapsed",
+          "when": "brokspace.noSecondarySidebar"
+        },
+        {
+          "id": "brokspace.memory.fallback",
+          "name": "%view.memory%",
+          "icon": "media/mark.svg",
+          "visibility": "collapsed",
+          "when": "brokspace.noSecondarySidebar"
+        },
+        {
+          "id": "brokspace.links.fallback",
+          "name": "%view.links%",
+          "icon": "media/mark.svg",
+          "visibility": "collapsed",
+          "when": "brokspace.noSecondarySidebar"
+        },
+        {
+          "id": "brokspace.members.fallback",
+          "name": "%view.members%",
+          "icon": "media/mark.svg",
+          "visibility": "collapsed",
+          "when": "brokspace.noSecondarySidebar && brokspace.memberCount > 0"
+        },
+        {
+          "id": "brokspace.shards.fallback",
+          "name": "%view.shards%",
+          "icon": "media/mark.svg",
+          "visibility": "collapsed",
+          "when": "brokspace.noSecondarySidebar"
+        },
+        {
+          "id": "brokspace.skills.fallback",
+          "name": "%view.skills%",
+          "icon": "media/mark.svg",
+          "visibility": "collapsed",
+          "when": "brokspace.noSecondarySidebar"
         }
       ]
     },
@@ -123,7 +189,17 @@
         "when": "brokspace.state == 'no-folder'"
       },
       {
+        "view": "brokspace.overview.fallback",
+        "contents": "%welcome.noFolder%",
+        "when": "brokspace.state == 'no-folder'"
+      },
+      {
         "view": "brokspace.overview",
+        "contents": "%welcome.noBrok%",
+        "when": "brokspace.state == 'no-brok'"
+      },
+      {
+        "view": "brokspace.overview.fallback",
         "contents": "%welcome.noBrok%",
         "when": "brokspace.state == 'no-brok'"
       },
@@ -133,7 +209,17 @@
         "when": "brokspace.state == 'outdated'"
       },
       {
+        "view": "brokspace.overview.fallback",
+        "contents": "%welcome.outdated%",
+        "when": "brokspace.state == 'outdated'"
+      },
+      {
         "view": "brokspace.overview",
+        "contents": "%welcome.setup%",
+        "when": "brokspace.state == 'not-initialized'"
+      },
+      {
+        "view": "brokspace.overview.fallback",
         "contents": "%welcome.setup%",
         "when": "brokspace.state == 'not-initialized'"
       },
@@ -143,7 +229,17 @@
         "when": "brokspace.state == 'error'"
       },
       {
+        "view": "brokspace.overview.fallback",
+        "contents": "%welcome.error%",
+        "when": "brokspace.state == 'error'"
+      },
+      {
         "view": "brokspace.memory",
+        "contents": "%welcome.memory%",
+        "when": "brokspace.state == 'ready' && brokspace.memoryCount == 0"
+      },
+      {
+        "view": "brokspace.memory.fallback",
         "contents": "%welcome.memory%",
         "when": "brokspace.state == 'ready' && brokspace.memoryCount == 0"
       },
@@ -153,7 +249,17 @@
         "when": "brokspace.state == 'ready' && brokspace.linkCount == 0"
       },
       {
+        "view": "brokspace.links.fallback",
+        "contents": "%welcome.links%",
+        "when": "brokspace.state == 'ready' && brokspace.linkCount == 0"
+      },
+      {
         "view": "brokspace.shards",
+        "contents": "%welcome.shards%",
+        "when": "brokspace.state == 'ready' && brokspace.shardCount == 0"
+      },
+      {
+        "view": "brokspace.shards.fallback",
         "contents": "%welcome.shards%",
         "when": "brokspace.state == 'ready' && brokspace.shardCount == 0"
       }
@@ -394,74 +500,74 @@
       "view/title": [
         {
           "command": "brokspace.search",
-          "when": "view == brokspace.overview",
+          "when": "view =~ /^brokspace\\.overview(\\.fallback)?$/",
           "group": "navigation@1"
         },
         {
           "command": "brokspace.refresh",
-          "when": "view == brokspace.overview",
+          "when": "view =~ /^brokspace\\.overview(\\.fallback)?$/",
           "group": "navigation@2"
         },
         {
           "command": "brokspace.settings",
-          "when": "view == brokspace.overview",
+          "when": "view =~ /^brokspace\\.overview(\\.fallback)?$/",
           "group": "navigation@3"
         },
         {
           "command": "brokspace.remember",
-          "when": "view == brokspace.memory",
+          "when": "view =~ /^brokspace\\.memory(\\.fallback)?$/",
           "group": "navigation@1"
         },
         {
           "command": "brokspace.addLink",
-          "when": "view == brokspace.links",
+          "when": "view =~ /^brokspace\\.links(\\.fallback)?$/",
           "group": "navigation@1"
         },
         {
           "command": "brokspace.syncLinks",
-          "when": "view == brokspace.links",
+          "when": "view =~ /^brokspace\\.links(\\.fallback)?$/",
           "group": "navigation@2"
         },
         {
           "command": "brokspace.installShard",
-          "when": "view == brokspace.shards",
+          "when": "view =~ /^brokspace\\.shards(\\.fallback)?$/",
           "group": "navigation@1"
         },
         {
           "command": "brokspace.exportSkills",
-          "when": "view == brokspace.skills",
+          "when": "view =~ /^brokspace\\.skills(\\.fallback)?$/",
           "group": "navigation@1"
         },
         {
           "command": "brokspace.exportHandover",
-          "when": "view == brokspace.members",
+          "when": "view =~ /^brokspace\\.members(\\.fallback)?$/",
           "group": "navigation@1"
         }
       ],
       "view/item/context": [
         {
           "command": "brokspace.forgetMemory",
-          "when": "view == brokspace.memory && viewItem == memory",
+          "when": "view =~ /^brokspace\\.memory(\\.fallback)?$/ && viewItem == memory",
           "group": "inline"
         },
         {
           "command": "brokspace.removeLink",
-          "when": "view == brokspace.links && viewItem == link",
+          "when": "view =~ /^brokspace\\.links(\\.fallback)?$/ && viewItem == link",
           "group": "inline@2"
         },
         {
           "command": "brokspace.syncLinks",
-          "when": "view == brokspace.links && viewItem == link",
+          "when": "view =~ /^brokspace\\.links(\\.fallback)?$/ && viewItem == link",
           "group": "inline@1"
         },
         {
           "command": "brokspace.removeShard",
-          "when": "view == brokspace.shards && viewItem == shard",
+          "when": "view =~ /^brokspace\\.shards(\\.fallback)?$/ && viewItem == shard",
           "group": "inline"
         },
         {
           "command": "brokspace.runSkill",
-          "when": "view == brokspace.skills && viewItem == skill",
+          "when": "view =~ /^brokspace\\.skills(\\.fallback)?$/ && viewItem == skill",
           "group": "inline"
         }
       ],
@@ -513,7 +619,7 @@
         "command": "brokspace.newChat",
         "key": "ctrl+alt+n",
         "mac": "cmd+alt+n",
-        "when": "focusedView == brokspace.chat || activeWebviewPanelId == brokspace.chat"
+        "when": "brokspace.chatFocused || activeWebviewPanelId == brokspace.chat"
       },
       {
         "command": "brokspace.remember",
@@ -634,7 +740,7 @@
     "@types/node": "^20.17.0",
     "@types/react": "^19.3.1",
     "@types/react-dom": "^19.1.0",
-    "@types/vscode": "~1.90.0",
+    "@types/vscode": "~1.94.0",
     "@vscode/codicons": "^0.0.45",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.1.0",

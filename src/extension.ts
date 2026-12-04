@@ -1,12 +1,12 @@
 // Brokspace for VS Code. SPDX-License-Identifier: MIT
 
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { registerChatParticipant } from './chat';
 import { isAtLeast, message } from './core/brok';
 import { assetName, installBrok, lacksAgent, networkCause } from './core/installer';
 import { memoryScopes } from './core/isolation';
+import { containerCommand, hasSecondarySidebar, NO_SECONDARY_SIDEBAR, viewId } from './core/layout';
+import { declaredInWorkspace } from './core/mcp';
 import { type TaskDetail, tidy, withLine } from './core/progress';
 import {
     type BrokInfo,
@@ -51,14 +51,21 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     const output = vscode.window.createOutputChannel('Brokspace');
     context.subscriptions.push(model, memory, settings, chat, output);
 
-    context.subscriptions.push(
-        vscode.window.registerTreeDataProvider('brokspace.overview', new OverviewTree(model)),
-        vscode.window.registerTreeDataProvider('brokspace.memory', new MemoryTree(model, memory)),
-        vscode.window.registerTreeDataProvider('brokspace.links', new LinksTree(model)),
-        vscode.window.registerTreeDataProvider('brokspace.members', new MembersTree(model)),
-        vscode.window.registerTreeDataProvider('brokspace.shards', new ShardsTree(model)),
-        vscode.window.registerTreeDataProvider('brokspace.skills', new SkillsTree(model)),
-    );
+    // Older editors have no Secondary Side Bar: the views contributed to the
+    // Activity Bar are shown there instead.
+    const secondary = hasSecondarySidebar(vscode.version);
+    void vscode.commands.executeCommand('setContext', NO_SECONDARY_SIDEBAR, !secondary);
+    const trees: [string, vscode.TreeDataProvider<unknown>][] = [
+        ['brokspace.overview', new OverviewTree(model)],
+        ['brokspace.memory', new MemoryTree(model, memory)],
+        ['brokspace.links', new LinksTree(model)],
+        ['brokspace.members', new MembersTree(model)],
+        ['brokspace.shards', new ShardsTree(model)],
+        ['brokspace.skills', new SkillsTree(model)],
+    ];
+    for (const [view, tree] of trees) {
+        context.subscriptions.push(vscode.window.registerTreeDataProvider(viewId(view, secondary), tree));
+    }
     registerChatParticipant(context, model, memory);
     registerMcp(context, model);
     context.subscriptions.push(statusBar(model));
@@ -174,7 +181,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         if (model.ready) {
             return true;
         }
-        void vscode.commands.executeCommand('workbench.view.extension.brokspace');
+        void vscode.commands.executeCommand(containerCommand(hasSecondarySidebar(vscode.version)));
         return false;
     };
 
@@ -184,7 +191,9 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     // ---------------------------------------------------------------- search, chat, reviews
     register('brokspace.search', () => requireReady() && searchWorkspace(model));
     context.subscriptions.push(
-        vscode.window.registerWebviewViewProvider('brokspace.chat', chat, { webviewOptions: { retainContextWhenHidden: true } }),
+        vscode.window.registerWebviewViewProvider(viewId('brokspace.chat', secondary), chat, {
+            webviewOptions: { retainContextWhenHidden: true },
+        }),
     );
     register('brokspace.openChat', () => chat.show());
     register('brokspace.openChatInEditor', () => chat.showInEditor());
@@ -887,7 +896,7 @@ function statusBar(model: BrokspaceModel): vscode.Disposable {
             return;
         }
         item.backgroundColor = undefined;
-        item.command = 'workbench.view.extension.brokspace';
+        item.command = containerCommand(hasSecondarySidebar(vscode.version));
         switch (state.kind) {
             case 'ready': {
                 const running = state.status.daemon?.running;
@@ -985,14 +994,6 @@ function registerMcp(context: vscode.ExtensionContext, model: BrokspaceModel): v
             },
         }),
     );
-}
-
-function declaredInWorkspace(root: string): boolean {
-    try {
-        return /"brokspace"\s*:/.test(fs.readFileSync(path.join(root, '.vscode', 'mcp.json'), 'utf8'));
-    } catch {
-        return false;
-    }
 }
 
 function isSection(value: unknown): value is SettingsSection {

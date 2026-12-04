@@ -12,5 +12,5 @@
 - [ ] `npm run lint`, `npm run typecheck`, `npm run l10n:check` and `npm run test:unit` pass
 - [ ] New strings are translated (`l10n/bundle.l10n.pt-br.json`, `package.nls.pt-br.json`)
 - [ ] User-visible changes are in `CHANGELOG.md` (Unreleased) and the README
-- [ ] Still installs on `engines.vscode` (^1.90.0); newer APIs are feature-detected
+- [ ] Still installs on `engines.vscode` (^1.94.0); newer APIs are feature-detected
 - [ ] Written with a coding agent? Its commits carry a `Co-Authored-By:` trailer, and a human read the diff

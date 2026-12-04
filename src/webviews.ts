@@ -9,6 +9,8 @@ import { Activity, ApprovalGate } from './core/activity';
 import { message } from './core/brok';
 import { type LocalCommand, parseLocalCommand } from './core/composer';
 import { type ContextItem, chipOf, contextTurns, MAX_TOTAL_CHARS, withinBudget } from './core/context';
+import { hasSecondarySidebar, localCommand, viewId } from './core/layout';
+import { declaredInWorkspace, mcpStatus } from './core/mcp';
 import { emptyProgress, type Progress, readProgress } from './core/onboarding';
 import type { BugInput, LinkInput } from './core/protocol';
 import {
@@ -133,7 +135,7 @@ abstract class BrokspaceWebview implements vscode.Disposable {
                 }
                 return;
             case 'command':
-                await vscode.commands.executeCommand(msg.command, ...(msg.args ?? []));
+                await vscode.commands.executeCommand(localCommand(msg.command, hasSecondarySidebar(vscode.version)), ...(msg.args ?? []));
                 return;
             case 'open':
                 if (this.model.root) {
@@ -183,6 +185,16 @@ abstract class BrokspaceWebview implements vscode.Disposable {
         const brok = this.model.brok;
         const root = this.model.root ?? '';
         switch (method) {
+            case 'mcpStatus':
+                return mcpStatus({
+                    declared: !!root && declaredInWorkspace(root),
+                    enabled: vscode.workspace.getConfiguration('brokspace').get<boolean>('mcp.enabled', true),
+                    supported:
+                        'McpStdioServerDefinition' in vscode &&
+                        !!(vscode as unknown as { lm?: object }).lm &&
+                        'registerMcpServerDefinitionProvider' in (vscode as unknown as { lm: object }).lm,
+                    ready: !!this.model.ready,
+                });
             case 'skills':
                 return root ? brok.skills(root) : [];
             case 'config':
@@ -441,8 +453,18 @@ export class ChatPanel extends BrokspaceWebview {
     /** The chat in the Brokspace sidebar: the home of the assistant. It shares this conversation with the editor tab. */
     resolveWebviewView(view: vscode.WebviewView): void {
         this.sidebar = view.webview;
+        // VS Code does not always set `focusedView` while the focus is inside a
+        // webview view, so the view says it and the shortcuts use this key.
+        const focused = (value: boolean) => void vscode.commands.executeCommand('setContext', 'brokspace.chatFocused', value);
+        const listening = view.webview.onDidReceiveMessage((msg: WebviewMessage) => {
+            if (msg.type === 'focus') {
+                focused(msg.focused);
+            }
+        });
         view.onDidDispose(() => {
             this.sidebar = undefined;
+            listening.dispose();
+            focused(false);
         });
         view.webview.options = { enableScripts: true, localResourceRoots: this.resourceRoots() };
         this.attach(view.webview, view.onDidDispose.bind(view), 'workspace');
@@ -453,7 +475,9 @@ export class ChatPanel extends BrokspaceWebview {
     /** Opens the chat in the sidebar; `prompt` is sent right away. */
     show(prompt?: string): void {
         // A sidebar still loading starts on the chat; one already open may be on another tab.
-        void vscode.commands.executeCommand('brokspace.chat.focus').then(() => this.sidebar?.postMessage({ type: 'chat/reveal' }));
+        void vscode.commands
+            .executeCommand(`${viewId('brokspace.chat', hasSecondarySidebar(vscode.version))}.focus`)
+            .then(() => this.sidebar?.postMessage({ type: 'chat/reveal' }));
         this.sendPrompt(prompt);
     }
 

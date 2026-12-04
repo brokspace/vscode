@@ -18,8 +18,9 @@ import type {
     StatsSummary,
 } from '../src/core/protocol';
 import { firstLine, formatMs, suggestName } from '../src/core/text';
-import type { SettingsSection, ShowOptions } from '../src/webview-protocol';
+import type { McpStatus, SettingsSection, ShowOptions } from '../src/webview-protocol';
 import { codicon, type Host, t } from './host';
+import { mcpText } from './mcp';
 
 const SECTIONS: { id: SettingsSection; icon: string }[] = [
     { id: 'overview', icon: 'home' },
@@ -95,6 +96,9 @@ export class SettingsApp extends React.Component<{ host: Host }> {
     /** Shows a section; `links` with `addLink` opens the form to link a workspace. */
     showSection(section: SettingsSection, options: ShowOptions = {}): void {
         this.section = section;
+        if (section === 'agents') {
+            this.mcp = undefined;
+        }
         if (options.addLink) {
             this.linkDraft.open = true;
         }
@@ -818,7 +822,22 @@ export class SettingsApp extends React.Component<{ host: Host }> {
         );
     }
 
+    protected mcp: McpStatus | 'loading' | undefined;
+
+    /** Read when the section is shown, and again each time it is asked for. */
+    protected loadMcp(): void {
+        this.mcp = 'loading';
+        void this.host.rpc<McpStatus>('mcpStatus').then((status) => {
+            this.mcp = status;
+            this.forceUpdate();
+        });
+    }
+
     protected renderAgents(): React.ReactNode {
+        if (this.mcp === undefined) {
+            this.loadMcp();
+        }
+        const mcp = this.mcp === 'loading' || this.mcp === undefined ? undefined : this.mcp;
         const action = (icon: string, title: string, text: string, label: string, command: string) => (
             <div className="bk-setting">
                 <span className={`bk-setting-icon ${codicon(icon)}`} aria-hidden="true" />
@@ -835,6 +854,24 @@ export class SettingsApp extends React.Component<{ host: Host }> {
         );
         return (
             <div className="bk-settings-group">
+                <div className="bk-setting">
+                    <span className={`bk-setting-icon ${codicon('server')}`} aria-hidden="true" />
+                    <div className="bk-setting-text">
+                        <div className="bk-setting-label">{t('MCP server in this editor')}</div>
+                        <div className="bk-setting-description" role="status">
+                            {mcp ? mcpText(mcp) : t('Loading…')}
+                        </div>
+                    </div>
+                    <div className="bk-setting-control">
+                        <button
+                            type="button"
+                            className="theia-button secondary"
+                            onClick={() => this.run('workbench.action.openSettings', 'brokspace.mcp.enabled')}
+                        >
+                            {t('Change')}
+                        </button>
+                    </div>
+                </div>
                 {action(
                     'plug',
                     t('Connect coding agents'),
