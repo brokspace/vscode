@@ -8,6 +8,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- In editors older than VS Code 1.106, **Skills**, **Shards** and **Overview** in the chat's Tools menu, and the matching buttons in Settings, open their view again.
+
+### Fixed
+
 - A narrow side bar no longer scrolls sideways because of the model name under an answer, the tiles of Settings or, in older editors, a long title in History ([#121](https://github.com/brokspace/vscode/issues/121)).
 - **New Chat** (`Ctrl+Alt+N`) works while typing in the chat of the side bar: recent VS Code versions did not apply the shortcut there ([#121](https://github.com/brokspace/vscode/issues/121)).
 

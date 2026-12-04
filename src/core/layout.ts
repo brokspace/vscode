@@ -20,3 +20,15 @@ export function viewId(view: string, secondary: boolean): string {
 export function containerCommand(secondary: boolean): string {
     return `workbench.view.extension.${secondary ? 'brokspace' : 'brokspace-fallback'}`;
 }
+
+/**
+ * `command` as this editor knows it. The webviews name views and the container
+ * as if there were a Secondary Side Bar.
+ */
+export function localCommand(command: string, secondary: boolean): string {
+    if (command === containerCommand(true)) {
+        return containerCommand(secondary);
+    }
+    const view = /^(brokspace\.(?:chat|overview|memory|links|members|shards|skills))\.focus$/.exec(command)?.[1];
+    return view ? `${viewId(view, secondary)}.focus` : command;
+}

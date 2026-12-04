@@ -9,7 +9,7 @@ import { Activity, ApprovalGate } from './core/activity';
 import { message } from './core/brok';
 import { type LocalCommand, parseLocalCommand } from './core/composer';
 import { type ContextItem, chipOf, contextTurns, MAX_TOTAL_CHARS, withinBudget } from './core/context';
-import { hasSecondarySidebar, viewId } from './core/layout';
+import { hasSecondarySidebar, localCommand, viewId } from './core/layout';
 import { emptyProgress, type Progress, readProgress } from './core/onboarding';
 import type { BugInput, LinkInput } from './core/protocol';
 import {
@@ -134,7 +134,7 @@ abstract class BrokspaceWebview implements vscode.Disposable {
                 }
                 return;
             case 'command':
-                await vscode.commands.executeCommand(msg.command, ...(msg.args ?? []));
+                await vscode.commands.executeCommand(localCommand(msg.command, hasSecondarySidebar(vscode.version)), ...(msg.args ?? []));
                 return;
             case 'open':
                 if (this.model.root) {

@@ -4,7 +4,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
-import { containerCommand, hasSecondarySidebar, NO_SECONDARY_SIDEBAR, viewId } from '../../src/core/layout';
+import { containerCommand, hasSecondarySidebar, localCommand, NO_SECONDARY_SIDEBAR, viewId } from '../../src/core/layout';
 
 interface View {
     id: string;
@@ -78,5 +78,24 @@ describe('where the views are', () => {
         // The shortcut of the chat uses a key the chat view sets itself.
         const newChat = keybindings.find((k: { command: string }) => k.command === 'brokspace.newChat');
         assert.match(newChat.when, /^brokspace\.chatFocused \|\| /);
+    });
+
+    it('translates every view command the webviews send', () => {
+        const folder = path.join(__dirname, '../../../webview');
+        const sent = fs
+            .readdirSync(folder)
+            .filter((name) => name.endsWith('.tsx'))
+            .flatMap(
+                (name) =>
+                    fs.readFileSync(path.join(folder, name), 'utf8').match(/brokspace\.\w+\.focus|workbench\.view\.extension\.[\w-]+/g) ??
+                    [],
+            );
+        assert.ok(sent.length >= 4, sent.join(' '));
+        for (const command of sent) {
+            assert.equal(localCommand(command, true), command);
+            const older = localCommand(command, false);
+            assert.match(older, /fallback/, command);
+        }
+        assert.equal(localCommand('brokspace.doctor', false), 'brokspace.doctor');
     });
 });
