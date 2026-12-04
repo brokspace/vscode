@@ -1,13 +1,12 @@
 // Brokspace for VS Code. SPDX-License-Identifier: MIT
 
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { registerChatParticipant } from './chat';
 import { isAtLeast, message } from './core/brok';
 import { assetName, installBrok, lacksAgent, networkCause } from './core/installer';
 import { memoryScopes } from './core/isolation';
 import { containerCommand, hasSecondarySidebar, NO_SECONDARY_SIDEBAR, viewId } from './core/layout';
+import { declaredInWorkspace } from './core/mcp';
 import { type TaskDetail, tidy, withLine } from './core/progress';
 import {
     type BrokInfo,
@@ -995,14 +994,6 @@ function registerMcp(context: vscode.ExtensionContext, model: BrokspaceModel): v
             },
         }),
     );
-}
-
-function declaredInWorkspace(root: string): boolean {
-    try {
-        return /"brokspace"\s*:/.test(fs.readFileSync(path.join(root, '.vscode', 'mcp.json'), 'utf8'));
-    } catch {
-        return false;
-    }
 }
 
 function isSection(value: unknown): value is SettingsSection {

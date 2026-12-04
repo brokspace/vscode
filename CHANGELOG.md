@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Integrations (MCP)** in the chat's Tools menu and a row in **Settings → Coding agents** say how brok's MCP server reaches this editor (offered, declared by the workspace, turned off, unsupported or waiting for setup), with a button to the setting ([#120](https://github.com/brokspace/vscode/issues/120)).
+
 ### Fixed
 
 - In editors older than VS Code 1.106, **Skills**, **Shards** and **Overview** in the chat's Tools menu, and the matching buttons in Settings, open their view again.
