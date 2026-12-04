@@ -146,6 +146,11 @@ Everything else (the model, providers, memory, linked workspaces) lives in
 
 **Do I need to install anything else?** The `brok` CLI. If it is missing the extension offers to download it, or install it with Homebrew, APT or the release binary.
 
+**Something a repository set up is not working (a shard, a model, a linked folder).** brok asks you before a
+repository runs a shard, receives your keys or questions, or reads folders outside itself, and the extension does
+not show these requests yet. Run `brok trust` in a terminal in the workspace, then restart brok
+([what needs approval](https://brokspace.org/docs/configuration#where-your-keys-questions-and-files-may-go)).
+
 **It does not find my project.** Run **Brokspace: Set Up Workspace**, then check **Brokspace: Diagnostics**; report problems at [github.com/brokspace/vscode/issues](https://github.com/brokspace/vscode/issues).
 
 ## Where Brokspace is
