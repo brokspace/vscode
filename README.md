@@ -9,7 +9,7 @@ used, review your changes, write commit messages, and keep a memory of
 decisions that lasts across sessions and workspaces. Everything runs locally
 through [brok](https://github.com/brokspace/brok).
 
-Runs in VS Code 1.90+ and is designed to install in editors based on it (see [Editors](#editors)).
+Runs in VS Code 1.94+ and is designed to install in editors based on it (see [Editors](#editors)).
 English and Brazilian Portuguese.
 
 ![Searching a workspace by meaning in VS Code with Brokspace: type a question, pick a result, land on the matching lines](docs/images/search.gif)
@@ -148,10 +148,17 @@ Everything else (the model, providers, memory, linked workspaces) lives in
 
 **It does not find my project.** Run **Brokspace: Set Up Workspace**, then check **Brokspace: Diagnostics**; report problems at [github.com/brokspace/vscode/issues](https://github.com/brokspace/vscode/issues).
 
+## Where Brokspace is
+
+In VS Code 1.106 or newer, Brokspace is in the **Secondary Side Bar**, on the right by default, so the Explorer
+stays on the left. Show or hide that bar with **View: Toggle Secondary Side Bar Visibility** (`Ctrl+Alt+B`, on macOS
+`Cmd+Alt+B`), or run **Brokspace: Open Chat**. In VS Code 1.94 to 1.105, and in editors built on those, it has an
+icon in the Activity Bar instead. You can drag the views elsewhere.
+
 ## Editors
 
 Visual Studio Code is the supported and tested editor. The extension uses only the public extension API
-(`engines.vscode` is `^1.90.0`), so it is designed to install in editors based on VS Code, such as Cursor,
+(`engines.vscode` is `^1.94.0`), so it is designed to install in editors based on VS Code, such as Cursor,
 Windsurf, Devin Desktop and VSCodium. That is a design goal, not a guarantee: we test in VS Code only, and a
 feature that needs an API a fork lacks (the `@brokspace` chat participant, MCP registration) is turned off
 while the rest keeps working. The Visual Studio Marketplace serves Microsoft's products; editors that use
@@ -162,7 +169,7 @@ report problems with the editor and its version.
 
 ## Development
 
-You need Node.js 24 and VS Code 1.90 or newer. brok (0.4.0 or newer) is optional for most work; the contract
+You need Node.js 24 and VS Code 1.94 or newer. brok (0.4.0 or newer) is optional for most work; the contract
 and integration tests use it when `BROK_TEST_PATH` points at a binary.
 
 ```sh

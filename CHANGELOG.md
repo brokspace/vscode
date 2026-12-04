@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- In VS Code 1.106 or newer, Brokspace is in the Secondary Side Bar (on the right by default) instead of the Activity Bar; VS Code 1.94 to 1.105 keeps the Activity Bar icon ([#119](https://github.com/brokspace/vscode/issues/119)). If you had moved its views, you may need to move them again.
+- The oldest supported editor is now VS Code 1.94 (was 1.90). Editors built on something older stay on 0.9.0.
+
 ## [0.9.0] - 2026-12-03
 
 ### Changed
