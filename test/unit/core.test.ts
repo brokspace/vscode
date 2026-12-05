@@ -16,6 +16,8 @@ import {
     lastLines,
     llmUnavailable,
     parseRequest,
+    rename,
+    retarget,
     sessionMemory,
     suggestName,
 } from '../../src/core/text';
@@ -132,6 +134,31 @@ describe('formatting', () => {
         assert.equal(firstLine('\n# Title\n// comment\nbody'), 'Title');
         assert.equal(cite({ path: 'a.ts', start_line: 1, end_line: 3 }), 'a.ts:1-3');
         assert.equal(lastLines('a\n\nb\nc\n', 2), 'b\nc');
+    });
+});
+
+describe('the Link a Workspace draft', () => {
+    const empty = { target: '', name: '', named: false };
+    const type = <T extends typeof empty>(draft: T, text: string) => [...text].reduce((d, c) => retarget(d, d.target + c), draft);
+
+    it('follows the target typed one character at a time', () => {
+        assert.deepEqual(type(empty, '../larkspur-api'), { target: '../larkspur-api', name: 'larkspur-api', named: false });
+        assert.equal(type(empty, 'https://github.com/acme/payments.git').name, 'payments');
+    });
+
+    it('follows a chosen folder after a typed target', () => {
+        assert.equal(retarget(type(empty, '../a'), '/code/checkout').name, 'checkout');
+    });
+
+    it('keeps a name the user typed, even one equal to the suggestion', () => {
+        assert.equal(type(rename(empty, 'api'), '../larkspur-api').name, 'api');
+        assert.equal(type(rename(type(empty, '../l'), 'l'), 'arkspur').name, 'l');
+    });
+
+    it('follows the target again once the name is cleared', () => {
+        const cleared = rename(rename(type(empty, '../x'), 'mine'), '');
+        assert.equal(cleared.named, false);
+        assert.equal(type(cleared, 'yz').name, 'xyz');
     });
 });
 
