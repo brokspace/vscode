@@ -26,6 +26,7 @@ import type {
     SkillInfo,
     StatsSummary,
 } from './protocol';
+import { type ImportScan, importArgs } from './skills';
 
 const EXE = process.platform === 'win32' ? 'brok.exe' : 'brok';
 /** Output larger than this is cut (search results with whole chunks can be big). */
@@ -122,6 +123,11 @@ export class Brok {
 
     skills(root: string): Promise<SkillInfo[]> {
         return this.json<SkillInfo[]>(root, ['skill', 'list', '--json']);
+    }
+
+    /** What `source` (a folder or a git URL) holds that `brok skill import` can import. Needs brok 0.20. */
+    skillImportScan(root: string, source: string, signal?: AbortSignal): Promise<ImportScan> {
+        return this.json<ImportScan>(root, importArgs(source), signal);
     }
 
     async shardInfo(root: string, name: string): Promise<ShardDetails> {

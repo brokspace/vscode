@@ -454,6 +454,12 @@
         "category": "Brokspace"
       },
       {
+        "command": "brokspace.importSkill",
+        "title": "%cmd.importSkill%",
+        "category": "Brokspace",
+        "icon": "$(cloud-download)"
+      },
+      {
         "command": "brokspace.exportSkills",
         "title": "%cmd.exportSkills%",
         "category": "Brokspace",
@@ -541,6 +547,11 @@
           "command": "brokspace.installShard",
           "when": "view =~ /^brokspace\\.shards(\\.fallback)?$/",
           "group": "navigation@1"
+        },
+        {
+          "command": "brokspace.importSkill",
+          "when": "view =~ /^brokspace\\.skills(\\.fallback)?$/",
+          "group": "navigation@0"
         },
         {
           "command": "brokspace.exportSkills",

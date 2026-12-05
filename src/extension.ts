@@ -22,6 +22,7 @@ import { AGENT_PLAN_ARGS, parseAgentPlan, setupArgs } from './core/setup';
 import { lastLines } from './core/text';
 import { checkDue, latestExtensionRelease, newerRelease } from './core/updates';
 import { announcement } from './core/whatsnew';
+import { importSkill } from './import-skill';
 import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
 import { searchWorkspace } from './search';
@@ -460,6 +461,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             void vscode.window.showErrorMessage(t('Brokspace could not write the handover document: {0}', message(error)));
         }
     });
+    register('brokspace.importSkill', (arg?: unknown) => requireReady() && importSkill(model, arg));
     register('brokspace.installShard', async () => {
         const source = await vscode.window.showInputBox({
             prompt: t('Install a shard: a git URL or a local folder. Its permissions are listed in the output.'),

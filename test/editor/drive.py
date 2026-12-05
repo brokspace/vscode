@@ -23,6 +23,7 @@ import sys
 import tempfile
 import threading
 import time
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from playwright.sync_api import sync_playwright
@@ -305,6 +306,42 @@ def checks(editor):
           [frame.locator("body").inner_text()[:80] for frame in editor.frames()])
 
 
+
+def import_skill(editor, ws):
+    """Brokspace: Import Skill from a .zip, through the editor's own dialogs (simple ones, which a test can type in)."""
+    page = editor.page
+    archive = ws.parent / "skills.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("release-notes/SKILL.md", "---\nname: release-notes\ndescription: Writes release notes.\n---\n\nRead CHANGELOG.md.\n")
+        z.writestr("release-notes/CHECKLIST.md", "- [ ] dates\n")
+    editor.command("Brokspace: Import Skill")
+    picker = page.locator(".quick-input-widget")
+    picker.locator(".monaco-list-row", has_text="Zip archive").first.click()
+    # The simple file dialog: a path typed in the quick input.
+    until(lambda: picker.is_visible() and "Zip archive" not in picker.inner_text(), 10)
+    time.sleep(1)
+    box = picker.locator(".quick-input-box input").first
+    box.fill(str(archive))
+    time.sleep(1)
+    shot(page, "import-dialog")
+    box.press("Enter")
+    dialog = page.locator(".monaco-dialog-box")
+    check("Import Skill asks before it writes anything",
+          until(lambda: dialog.is_visible() and "release-notes" in dialog.inner_text(), 30),
+          dialog.inner_text() if dialog.count() else "")
+    check("nothing is written before the answer", not (ws / ".brokspace/skills/release-notes").exists())
+    shot(page, "import-confirm")
+    dialog.get_by_role("button", name="Import").click()
+    toast = page.locator(".notifications-toasts", has_text="Imported release-notes")
+    check("Import Skill says the skill was imported", until(lambda: toast.count() and toast.first.is_visible(), 30))
+    check("the skill is in the workspace with its files",
+          (ws / ".brokspace/skills/release-notes/CHECKLIST.md").is_file())
+    shot(page, "import-done")
+    toast.get_by_role("button", name="Reveal").click()
+    check("Reveal opens the imported SKILL.md", until(lambda: "SKILL.md" in editor.editor_tabs(), 15), editor.editor_tabs())
+    shot(page, "import-revealed")
+
+
 def main():
     print(f"VS Code {VERSION} ({'Secondary Side Bar' if SECONDARY else 'Activity Bar'})", flush=True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
@@ -338,6 +375,7 @@ def main():
             "security.workspace.trust.enabled": False,
             "update.mode": "none",
             "window.dialogStyle": "custom",
+            "files.simpleDialog.enable": True,
             "workbench.startupEditor": "none",
         }))
         folders = [f"--user-data-dir={user}", f"--extensions-dir={root / 'extensions'}"]
@@ -362,6 +400,7 @@ def main():
                 check("the extension is ready",
                       until(lambda: page.locator(".statusbar", has_text="Brokspace ·").count(), 60))
                 checks(Editor(page))
+                import_skill(Editor(page), ws)
             except Exception as error:
                 check("the run finished", False, error)
             if failures:
