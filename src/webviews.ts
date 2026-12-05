@@ -11,6 +11,7 @@ import { type LocalCommand, parseLocalCommand } from './core/composer';
 import { type ContextItem, chipOf, contextTurns, MAX_TOTAL_CHARS, withinBudget } from './core/context';
 import { hasSecondarySidebar, localCommand, openChatCommands, runFirst } from './core/layout';
 import { declaredInWorkspace, mcpStatus } from './core/mcp';
+import { type Collaboration, FOCUSES, type ModeCommand, modeLabel, parseModeCommand } from './core/modes';
 import { emptyProgress, type Progress, readProgress } from './core/onboarding';
 import type { BugInput, LinkInput } from './core/protocol';
 import {
@@ -28,6 +29,7 @@ import {
 import { cite, parseRequest, type SessionTurn } from './core/text';
 import type { MemoryStore } from './memory';
 import type { BrokspaceModel } from './model';
+import { chooseMode, currentMode, modesSupported, upgradeHint } from './modes';
 import { openHit } from './search';
 import type {
     Busy,
@@ -294,7 +296,87 @@ export class ChatPanel extends BrokspaceWebview {
             vscode.window.onDidChangeTextEditorSelection(() => this.postEditor()),
             vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration('brokspace.chat') && this.postEditor()),
             vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration('brokspace.mcp') && this.postOnboarding()),
+            // A new brok, a folder set up, or `brok mode set` in a terminal: the mode menu follows.
+            model.onDidChange(() => void this.postMode()),
         );
+    }
+
+    /** `/mode` in this conversation: passed to `brok ask` and `brok skill run` until `/mode default` or a new chat. */
+    protected modeOverride: Collaboration | undefined;
+
+    /** Tells the composer whether brok has collaboration modes, the stored one and this conversation's. */
+    async postMode(): Promise<void> {
+        const supported = await modesSupported(this.model);
+        const current = supported ? await currentMode(this.model) : undefined;
+        this.post({ type: 'mode/state', mode: { supported, current, override: supported ? this.modeOverride : undefined } });
+    }
+
+    /** Brokspace: Choose Collaboration Mode, and the composer's mode menu. */
+    async chooseMode(preset: Parameters<typeof chooseMode>[1] = {}): Promise<boolean> {
+        const changed = await chooseMode(this.model, preset);
+        await this.postMode();
+        return changed;
+    }
+
+    /** `/mode`: answered here, without the LLM. */
+    protected async runMode(command: ModeCommand, sink: AnswerSink): Promise<Answered> {
+        const say = (text: string): Answered => {
+            sink.markdown(text);
+            return { text, local: true };
+        };
+        if (!(await modesSupported(this.model))) {
+            return say(upgradeHint());
+        }
+        const stored = await currentMode(this.model);
+        const storedText = modeLabel(stored) ? `\`${modeLabel(stored)}\`` : t('no mode');
+        switch (command.kind) {
+            case 'show':
+                if (this.modeOverride) {
+                    return say(
+                        t(
+                            'Mode for this conversation: `{0}`. `/mode default` goes back to {1}.',
+                            modeLabel(this.modeOverride) ?? '',
+                            storedText,
+                        ),
+                    );
+                }
+                if (stored?.mode) {
+                    return say(
+                        stored.source === 'user'
+                            ? t('Mode in effect: {0}, your default. `/mode <mode>` changes it for this conversation.', storedText)
+                            : t(
+                                  'Mode in effect: {0}, set for this workspace. `/mode <mode>` changes it for this conversation.',
+                                  storedText,
+                              ),
+                    );
+                }
+                return say(t('No collaboration mode is set. Try `/mode senior`, or pick one from the mode menu below.'));
+            case 'default':
+                this.modeOverride = undefined;
+                void this.postMode();
+                return say(t('Back to the stored mode: {0}.', storedText));
+            case 'set':
+                this.modeOverride = command.collaboration;
+                void this.postMode();
+                return say(
+                    t(
+                        'Mode for this conversation: `{0}`. Questions and skills in this chat use it; `/mode default` goes back to {1}.',
+                        modeLabel(command.collaboration) ?? '',
+                        storedText,
+                    ),
+                );
+            case 'invalid':
+                switch (command.problem) {
+                    case 'mode':
+                        return say(t('Unknown mode `{0}`. Use junior, pleno, senior or specialist.', command.word));
+                    case 'focus':
+                        return say(t('Unknown focus `{0}`. Use one of: {1}.', command.word, FOCUSES.join(', ')));
+                    case 'focus-needs-specialist':
+                        return say(t('A focus is for the specialist mode: `/mode specialist {0}`.', command.word));
+                    default:
+                        return say(t('`/mode` takes a mode and, for a specialist, a focus. Ask your question in the next message.'));
+                }
+        }
     }
 
     /** What the composer needs to know about the editor: the active file, a selection, the send shortcut. */
@@ -377,10 +459,16 @@ export class ChatPanel extends BrokspaceWebview {
         this.post({ type: 'chat/state', turns: this.turns });
         this.postOnboarding();
         this.postContext();
+        this.modeOverride = undefined;
+        void this.postMode();
     }
 
     protected override async call(method: string, params: unknown[]): Promise<unknown> {
         switch (method) {
+            case 'modeList':
+                return this.model.brok.modeList(this.model.root ?? '');
+            case 'chooseMode':
+                return this.chooseMode((params[0] as Parameters<typeof chooseMode>[1]) ?? {});
             case 'sessions':
                 return {
                     enabled: this.memory.sessionsEnabled,
@@ -396,6 +484,8 @@ export class ChatPanel extends BrokspaceWebview {
                 this.sessionId = session.id;
                 this.attached = [];
                 this.postContext();
+                this.modeOverride = undefined;
+                void this.postMode();
                 this.turns = markInterrupted(
                     structuredClone(session.turns),
                     t('Interrupted: the conversation was closed before this answer finished.'),
@@ -509,6 +599,7 @@ export class ChatPanel extends BrokspaceWebview {
         this.postOnboarding();
         this.postContext();
         this.postEditor();
+        void this.postMode();
     }
 
     /** The guided first run: only the user's choices are stored, the rest comes from brok's state. */
@@ -665,16 +756,20 @@ export class ChatPanel extends BrokspaceWebview {
             ]);
         const request = parseRequest(text, history);
         const local = parseLocalCommand(text);
+        const mode = parseModeCommand(text);
+        if ((request.kind === 'ask' || request.kind === 'skill') && this.modeOverride) {
+            request.collaboration = this.modeOverride;
+        }
         const activity = new Activity();
         const turn: ChatTurn = {
             id: crypto.randomUUID(),
             question: text.trim(),
-            kind: local?.command ?? request.kind,
+            kind: mode ? 'mode' : (local?.command ?? request.kind),
             answer: '',
             sources: [],
             steps: activity.steps,
         };
-        if (request.kind === 'ask' && !local && this.attached.length) {
+        if (request.kind === 'ask' && !local && !mode && this.attached.length) {
             // Questions only: a review or a skill works from the repository, so the chips stay for the next question.
             const { included } = withinBudget(this.attached);
             request.history = [...contextTurns(included), ...(request.history ?? [])];
@@ -703,7 +798,11 @@ export class ChatPanel extends BrokspaceWebview {
                     this.post({ type: 'chat/chunk', id: turn.id, text: chunk });
                 },
             };
-            const result = local ? await this.runLocal(local, sink, activity) : await answer(this.model, request, sink, running.token);
+            const result = mode
+                ? await this.runMode(mode, sink)
+                : local
+                  ? await this.runLocal(local, sink, activity)
+                  : await answer(this.model, request, sink, running.token);
             activity.finish(running.token.isCancellationRequested ? 'cancelled' : 'done', {
                 resources: (result.done?.sources ?? []).map(cite),
             });
@@ -715,7 +814,7 @@ export class ChatPanel extends BrokspaceWebview {
             turn.local = result.local;
             turn.cancelled = running.token.isCancellationRequested;
             turn.done = true;
-            if (request.kind === 'ask' && !local && !turn.cancelled) {
+            if (request.kind === 'ask' && !local && !mode && !turn.cancelled) {
                 const turns: SessionTurn[] = conversation
                     .filter((done) => done.kind === 'ask' && done.done && !done.error && done.answer)
                     .map((done) => ({ question: done.question, answer: done.answer, sources: done.sources.map(cite) }));
