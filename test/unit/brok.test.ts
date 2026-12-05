@@ -50,6 +50,30 @@ describe('brok CLI contract', { skip: !executable && 'set BROK_TEST_PATH to run'
         assert.ok((status.index ?? []).some((p) => p.files > 0));
     });
 
+    it('shows, sets and clears the collaboration mode (brok with brok mode)', async (t) => {
+        const current = await brok.modeCurrent(user).catch(() => undefined);
+        if (!current) {
+            t.skip('this brok has no brok mode');
+            return;
+        }
+        assert.deepEqual(current, {});
+        const list = await brok.modeList(user);
+        assert.deepEqual(
+            list.modes.map((mode) => mode.name),
+            ['junior', 'pleno', 'senior', 'specialist'],
+        );
+        assert.ok(list.focuses.includes('security'));
+        await brok.setMode(user, { mode: 'specialist', focus: 'security' });
+        assert.deepEqual(await brok.modeCurrent(user), { mode: 'specialist', focus: 'security', source: 'workspace' });
+        assert.ok((await brok.modeList(user)).modes.find((mode) => mode.name === 'specialist')?.current);
+        await brok.setMode(user, { mode: 'pleno' }, true);
+        await brok.setMode(user, undefined);
+        assert.deepEqual(await brok.modeCurrent(user), { mode: 'pleno', focus: undefined, source: 'user' });
+        await brok.setMode(user, undefined, true);
+        assert.deepEqual(await brok.modeCurrent(user), {});
+        await assert.rejects(brok.setMode(user, { mode: 'senior', focus: 'security' }), /focus/);
+    });
+
     it('reads and changes brok.yml', async () => {
         await brok.setConfig(user, 'search.limit', 12);
         assert.equal((await brok.config(user)).search.limit, 12);

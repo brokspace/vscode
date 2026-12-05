@@ -46,8 +46,11 @@ Both use the same brok, index and memories, but they are not the same surface.
 | Activity               | The steps taken under each answer                                                             | The editor's own display                              |
 | Settings and first run | In the same sidebar, with a getting-started checklist                                         | Open the Brokspace sidebar                            |
 | Commands               | `/review`, `/review staged`, `/skill`, `/search`, `/remember`                                 | The same commands                                     |
+| Collaboration mode     | A menu next to the model, and `/mode` for one conversation (brok 0.21 and newer)              | The stored mode (`brok mode`)                         |
 
 The sidebar chat is the full experience; the participant is a convenient way in when you already live in Copilot Chat.
+
+**Collaboration mode.** brok can ask the agent to work as a `junior`, `pleno`, `senior` or `specialist` collaborator: how much it explains, asks and does on its own, not which model answers (see [collaboration modes](https://github.com/brokspace/brok/blob/main/docs/collaboration-modes.md)). The menu next to the model shows the mode in effect and stores another one for this workspace on this machine; **Brokspace: Choose Collaboration Mode…** can also set your default for every workspace. `/mode senior` (or `/mode specialist security`) changes it for the current conversation only, `/mode default` goes back, and a new chat starts from the stored mode. With a brok older than 0.21 the menu is hidden and `/mode` says which brok to install.
 
 ## What stays local and what is sent
 

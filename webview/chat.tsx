@@ -4,6 +4,7 @@ import MarkdownIt from 'markdown-it';
 import * as React from 'react';
 import { type ActivityStep, duration } from '../src/core/activity';
 import { CONTEXT_WORD, matchSlash, type SlashEntry, type SuggestionNote, stepHistory, suggestionNote } from '../src/core/composer';
+import { FOCUSES, MODES, type ModeState, modeSummary } from '../src/core/modes';
 import { checklist, emptyProgress, isActive, type Progress } from '../src/core/onboarding';
 import type { SkillInfo } from '../src/core/protocol';
 import { cite, formatMs } from '../src/core/text';
@@ -12,6 +13,7 @@ import { codicon, type Host, t } from './host';
 import { mcpText } from './mcp';
 import { type MenuItem, PopMenu } from './menu';
 import { ModelPill } from './modelpill';
+import { ModePill } from './modepill';
 import { Onboarding, title as stepTitle } from './onboarding';
 
 // No raw HTML from the model; links open outside (see `onClick`).
@@ -50,6 +52,8 @@ export function ChatApp({
     // `undefined` until they arrive; `skillsFailed` when brok could not list them.
     const [skills, setSkills] = React.useState<SkillInfo[] | undefined>();
     const [skillsFailed, setSkillsFailed] = React.useState(false);
+    // `undefined` until the extension has asked brok.
+    const [mode, setMode] = React.useState<ModeState | undefined>();
     const [pick, setPick] = React.useState(0);
     const [menuClosed, setMenuClosed] = React.useState(false);
     // Walking back through the prompts of this conversation: `recall` is the position (prompts.length = the draft being written).
@@ -75,6 +79,9 @@ export function ChatApp({
                         break;
                     case 'chat/state':
                         setTurns(msg.turns);
+                        break;
+                    case 'mode/state':
+                        setMode(msg.mode);
                         break;
                     case 'chat/turn':
                         setAnnouncement(t('Brokspace is answering'));
@@ -152,7 +159,44 @@ export function ChatApp({
         { insert: '/search ', args: true, label: '/search <words>', description: t('Find code in the index, without the LLM') },
         { insert: '/remember ', args: true, label: '/remember <text>', description: t('Save a note to Brokspace memory') },
         { insert: '/skill ', args: true, label: '/skill <name> <task>', description: t('Run a skill on your LLM') },
+        ...(mode?.supported
+            ? [
+                  {
+                      insert: '/mode ',
+                      args: true,
+                      label: '/mode <mode> [focus]',
+                      description: t('Collaborate in another mode for this conversation'),
+                  },
+              ]
+            : []),
     ];
+    // After `/mode `: the modes, `default`, and after `/mode specialist ` the focuses.
+    const modeDraft = draft.toLowerCase();
+    const modeEntries = !mode?.supported
+        ? []
+        : modeDraft.startsWith('/mode specialist ')
+          ? FOCUSES.map((focus) => ({
+                insert: `/mode specialist ${focus}`,
+                args: false,
+                label: `/mode specialist ${focus}`,
+                description: t('A specialist in {0}', focus),
+            }))
+          : modeDraft.startsWith('/mode ')
+            ? [
+                  ...MODES.map((name) => ({
+                      insert: name === 'specialist' ? '/mode specialist ' : `/mode ${name}`,
+                      args: name === 'specialist',
+                      label: `/mode ${name}`,
+                      description: modeSummary(name, t),
+                  })),
+                  {
+                      insert: '/mode default',
+                      args: false,
+                      label: '/mode default',
+                      description: t('Back to the stored mode'),
+                  },
+              ]
+            : [];
     const skillEntries = draft.toLowerCase().startsWith('/skill ')
         ? (skills ?? [])
               .filter((skill) => skill.user_invoked)
@@ -200,7 +244,7 @@ export function ChatApp({
           ? sources
                 .filter(([, label]) => label.startsWith(`@${at[2]?.toLowerCase() ?? ''}`))
                 .map(([source, label, description, icon]) => ({ key: label, label, description, icon, run: () => attachNow(source) }))
-          : matchSlash(skillEntries.length ? skillEntries : commands, draft).map((entry) => ({
+          : matchSlash(skillEntries.length ? skillEntries : modeEntries.length ? modeEntries : commands, draft).map((entry) => ({
                 key: entry.insert,
                 label: (entry as (typeof commands)[number]).label,
                 description: (entry as (typeof commands)[number]).description,
@@ -530,6 +574,7 @@ export function ChatApp({
                             up
                         />
                         <span className="bk-spacer" />
+                        <ModePill host={host} state={mode} busy={running} onThisChat={(text) => suggest(text)} />
                         <ModelPill
                             host={host}
                             model={llm}

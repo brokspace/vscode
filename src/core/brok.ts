@@ -5,6 +5,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
+import { type Collaboration, type ModeCurrent, type ModeList, modeArgs, parseModeCurrent, parseModeList } from './modes';
 import type {
     AnswerDone,
     AnswerRequest,
@@ -128,6 +129,36 @@ export class Brok {
     /** What `source` (a folder or a git URL) holds that `brok skill import` can import. Needs brok 0.20. */
     skillImportScan(root: string, source: string, signal?: AbortSignal): Promise<ImportScan> {
         return this.json<ImportScan>(root, importArgs(source), signal);
+    }
+
+    /** The collaboration mode in effect (`brok mode`, brok 0.21 and newer); rejects with an older brok. */
+    async modeCurrent(root: string): Promise<ModeCurrent> {
+        const { stdout } = await this.exec(root, ['mode', 'current', '--json']);
+        const current = parseModeCurrent(stdout);
+        if (!current) {
+            throw new Error('brok mode current printed no mode');
+        }
+        return current;
+    }
+
+    async modeList(root: string): Promise<ModeList> {
+        const { stdout } = await this.exec(root, ['mode', 'list', '--json']);
+        const list = parseModeList(stdout);
+        if (!list) {
+            throw new Error('brok mode list printed no modes');
+        }
+        return list;
+    }
+
+    /** Stores the mode for this workspace on this machine, or with `user` as the default; `undefined` clears it. */
+    async setMode(root: string, collaboration: Collaboration | undefined, user = false): Promise<void> {
+        const scope = user ? ['--user'] : [];
+        if (!collaboration) {
+            await this.exec(root, ['mode', 'clear', ...scope]);
+            return;
+        }
+        const focus = collaboration.focus ? [`--focus=${collaboration.focus}`] : [];
+        await this.exec(root, ['mode', 'set', ...focus, ...scope, '--', collaboration.mode]);
     }
 
     async shardInfo(root: string, name: string): Promise<ShardDetails> {
@@ -254,7 +285,7 @@ export class Brok {
         const args = ((): string[] => {
             switch (request.kind) {
                 case 'ask': {
-                    const base = ['ask', '--json'];
+                    const base = ['ask', '--json', ...modeArgs(request.collaboration)];
                     if (request.history?.length) {
                         historyFile = path.join(os.tmpdir(), `brokspace-history-${process.pid}-${id.replace(/\W/g, '')}.json`);
                         fs.writeFileSync(historyFile, JSON.stringify(request.history));
@@ -265,7 +296,15 @@ export class Brok {
                 case 'review':
                     return ['review', '--json', ...(request.staged ? ['--staged'] : []), ...(request.base ? ['--base', request.base] : [])];
                 case 'skill':
-                    return ['skill', 'run', '--json', request.name, '--', ...(request.input ? [request.input] : [])];
+                    return [
+                        'skill',
+                        'run',
+                        '--json',
+                        ...modeArgs(request.collaboration),
+                        request.name,
+                        '--',
+                        ...(request.input ? [request.input] : []),
+                    ];
             }
         })();
 

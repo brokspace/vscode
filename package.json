@@ -466,6 +466,12 @@
         "icon": "$(export)"
       },
       {
+        "command": "brokspace.chooseMode",
+        "title": "%cmd.chooseMode%",
+        "category": "Brokspace",
+        "icon": "$(mortar-board)"
+      },
+      {
         "command": "brokspace.exportHandover",
         "title": "%cmd.exportHandover%",
         "category": "Brokspace",
@@ -613,6 +619,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "brokspace.chooseMode",
+          "when": "brokspace.state == 'ready'"
+        },
         {
           "command": "brokspace.forgetMemory",
           "when": "brokspace.state == 'ready'"

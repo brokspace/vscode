@@ -54,6 +54,7 @@
   "cmd.importSkill": "Importar Skill…",
   "cmd.exportSkills": "Exportar Skills para Agentes de Código",
   "cmd.exportHandover": "Exportar Documento de Entrega",
+  "cmd.chooseMode": "Escolher Modo de Colaboração…",
   "cmd.installShard": "Instalar Shard…",
   "cmd.removeShard": "Remover Shard…",
   "cmd.addProvider": "Adicionar Provedor de LLM…",
