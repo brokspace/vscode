@@ -9,7 +9,7 @@ import { Activity, ApprovalGate } from './core/activity';
 import { message } from './core/brok';
 import { type LocalCommand, parseLocalCommand } from './core/composer';
 import { type ContextItem, chipOf, contextTurns, MAX_TOTAL_CHARS, withinBudget } from './core/context';
-import { hasSecondarySidebar, localCommand, viewId } from './core/layout';
+import { hasSecondarySidebar, localCommand, openChatCommands, runFirst } from './core/layout';
 import { declaredInWorkspace, mcpStatus } from './core/mcp';
 import { emptyProgress, type Progress, readProgress } from './core/onboarding';
 import type { BugInput, LinkInput } from './core/protocol';
@@ -472,12 +472,21 @@ export class ChatPanel extends BrokspaceWebview {
 
     private sidebar: vscode.Webview | undefined;
 
-    /** Opens the chat in the sidebar; `prompt` is sent right away. */
+    /**
+     * Opens the chat in the side bar (the Secondary Side Bar from VS Code 1.106,
+     * the Activity Bar before); `prompt` is sent right away. An editor that can
+     * show neither gets the chat in an editor tab.
+     */
     show(prompt?: string): void {
-        // A sidebar still loading starts on the chat; one already open may be on another tab.
-        void vscode.commands
-            .executeCommand(`${viewId('brokspace.chat', hasSecondarySidebar(vscode.version))}.focus`)
-            .then(() => this.sidebar?.postMessage({ type: 'chat/reveal' }));
+        const commands = openChatCommands(hasSecondarySidebar(vscode.version));
+        void runFirst(commands, (command) => vscode.commands.executeCommand(command)).then((opened) => {
+            if (opened) {
+                // A sidebar still loading starts on the chat; one already open may be on another tab.
+                void this.sidebar?.postMessage({ type: 'chat/reveal' });
+            } else {
+                this.reveal(vscode.ViewColumn.Beside);
+            }
+        });
         this.sendPrompt(prompt);
     }
 

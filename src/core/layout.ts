@@ -32,3 +32,25 @@ export function localCommand(command: string, secondary: boolean): string {
     const view = /^(brokspace\.(?:chat|overview|memory|links|members|shards|skills))\.focus$/.exec(command)?.[1];
     return view ? `${viewId(view, secondary)}.focus` : command;
 }
+
+/**
+ * The commands that show the chat in this editor, best first: its view, then
+ * the whole container. A fork that reports a recent VS Code but lacks one of
+ * them makes the next one run.
+ */
+export function openChatCommands(secondary: boolean): string[] {
+    return [`${viewId('brokspace.chat', secondary)}.focus`, containerCommand(secondary)];
+}
+
+/** Runs `commands` until one succeeds and returns it; `undefined` when none did. Never throws. */
+export async function runFirst(commands: string[], run: (command: string) => PromiseLike<unknown>): Promise<string | undefined> {
+    for (const command of commands) {
+        try {
+            await run(command);
+            return command;
+        } catch {
+            // The editor does not have it: try the next one.
+        }
+    }
+    return undefined;
+}

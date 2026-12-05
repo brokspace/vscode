@@ -195,8 +195,34 @@ class Editor:
         return self.page.locator(".tabs-container .tab .label-name").all_inner_texts()
 
 
+def shot(page, name):
+    """A screenshot in out/editor, to look at after a run."""
+    page.screenshot(path=str(OUT / f"{VERSION}-{name}.png"))
+
+
+def editor_button(editor):
+    """The Brokspace button on an editor opens the side bar it is in, even when that bar is hidden."""
+    page = editor.page
+    here = SIDE_BAR
+    page.keyboard.press("Control+p")
+    page.keyboard.type("main.py")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    button = page.locator('.editor-actions .action-label[aria-label^="Open Brokspace"]')
+    check("an editor has the Brokspace button", until(lambda: button.count() and button.first.is_visible(), 15))
+    if editor.width(here):
+        page.keyboard.press(HIDE)
+        until(lambda: editor.width(here) == 0, 10)
+    shot(page, "editor-button")
+    button.first.click()
+    check("the Brokspace button opens the side bar with the chat",
+          until(lambda: editor.width(here) > 0 and editor.chat() is not None, 15), editor.width(here))
+    shot(page, "editor-button-opened")
+
+
 def checks(editor):
     page = editor.page
+    editor_button(editor)
     editor.open_chat()
     editor.open_chat()
     check("Open Chat twice shows one chat", len(editor.frames()) == 1, len(editor.frames()))
