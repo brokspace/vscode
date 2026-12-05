@@ -39,7 +39,7 @@ Both use the same brok, index and memories, but they are not the same surface.
 
 |                        | Brokspace chat (sidebar or editor tab)                                                        | `@brokspace` in Copilot Chat                          |
 | ---------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Where                  | The Brokspace activity-bar icon, or **Open Chat in the Editor**                               | The editor's own chat view, where it has the Chat API |
+| Where                  | The Brokspace icon on any open file, or **Open Chat in the Editor**                           | The editor's own chat view, where it has the Chat API |
 | Needs                  | Only this extension and brok                                                                  | An editor with the Chat API (VS Code, not every fork) |
 | Context                | Attach the active file, the selection, picked files or errors, shown as chips before you send | What the editor's chat gives it                       |
 | History                | A History tab per workspace: search, resume, rename, delete                                   | The editor chat's own history                         |
@@ -157,8 +157,10 @@ not show these requests yet. Run `brok trust` in a terminal in the workspace, th
 
 In VS Code 1.106 or newer, Brokspace is in the **Secondary Side Bar**, on the right by default, so the Explorer
 stays on the left. Show or hide that bar with **View: Toggle Secondary Side Bar Visibility** (`Ctrl+Alt+B`, on macOS
-`Cmd+Alt+B`), or run **Brokspace: Open Chat**. In VS Code 1.94 to 1.105, and in editors built on those, it has an
-icon in the Activity Bar instead. You can drag the views elsewhere.
+`Cmd+Alt+B`), click the Brokspace icon at the top right of any open file, or run **Brokspace: Open Brokspace**. In
+VS Code 1.94 to 1.105, and in editors built on those, it has an icon in the Activity Bar instead, and the same button
+opens it there. An editor that can show neither opens the chat in an editor tab. To hide the button, right-click it
+and choose **Hide**. You can drag the views elsewhere.
 
 ![VS Code with the Explorer on the left, a Python file in the middle and the Brokspace chat in the Secondary Side Bar on the right](docs/images/workbench-dark.png)
 

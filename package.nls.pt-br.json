@@ -26,6 +26,7 @@
   "config.sendWith": "Qual tecla envia uma mensagem do chat. A outra insere uma nova linha.",
   "config.sendWith.enter": "Enter envia, Shift+Enter insere uma linha",
   "config.sendWith.ctrlEnter": "Ctrl+Enter (Cmd+Enter no macOS) envia, Enter insere uma linha",
+  "cmd.open": "Abrir o Brokspace",
   "cmd.openChat": "Abrir o Chat",
   "cmd.openChatInEditor": "Abrir o Chat no Editor",
   "cmd.review": "Revisar Alterações Não Commitadas",

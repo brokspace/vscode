@@ -278,6 +278,15 @@
         "icon": "$(comment-discussion)"
       },
       {
+        "command": "brokspace.open",
+        "title": "%cmd.open%",
+        "category": "Brokspace",
+        "icon": {
+          "light": "media/mark-light.svg",
+          "dark": "media/mark-dark.svg"
+        }
+      },
+      {
         "command": "brokspace.openChat",
         "title": "%cmd.openChat%",
         "category": "Brokspace",
@@ -569,6 +578,13 @@
           "command": "brokspace.runSkill",
           "when": "view =~ /^brokspace\\.skills(\\.fallback)?$/ && viewItem == skill",
           "group": "inline"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "brokspace.open",
+          "when": "activeWebviewPanelId != brokspace.chat",
+          "group": "navigation@100"
         }
       ],
       "scm/title": [

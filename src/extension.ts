@@ -195,6 +195,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             webviewOptions: { retainContextWhenHidden: true },
         }),
     );
+    register('brokspace.open', () => chat.show());
     register('brokspace.openChat', () => chat.show());
     register('brokspace.openChatInEditor', () => chat.showInEditor());
     register('brokspace.newChat', () => {
@@ -896,7 +897,7 @@ function statusBar(model: BrokspaceModel): vscode.Disposable {
             return;
         }
         item.backgroundColor = undefined;
-        item.command = containerCommand(hasSecondarySidebar(vscode.version));
+        item.command = 'brokspace.open';
         switch (state.kind) {
             case 'ready': {
                 const running = state.status.daemon?.running;
