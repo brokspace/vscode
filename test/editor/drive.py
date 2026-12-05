@@ -307,6 +307,25 @@ def checks(editor):
 
 
 
+def link_draft(editor):
+    """Link a Workspace: the name follows a target typed key by key, and a name the user typed is kept (#146)."""
+    editor.tool("Linked workspaces")
+    frame = editor.chat()
+    frame.locator("#bk-link-new").click()
+    target = frame.get_by_label("Folder or git URL")
+    name = frame.get_by_label("Name", exact=True)
+    target.press_sequentially("../larkspur-api", delay=40)
+    check("the link name follows a target typed one character at a time",
+          until(lambda: name.input_value() == "larkspur-api", 5), name.input_value())
+    shot(editor.page, "link-draft")
+    name.fill("api")
+    target.press("End")
+    target.press_sequentially("-v2", delay=40)
+    check("a link name the user typed is kept", until(lambda: target.input_value() == "../larkspur-api-v2", 5)
+          and name.input_value() == "api", (target.input_value(), name.input_value()))
+    frame.get_by_role("button", name="Cancel").click()
+
+
 def import_skill(editor, ws):
     """Brokspace: Import Skill from a .zip, through the editor's own dialogs (simple ones, which a test can type in)."""
     page = editor.page
@@ -401,6 +420,7 @@ def main():
                       until(lambda: page.locator(".statusbar", has_text="Brokspace ·").count(), 60))
                 checks(Editor(page))
                 import_skill(Editor(page), ws)
+                link_draft(Editor(page))
             except Exception as error:
                 check("the run finished", False, error)
             if failures:

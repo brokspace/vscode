@@ -13,6 +13,7 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- In **Settings → Linked workspaces**, the name of a workspace being linked follows the folder or git URL as you type it, instead of stopping at its first character. A name you type yourself is kept ([#146](https://github.com/brokspace/vscode/issues/146)).
 - History no longer scrolls sideways in a very narrow side bar when saving conversations is off ([#134](https://github.com/brokspace/vscode/issues/134)).
 
 ### Changed
