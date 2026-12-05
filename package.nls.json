@@ -51,6 +51,7 @@
   "cmd.doctor": "Doctor",
   "cmd.showLogs": "Show Logs",
   "cmd.connectAgents": "Connect Coding Agents",
+  "cmd.importSkill": "Import Skill…",
   "cmd.exportSkills": "Export Skills to Coding Agents",
   "cmd.exportHandover": "Export Handover Document",
   "cmd.installShard": "Install Shard…",

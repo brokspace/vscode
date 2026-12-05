@@ -51,6 +51,7 @@
   "cmd.doctor": "Diagnóstico Completo (doctor)",
   "cmd.showLogs": "Mostrar Logs",
   "cmd.connectAgents": "Conectar Agentes de Código",
+  "cmd.importSkill": "Importar Skill…",
   "cmd.exportSkills": "Exportar Skills para Agentes de Código",
   "cmd.exportHandover": "Exportar Documento de Entrega",
   "cmd.installShard": "Instalar Shard…",
