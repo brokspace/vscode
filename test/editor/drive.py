@@ -3,7 +3,9 @@
 """
 Drives the packaged extension in a real VS Code, for what unit and integration
 tests cannot see: where the views are, shortcuts pressed inside a webview, the
-Tools menu, and layout at narrow widths (brokspace/vscode#134).
+Tools menu, layout at narrow widths (brokspace/vscode#134) and the collaboration
+mode (brokspace/vscode#147: the full flow with a brok that has `brok mode`, the
+hidden menu and the upgrade hint with one that does not).
 
     drive.py <.vsix> <VS Code folder> <brok> <brok-agent>
 
@@ -15,6 +17,7 @@ log are left in out/editor.
 import json
 import os
 import pathlib
+import re
 import shutil
 import signal
 import socket
@@ -46,6 +49,8 @@ OVERFLOW = """() => [...document.querySelectorAll('*')].filter((e) => {
 }).map((e) => `${e.className} ${e.scrollWidth}>${e.clientWidth}`)"""
 
 failures = []
+# What the stand-in model was asked: the collaboration policy rides on the request.
+requests = []
 
 
 def check(name, ok, detail=""):
@@ -75,7 +80,7 @@ class Model(BaseHTTPRequestHandler):
         self.reply(json.dumps({"data": [{"id": "qwen2.5-coder:7b"}]}), "application/json")
 
     def do_POST(self):
-        self.rfile.read(int(self.headers["content-length"]))
+        requests.append(self.rfile.read(int(self.headers["content-length"])).decode("utf-8", "replace"))
         chunk = json.dumps({"choices": [{"delta": {"content": ANSWER}}]})
         self.reply(f"data: {chunk}\n\ndata: [DONE]\n\n", "text/event-stream")
 
@@ -306,6 +311,93 @@ def checks(editor):
           [frame.locator("body").inner_text()[:80] for frame in editor.frames()])
 
 
+def modes(editor, ws, env):
+    """The collaboration mode: the menu next to the model, /mode for one conversation, and the command."""
+    page = editor.page
+
+    def stored():
+        result = subprocess.run(["brok", "mode", "current", "--json"], cwd=ws, env=env, capture_output=True, text=True)
+        return json.loads(result.stdout) if result.returncode == 0 else None
+
+    frame = editor.open_chat()
+    frame.locator(".bk-workspace-tab").nth(0).click()
+    page.keyboard.press("Control+Alt+n")
+    time.sleep(1)
+    pill = frame.locator(".bk-mode-pill")
+    pill_text = lambda: "".join(pill.locator(".bk-pill-text").all_inner_texts())  # noqa: E731
+
+    def say(text, expect):
+        editor.box().fill(text)
+        editor.box().press("Enter")
+        return until(lambda: expect in editor.text(), 20)
+
+    if stored() is None:
+        time.sleep(3)
+        check("without brok mode, the chat shows no mode menu", pill.count() == 0, pill.count())
+        check("without brok mode, /mode says which brok to get", say("/mode senior", "Collaboration modes need brok"),
+              editor.text()[-300:])
+        shot(page, "mode-upgrade-hint")
+        return
+
+    check("the mode menu sits next to the model", until(lambda: pill.count() and pill.first.is_visible(), 20))
+    check("no mode is set at first", until(lambda: pill_text() == "" and pill.get_attribute("title").startswith("No collaboration mode"), 10),
+          pill_text())
+    shot(page, "mode-none")
+
+    pill.click()
+    # The modes are radio items: one is checked.
+    radios = frame.get_by_role("menuitemradio")
+    names = lambda: [text.split("\n")[0].strip() for text in radios.all_inner_texts()]  # noqa: E731
+    check("the menu lists the modes brok knows", until(lambda: names() == ["junior", "pleno", "senior", "specialist"], 10), names())
+    menu = frame.locator(".bk-nav-menu")
+    left, right, view = menu.evaluate("(e) => { const r = e.getBoundingClientRect(); return [r.left, r.right, innerWidth]; }")
+    check("the menu fits in the side bar", left >= 0 and right <= view + 1, (left, right, view))
+    shot(page, "mode-menu")
+    frame.get_by_role("menuitemradio", name=re.compile("^senior")).click()
+    check("choosing senior stores it for this workspace",
+          until(lambda: stored() == {"mode": "senior", "focus": None, "source": "workspace"}, 15), stored())
+    check("the menu shows senior", until(lambda: pill_text() == "senior", 10), pill_text())
+
+    pill.click()
+    frame.get_by_role("menuitemradio", name=re.compile("^specialist")).click()
+    picker = page.locator(".quick-input-widget")
+    check("a specialist asks for its focus",
+          until(lambda: picker.is_visible() and "Any domain" in picker.inner_text(), 15))
+    shot(page, "mode-focus")
+    picker.locator(".monaco-list-row", has_text="security").first.click()
+    check("the focus is stored too",
+          until(lambda: stored() == {"mode": "specialist", "focus": "security", "source": "workspace"}, 15), stored())
+    check("the menu shows the focus", until(lambda: pill_text() == "specialist · security", 10), pill_text())
+
+    editor.box().fill("/mode ")
+    slash = frame.locator(".bk-slash-item")
+    check("/mode offers the modes", until(lambda: slash.count() >= 5 and "/mode junior" in slash.first.inner_text(), 10),
+          slash.all_inner_texts() if slash.count() else [])
+    shot(page, "mode-slash")
+    check("/mode junior changes the mode of this conversation", say("/mode junior", "Mode for this conversation: junior"),
+          editor.text()[-300:])
+    check("the menu shows the mode of this conversation",
+          until(lambda: pill_text() == "junior" and "bk-mode-override" in (pill.get_attribute("class") or ""), 10),
+          pill_text())
+    check("the stored mode is left alone", stored()["mode"] == "specialist", stored())
+    asked = len(requests)
+    check("a question in junior mode is answered", say("how are sessions checked?", "Sessions are checked"))
+    policy = " ".join(requests[asked:])
+    check("the question carries the junior policy, not the stored one",
+          "Collaboration mode: junior" in policy and "Collaboration mode: specialist" not in policy, policy[:300])
+    shot(page, "mode-override")
+    check("/mode default goes back", say("/mode default", "Back to the stored mode"))
+    check("the menu shows the stored mode again", until(lambda: pill_text() == "specialist · security", 10), pill_text())
+
+    editor.command("Brokspace: Choose Collaboration Mode")
+    picker.locator(".monaco-list-row", has_text="No mode").first.click()
+    until(lambda: "This workspace" in picker.inner_text(), 10)
+    shot(page, "mode-command-scope")
+    picker.locator(".monaco-list-row", has_text="This workspace").first.click()
+    check("the command removes the workspace mode", until(lambda: stored() == {"mode": None, "focus": None, "source": None}, 15),
+          stored())
+    check("the menu shows no mode again", until(lambda: pill_text() == "", 10), pill_text())
+
 
 def link_draft(editor):
     """Link a Workspace: the name follows a target typed key by key, and a name the user typed is kept (#146)."""
@@ -419,6 +511,7 @@ def main():
                 check("the extension is ready",
                       until(lambda: page.locator(".statusbar", has_text="Brokspace ·").count(), 60))
                 checks(Editor(page))
+                modes(Editor(page), ws, env)
                 import_skill(Editor(page), ws)
                 link_draft(Editor(page))
             except Exception as error:
