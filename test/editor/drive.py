@@ -1179,6 +1179,15 @@ def code_agents(editor, ws, user):
     editor.resize(320)
 
 
+def give_settings_the_bar(page):
+    """Collapses the other Brokspace views so a screenshot of Settings shows more than a few lines."""
+    for name in ("Quick Skills", "Shards", "Linked Workspaces"):
+        pane = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=name)
+        if pane.count():
+            pane.first.click()
+    time.sleep(1)
+
+
 def ai_models(editor, ws, user):
     """Settings > AI Models: CLI-based and API-based models, Check Connection, default and fallback (#150)."""
     page = editor.page
@@ -1197,12 +1206,23 @@ def ai_models(editor, ws, user):
         settings.write_text(json.dumps(base))
         editor.resize(320)
         return
+    give_settings_the_bar(page)
     detected = frame.locator('[data-cli="claude"]')
     check("the stand-in Claude Code CLI is detected with its version",
           until(lambda: detected.count() and "9.9.9" in detected.inner_text(), 30), editor.text()[:600])
     shot(page, "ai-models-detected")
+    # A model that does not answer, to see how Check Connection reports a failure. Added before the
+    # Add below, which reads brok.yml again.
+    original = config.read_text()
+    head = re.search(r"^( *)providers:[ \t]*\n", original, re.M)
+    if head:
+        pad = head.group(1) + "  "
+        broken = f"{pad}broken:\n{pad}  base_url: http://127.0.0.1:9/v1\n{pad}  model: nothing\n"
+        config.write_text(original[:head.end()] + broken + original[head.end():])
     detected.get_by_role("button", name="Add", exact=True).click()
     check("Add writes a kind: cli provider", until(lambda: "kind: cli" in config.read_text(), 30), config.read_text())
+    if head:
+        check("a model that does not answer is listed too", until(lambda: frame.locator('[data-provider="broken"]').count(), 30))
     check("Add keeps the default", "default: ollama" in config.read_text(), config.read_text())
     row = frame.locator('[data-provider="claude"]')
     check("the CLI is listed under CLI-based models", until(lambda: row.count(), 20))
@@ -1220,6 +1240,14 @@ def ai_models(editor, ws, user):
     cli = row.locator(".bk-check")
     check("Check Connection reports the CLI without starting it",
           until(lambda: cli.count() and "login not verified" in cli.inner_text(), 30))
+    if head:
+        failed = frame.locator('[data-provider="broken"] .bk-check')
+        check("Check Connection shows a model that does not answer as Failed",
+              until(lambda: failed.count() and "Failed" in failed.inner_text(), 30), editor.text()[:600])
+        frame.locator('[data-provider="broken"]').scroll_into_view_if_needed()
+        shot(page, "ai-models-failed")
+    frame.locator('select[id="bk-llm.default"]').scroll_into_view_if_needed()
+    shot(page, "ai-models-checked")
     frame.locator('select[id="bk-llm.default"]').select_option("claude")
     check("the default picker saves", until(lambda: "default: claude" in config.read_text(), 20), config.read_text())
     frame.locator('select[id="bk-llm.default"]').select_option("ollama")
@@ -1234,11 +1262,18 @@ def ai_models(editor, ws, user):
             time.sleep(1)
             over = frame.evaluate(OVERFLOW)
             wide = frame.evaluate("document.documentElement.scrollWidth > innerWidth + 1")
-            check(f"AI Models fits at {width}px ({theme})", not over and not wide, (over, wide))
+            culprits = frame.evaluate("""() => { const p = document.querySelector('.bk-workspace-settings');
+                const edge = p ? p.getBoundingClientRect().left + p.clientWidth : innerWidth;
+                return [...document.querySelectorAll('.bk-workspace-settings *')]
+                .filter((e) => e.getBoundingClientRect().right > edge + 1).slice(-6)
+                .map((e) => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`); }""")
+            check(f"AI Models fits at {width}px ({theme})", not over and not wide and not culprits, (over, wide, culprits))
             name = f"ai-models-{'light' if 'Light' in theme else 'dark'}-{width}"
             shot(page, name)
             frame.locator('[data-provider="claude"]').first.scroll_into_view_if_needed()
             shot(page, f"{name}-cli")
+    if head:
+        config.write_text(re.sub(r"^( *)broken:\n(?:\1 +.*\n)+", "", config.read_text(), flags=re.M))
     settings.write_text(json.dumps(base))
     editor.resize(320)
 

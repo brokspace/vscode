@@ -565,7 +565,7 @@ export class SettingsApp extends React.Component<{
                 ) : (
                     <ul className="bk-rows">
                         {fresh.map((cli) => (
-                            <li key={cli.id} className="bk-row" data-cli={cli.id}>
+                            <li key={cli.id} className="bk-row bk-row-cli" data-cli={cli.id}>
                                 <span className="bk-row-main">
                                     <span className="bk-row-title">
                                         {cli.name} {cli.version && <span className="bk-badge">{cli.version}</span>}
@@ -624,7 +624,19 @@ export class SettingsApp extends React.Component<{
                         </>
                     )}
                 </div>
-                {this.modelField(`${key}.model`, provider.model, modelChoices(catalog, provider.model), catalog, cli)}
+                {this.models.checks?.get(name)?.error && (
+                    <div className="bk-warn bk-wrap" role="alert">
+                        {this.models.checks.get(name)?.error}
+                    </div>
+                )}
+                {this.modelField(
+                    `${key}.model`,
+                    provider.model,
+                    modelChoices(catalog, provider.model),
+                    catalog,
+                    cli,
+                    this.models.checks?.get(name)?.error,
+                )}
                 {cli ? (
                     <>
                         {this.row(
@@ -674,7 +686,14 @@ export class SettingsApp extends React.Component<{
     }
 
     /** The model of a provider: a list of what it reports (or brok suggests), and any other name typed in. */
-    protected modelField(key: string, value: string, choices: string[], catalog: LlmCatalog | undefined, cli: boolean): React.ReactNode {
+    protected modelField(
+        key: string,
+        value: string,
+        choices: string[],
+        catalog: LlmCatalog | undefined,
+        cli: boolean,
+        shown?: string,
+    ): React.ReactNode {
         const listId = `bk-${key}-models`;
         const commit = (input: HTMLInputElement) => {
             const next = input.value.trim();
@@ -682,15 +701,17 @@ export class SettingsApp extends React.Component<{
                 this.save(key, next);
             }
         };
-        const description = catalog?.error
-            ? catalog.error
-            : catalog?.source === 'reported'
-              ? t('{0} models available. Pick one or type a name.', catalog.models.length)
-              : cli
-                ? t('Suggestions; the CLI may accept others. Empty keeps the CLI default.')
-                : this.models.loading
-                  ? t('Loading the model list…')
-                  : t('Pick a suggestion or type a name.');
+        // The same error is already shown above, in the warning of a model that failed its check.
+        const description =
+            catalog?.error && catalog.error !== shown
+                ? catalog.error
+                : catalog?.source === 'reported'
+                  ? t('{0} models available. Pick one or type a name.', catalog.models.length)
+                  : cli
+                    ? t('Suggestions; the CLI may accept others. Empty keeps the CLI default.')
+                    : this.models.loading
+                      ? t('Loading the model list…')
+                      : t('Pick a suggestion or type a name.');
         return this.row(
             key,
             t('Model'),
@@ -737,7 +758,6 @@ export class SettingsApp extends React.Component<{
                 title={check.error ?? check.note ?? text}
             >
                 <span className={codicon(state === 'ok' ? 'pass' : state === 'unverified' ? 'info' : 'error')} aria-hidden="true" /> {text}
-                {check.error && <span className="bk-check-error">: {check.error}</span>}
             </span>
         );
     }

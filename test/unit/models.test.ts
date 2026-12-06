@@ -85,3 +85,14 @@ test('provider names', () => {
     assert.ok(!validProviderName('-x'));
     assert.ok(!validProviderName('a b'));
 });
+
+// A rule left open swallows every rule after it into a container query, so they only apply there.
+test('every webview stylesheet closes all its blocks', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const folder = path.resolve(__dirname, '..', '..', '..', 'webview');
+    for (const name of fs.readdirSync(folder).filter((file) => file.endsWith('.css'))) {
+        const css = fs.readFileSync(path.join(folder, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+        assert.equal(css.split('{').length, css.split('}').length, `${name} has unbalanced braces`);
+    }
+});

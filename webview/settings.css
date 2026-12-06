@@ -817,6 +817,8 @@
         font-size: calc(var(--theia-ui-font-size1) * 1.25);
         overflow-wrap: anywhere;
     }
+}
+
 /* Coding Agents: lists of servers and export results, the export progress. */
 .bk-rows {
     list-style: none;
@@ -931,6 +933,18 @@
     max-width: 100%;
     overflow-wrap: anywhere;
     white-space: normal;
+    /* a pill, but not a circle when the text wraps in a narrow side bar */
+    border-radius: 10px;
+}
+
+/* A path is long: let it take a line and the buttons the next one. */
+.bk-row-cli .bk-row-main {
+    flex-basis: 100%;
+}
+
+.bk-group-head .bk-check {
+    flex: 0 1 auto;
+    min-width: 0;
 }
 
 .bk-check-failed {
