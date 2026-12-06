@@ -218,8 +218,9 @@ body.page-settings #root {
     height: 100%;
     /* Fluid: the gutter grows with the width the chat is given, from a narrow
        side bar to a full editor tab, and nothing caps the column. Declared here and
-       used by the children, so 3cqi resolves against this element's own query
-       container (the webview body), not against .bk-chat itself. */
+       used by the children: a custom property is substituted where it is used,
+       so 3cqi resolves in each child against .bk-chat (the inline-size
+       container), never against .bk-chat's own ancestor. */
     --bk-gutter: clamp(var(--bk-space-2), 3cqi, var(--bk-space-6));
 }
 
