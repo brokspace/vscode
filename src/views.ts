@@ -360,7 +360,7 @@ export function shardState(shard: ShardInfo): string {
         case 'disabled':
             return t('disabled');
         case 'skills':
-            return t('skills only');
+            return t('Quick Skills only');
         case 'missing-binary':
             return t('binary missing');
     }

@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Skills are now called Quick Skills everywhere in the extension: the view, commands, chat, settings, notifications and the README, in English and Brazilian Portuguese ("Skills rápidas") ([#157](https://github.com/brokspace/vscode/issues/157)). Command ids and the `/skill` chat command are unchanged.
+
 ## [0.11.0] - 2026-12-06
 
 ### Added

@@ -376,7 +376,7 @@ export class ChatPanel extends BrokspaceWebview {
                 void this.postLevel();
                 return say(
                     t(
-                        'Level for this conversation: `{0}`. Questions and skills in this chat use it; `/level default` goes back to {1}.',
+                        'Level for this conversation: `{0}`. Questions and Quick Skills in this chat use it; `/level default` goes back to {1}.',
                         label(command.collaboration) ?? '',
                         storedText,
                     ) + older,
