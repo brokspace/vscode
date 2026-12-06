@@ -18,13 +18,6 @@ export interface StoredSession {
     turns: ChatTurn[];
 }
 
-export interface SessionSummary {
-    id: string;
-    title: string;
-    updatedAt: number;
-    turns: number;
-}
-
 /** What is written to the workspace storage; `version` lets a later format migrate. */
 export interface StoredHistory {
     version: 1;
@@ -93,8 +86,4 @@ export function search(sessions: StoredSession[], query: string): StoredSession[
         const text = [session.title, ...session.turns.flatMap((turn) => [turn.question, turn.answer])].join('\n').toLowerCase();
         return words.every((word) => text.includes(word));
     });
-}
-
-export function summarize(session: StoredSession): SessionSummary {
-    return { id: session.id, title: session.title, updatedAt: session.updatedAt, turns: session.turns.length };
 }

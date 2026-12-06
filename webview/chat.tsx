@@ -3,7 +3,16 @@
 import MarkdownIt from 'markdown-it';
 import * as React from 'react';
 import { type ActivityStep, duration } from '../src/core/activity';
-import { CONTEXT_WORD, matchSlash, type SlashEntry, type SuggestionNote, stepHistory, suggestionNote } from '../src/core/composer';
+import {
+    CONTEXT_WORD,
+    matchSlash,
+    ROUTES,
+    type Route,
+    type SlashEntry,
+    type SuggestionNote,
+    stepHistory,
+    suggestionNote,
+} from '../src/core/composer';
 import { FOCUSES, LEVELS, type LevelState, levelSummary, levelTitle, MODES } from '../src/core/levels';
 import { checklist, emptyProgress, isActive, type Progress } from '../src/core/onboarding';
 import type { SkillInfo } from '../src/core/protocol';
@@ -56,6 +65,7 @@ export function ChatApp({
     const [skillsFailed, setSkillsFailed] = React.useState(false);
     // `undefined` until the extension has asked brok.
     const [level, setLevel] = React.useState<LevelState | undefined>();
+    const [route, setRoute] = React.useState<Route>('auto');
     const [pick, setPick] = React.useState(0);
     const [menuClosed, setMenuClosed] = React.useState(false);
     // Walking back through the prompts of this conversation: `recall` is the position (prompts.length = the draft being written).
@@ -84,6 +94,14 @@ export function ChatApp({
                         break;
                     case 'level/state':
                         setLevel(msg.level);
+                        break;
+                    case 'composer/set':
+                        // Brokspace: Search the Workspace and Ask Brokspace: the same box, set to one of the routes.
+                        setRoute(msg.route);
+                        if (msg.draft !== undefined) {
+                            setDraft(msg.draft);
+                        }
+                        input.current?.focus();
                         break;
                     case 'chat/turn':
                         setAnnouncement(t('Brokspace is answering'));
@@ -140,7 +158,7 @@ export function ChatApp({
         if (!text.trim() || running) {
             return;
         }
-        host.post({ type: 'chat/send', text });
+        host.post({ type: 'chat/send', text, route });
         setDraft('');
         setRecall(undefined);
     };
@@ -289,6 +307,11 @@ export function ChatApp({
         ref: t('Type a branch or commit'),
         task: t('Type the task for the Quick Skill'),
     };
+    const placeholders: Record<Route, string> = {
+        auto: t('Ask or search, / for commands, @ for context'),
+        ask: t('Ask a question, / for commands, @ for context'),
+        search: t('Search by meaning or by name, / for commands'),
+    };
     const popupTitle = at ? t('Add context') : skillDraft ? t('Quick Skills') : t('Commands');
     // A long list in a short sidebar follows the arrows.
     React.useEffect(() => {
@@ -435,7 +458,7 @@ export function ChatApp({
                 {ready && turns.length === 0 && (
                     <div className="bk-chat-empty">
                         <span className={`bk-chat-mark ${codicon('comment-discussion')}`} aria-hidden="true" />
-                        <p className="bk-chat-lead">{t('Ask about this workspace. Answers cite the code they come from.')}</p>
+                        <p className="bk-chat-lead">{t('Ask or search this workspace. Answers cite the code they come from.')}</p>
                         <div className="bk-suggestions">
                             {[
                                 t('How is this project structured?'),
@@ -521,6 +544,7 @@ export function ChatApp({
                         send(draft);
                     }}
                 >
+                    <RouteToggle route={route} onChange={setRoute} />
                     {chips.items.length > 0 && (
                         <ul className="bk-chips" aria-label={t('Context for your next question')}>
                             {chips.items.map((chip) => (
@@ -533,7 +557,7 @@ export function ChatApp({
                         rows={Math.min(8, Math.max(2, draft.split('\n').length))}
                         value={draft}
                         disabled={!ready}
-                        placeholder={t('Ask a question, / for commands, @ for context')}
+                        placeholder={placeholders[route]}
                         aria-label={t('Ask Brokspace')}
                         onChange={(e) => {
                             setDraft(e.currentTarget.value);
@@ -570,7 +594,10 @@ export function ChatApp({
                             model={llm}
                             busy={running}
                             onOpenSettings={openSettings}
-                            onIndexOnly={() => suggest('/search ')}
+                            onIndexOnly={() => {
+                                setRoute('search');
+                                input.current?.focus();
+                            }}
                         />
                         {running ? (
                             <button
@@ -599,6 +626,9 @@ export function ChatApp({
 function Turn({ turn, progress, host, busy }: { turn: ChatTurn; progress?: string; host: Host; busy: boolean }): React.ReactElement {
     const html = React.useMemo(() => markdown.render(turn.answer), [turn.answer]);
     const [copied, setCopied] = React.useState(false);
+    // Retrying keeps the route the turn went by; the other one is offered when the Assistant picked.
+    const again: Route = turn.kind === 'search' ? 'search' : 'ask';
+    const other: Route = again === 'search' ? 'ask' : 'search';
     const copy = () => {
         host.rpc('copy', turn.answer).then(
             () => {
@@ -664,7 +694,9 @@ function Turn({ turn, progress, host, busy }: { turn: ChatTurn; progress?: strin
                 {turn.cancelled && <div className="bk-muted">{t('Stopped.')}</div>}
                 {turn.sources.length > 0 && (
                     <div className="bk-sources">
-                        <div className="bk-sources-title">{turn.local ? t('Found in the index') : t('Sources')}</div>
+                        <div className="bk-sources-title">
+                            {turn.kind === 'search' ? t('Results') : turn.local ? t('Found in the index') : t('Sources')}
+                        </div>
                         <ul>
                             {turn.sources.map((source) => (
                                 <li key={cite(source)}>
@@ -681,15 +713,27 @@ function Turn({ turn, progress, host, busy }: { turn: ChatTurn; progress?: strin
                                             })
                                         }
                                     >
-                                        <span
-                                            className={codicon(source.path.includes('memory') ? 'library' : 'file-code')}
-                                            aria-hidden="true"
-                                        />
-                                        <code>{cite({ ...source, path: source.path.split('/').pop() ?? source.path })}</code>
-                                        {source.symbol && <span className="bk-source-symbol">· {source.symbol}</span>}
-                                        {source.path.includes('/') && (
-                                            <span className="bk-source-path">{source.path.replace(/\/[^/]*$/, '')}</span>
-                                        )}
+                                        <span className="bk-source-head">
+                                            <span
+                                                className={codicon(
+                                                    source.kind === 'memory' || source.path.includes('memory') ? 'library' : 'file-code',
+                                                )}
+                                                aria-hidden="true"
+                                            />
+                                            {source.kind === 'memory' && source.symbol ? (
+                                                // A memory is known by its title: its file is a name made for brok.
+                                                <code>{source.symbol}</code>
+                                            ) : (
+                                                <>
+                                                    <code>{cite({ ...source, path: source.path.split('/').pop() ?? source.path })}</code>
+                                                    {source.symbol && <span className="bk-source-symbol">· {source.symbol}</span>}
+                                                    {source.path.includes('/') && (
+                                                        <span className="bk-source-path">{source.path.replace(/\/[^/]*$/, '')}</span>
+                                                    )}
+                                                </>
+                                            )}
+                                        </span>
+                                        {source.excerpt && <span className="bk-source-excerpt">{source.excerpt}</span>}
                                     </button>
                                 </li>
                             ))}
@@ -708,11 +752,27 @@ function Turn({ turn, progress, host, busy }: { turn: ChatTurn; progress?: strin
                             type="button"
                             className="bk-foot-button"
                             disabled={busy}
-                            title={t('Ask this question again')}
-                            onClick={() => host.post({ type: 'chat/send', text: turn.question })}
+                            title={turn.kind === 'search' ? t('Search again') : t('Ask this question again')}
+                            onClick={() => host.post({ type: 'chat/send', text: turn.question, route: again })}
                         >
                             <span className={codicon('refresh')} aria-hidden="true" /> {t('Retry')}
                         </button>
+                        {turn.auto && (
+                            <button
+                                type="button"
+                                className="bk-foot-button"
+                                disabled={busy}
+                                title={
+                                    turn.kind === 'search'
+                                        ? t('The Assistant searched the index. Ask your model instead')
+                                        : t('The Assistant asked your model. Search the index instead')
+                                }
+                                onClick={() => host.post({ type: 'chat/send', text: turn.question, route: other })}
+                            >
+                                <span className={codicon(turn.kind === 'search' ? 'comment-discussion' : 'search')} aria-hidden="true" />{' '}
+                                {turn.kind === 'search' ? t('Ask instead') : t('Search instead')}
+                            </button>
+                        )}
                         <span className="bk-spacer" />
                         {turn.model && <span className="bk-turn-model">{turn.model}</span>}
                     </div>
@@ -825,5 +885,54 @@ function Activity({ steps, running, host }: { steps: ActivityStep[]; running: bo
                 ))}
             </ol>
         </details>
+    );
+}
+
+/** What the message box does with a message: the Assistant decides, answers with the LLM, or only searches. */
+function RouteToggle({ route, onChange }: { route: Route; onChange: (route: Route) => void }): React.ReactElement {
+    const routes: Record<Route, { icon: string; label: string; hint: string }> = {
+        auto: {
+            icon: 'sparkle',
+            label: t('Auto'),
+            hint: t('The Assistant decides: a question is answered by your model, a few words are searched in the index'),
+        },
+        ask: { icon: 'comment-discussion', label: t('Ask'), hint: t('Answer with your model, from the index, with sources') },
+        search: { icon: 'search', label: t('Search'), hint: t('List what the index finds, without the model') },
+    };
+    const move = (event: React.KeyboardEvent, from: Route) => {
+        const step =
+            event.key === 'ArrowRight' || event.key === 'ArrowDown'
+                ? 1
+                : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+                  ? ROUTES.length - 1
+                  : 0;
+        if (step) {
+            event.preventDefault();
+            const next = ROUTES[(ROUTES.indexOf(from) + step) % ROUTES.length] as Route;
+            onChange(next);
+            requestAnimationFrame(() => document.getElementById(`bk-route-${next}`)?.focus());
+        }
+    };
+    return (
+        <div className="bk-route" role="radiogroup" aria-label={t('What to do with your message')}>
+            {ROUTES.map((name) => (
+                <button
+                    key={name}
+                    type="button"
+                    role="radio"
+                    id={`bk-route-${name}`}
+                    aria-checked={route === name}
+                    aria-label={routes[name].label}
+                    tabIndex={route === name ? 0 : -1}
+                    title={`${routes[name].label}: ${routes[name].hint}`}
+                    className={`bk-route-option ${route === name ? 'bk-route-on' : ''}`}
+                    onClick={() => onChange(name)}
+                    onKeyDown={(event) => move(event, name)}
+                >
+                    <span className={codicon(routes[name].icon)} aria-hidden="true" />
+                    <span className="bk-route-text">{routes[name].label}</span>
+                </button>
+            ))}
+        </div>
     );
 }

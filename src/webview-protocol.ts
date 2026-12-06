@@ -7,6 +7,7 @@
  */
 
 import type { ActivityStep } from './core/activity';
+import type { Route } from './core/composer';
 import type { LevelState } from './core/levels';
 import type { Progress, StepId } from './core/onboarding';
 import type { TaskDetail } from './core/progress';
@@ -106,6 +107,8 @@ export interface ChatTurn {
     error?: string;
     /** What was attached to this question. */
     context?: string[];
+    /** The Assistant chose between searching and asking, and the other choice was open to it: the turn offers it. */
+    auto?: boolean;
     /** What the assistant did to answer: the steps of this turn. */
     steps?: ActivityStep[];
 }
@@ -122,6 +125,8 @@ export type HostMessage =
     | { type: 'chat/state'; turns: ChatTurn[] }
     /** A command or shortcut asked for the chat: the sidebar leaves other tabs and focuses the message box. */
     | { type: 'chat/reveal' }
+    /** A command asked for the message box: on `route`, with `draft` typed in. The sidebar shows the Assistant. */
+    | { type: 'composer/set'; route: Route; draft?: string }
     /** A command or the editor chat asked for the saved sessions: the sidebar shows its History tab. */
     | { type: 'history/reveal' }
     | { type: 'chat/turn'; turn: ChatTurn }
@@ -142,7 +147,8 @@ export type WebviewMessage =
     | { type: 'open'; path: string; line?: number; endLine?: number }
     | { type: 'openFile'; path: string }
     | { type: 'openExternal'; url: string }
-    | { type: 'chat/send'; text: string }
+    /** `route`: what to do with text that is no slash command (the Assistant decides when absent). */
+    | { type: 'chat/send'; text: string; route?: Route }
     | { type: 'context/add'; source: ContextSource }
     | { type: 'context/remove'; id: string }
     | { type: 'context/pin'; id: string }

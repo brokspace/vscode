@@ -74,7 +74,9 @@ test('the keyboard focus follows the tabs, menus and chat commands', () => {
 
 test('a page that loads gets the stored getting-started progress', () => {
     const source = fs.readFileSync(path.join(dir, '..', 'src', 'webviews.ts'), 'utf8');
-    const ready = [...source.matchAll(/protected override onReady\(\): void \{[\s\S]*?\n {4}\}/g)].map((match) => match[0]);
+    const ready = [...source.matchAll(/protected override onReady\((?:from\?: vscode\.Webview)?\): void \{[\s\S]*?\n {4}\}/g)].map(
+        (match) => match[0],
+    );
     assert.ok(ready.some((body) => body.includes("'chat/state'") && body.includes('this.postOnboarding()')));
 });
 
@@ -103,4 +105,38 @@ test('streamed answers are announced through a status region, not the whole log'
     const chat = read('chat.tsx');
     assert.match(chat, /role="status"/);
     assert.match(chat, /role="log"[^>]*aria-live="off"/);
+});
+
+const extension = (name: string) => fs.readFileSync(path.join(dir, '..', 'src', name), 'utf8');
+
+test('searching and asking are one message box: the three routes, each with a name and a tooltip', () => {
+    const chat = read('chat.tsx');
+    assert.match(chat, /role="radiogroup"/);
+    assert.match(chat, /aria-checked=\{route === name\}/);
+    assert.match(chat, /title=\{`\$\{routes\[name\]\.label\}: \$\{routes\[name\]\.hint\}`\}/);
+    // Every message goes with its route; only the box and the foot buttons of a turn choose one.
+    assert.match(chat, /type: 'chat\/send', text, route/);
+    // A narrow composer keeps the icons and loses the words.
+    assert.match(read('style.css'), /@container \(max-width: 300px\) \{\s+\.bk-route-text/);
+});
+
+test('Search the Workspace and Ask Brokspace open the Assistant instead of a picker or an input box', () => {
+    const main = extension('extension.ts');
+    const search = main.slice(main.indexOf("register('brokspace.search'"), main.indexOf("register('brokspace.open'"));
+    assert.match(search, /chat\.compose\('search'/);
+    assert.match(search, /chat\.show\(query, 'search'\)/);
+    const ask = main.slice(main.indexOf("register('brokspace.ask'"), main.indexOf("register('brokspace.chooseLevel'"));
+    assert.match(ask, /chat\.compose\('ask'\)/);
+    assert.match(ask, /chat\.show\(prompt, 'ask'\)/);
+    for (const text of [search, ask, extension('search.ts')]) {
+        assert.doesNotMatch(text, /createQuickPick|showInputBox/);
+    }
+});
+
+test('History is one tab with the kinds as a filter, not a tab per kind', () => {
+    const history = read('history.tsx');
+    assert.match(history, /aria-pressed=\{kind === item\.id\}/);
+    assert.match(history, /host\.rpc<Sessions>\('sessions', query, kind\)/);
+    assert.equal((read('workspace.tsx').match(/role="tab"/g) ?? []).length, 1);
+    assert.match(read('workspace.tsx'), /\{ id: 'history', label: t\('History'\), icon: 'history' \}/);
 });

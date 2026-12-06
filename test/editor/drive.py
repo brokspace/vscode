@@ -6,15 +6,18 @@ tests cannot see: where the views are, shortcuts pressed inside a webview, the
 Assistant header shortcuts (brokspace/vscode#158), layout at narrow widths (brokspace/vscode#134) and the level menu
 (the full flow with a brok that has `brok level`, the older collaboration modes
 with brok 0.21.0, and the upgrade hint with an older brok), and the Quick Skills
-name in every place the editor shows it (brokspace/vscode#157), and the
-Assistant using the full width it is given (brokspace/vscode#160).
+name in every place the editor shows it (brokspace/vscode#157), the
+Assistant using the full width it is given (brokspace/vscode#160), and the one
+message box for searching and asking with its single History tab
+(brokspace/vscode#161).
 
     drive.py <.vsix> <VS Code folder> <brok> <brok-agent>
 
 Needs Linux, a display (`xvfb-run -a`) and `pip install playwright`. The model
 is a stand-in in this process: no key, and no model is downloaded. Buttons that
 open external links are never pressed. On failure, screenshots and the editor's
-log are left in out/editor.
+log are left in out/editor. BROKSPACE_ONLY=unified (a name of `PHASES` in
+`main`, comma separated) runs just those, to iterate on one change.
 """
 import json
 import os
@@ -182,6 +185,10 @@ class Editor:
         frame = until(self.chat)
         assert frame, "the chat did not open"
         frame.locator(".bk-workspace-tab").nth(0).click()
+        # A command may have left the box on Search or Ask (#161): the checks below ask questions as on Auto.
+        auto = frame.get_by_role("radio", name="Auto", exact=True)
+        if auto.count() and auto.first.get_attribute("aria-checked") != "true":
+            auto.first.click()
         return frame
 
     def box(self):
@@ -374,8 +381,9 @@ def header(editor):
 
     # What the Tools menu held stays reachable from the palette and Settings.
     editor.command("Brokspace: Search the Workspace")
-    check("Search the Workspace is in the palette", until(lambda: page.locator(".quick-input-widget").is_visible(), 10))
-    page.keyboard.press("Escape")
+    check("Search the Workspace is in the palette and opens the Assistant on Search",
+          until(lambda: editor.chat() is not None and route(editor.chat()) == "Search", 10), route(editor.chat()))
+    check("it opens no picker of its own", not page.locator(".quick-input-widget").is_visible())
     for section, words in (("Memory", "What Brokspace remembers"),
                            ("Linked workspaces", "Other workspaces this one depends on"),
                            ("Coding agents", "MCP server in this editor")):
@@ -597,6 +605,205 @@ def assistant_layout(editor, user):
         time.sleep(1)
     settings.write_text(json.dumps(base))
     answer[0] = ANSWER
+
+
+# The words that make a search, and the question that does not (#161).
+SEARCH_WORDS = "check_session"
+ASK_WORDS = "how are sessions checked?"
+KINDS = ["All", "Questions", "Searches", "Memories"]
+
+
+def route(frame):
+    """Which of Auto, Ask and Search the message box is on."""
+    names = frame.get_by_role("radio").evaluate_all(
+        "(all) => all.filter((e) => e.getAttribute('aria-checked') === 'true').map((e) => e.getAttribute('aria-label'))")
+    return names[0] if len(names) == 1 else names
+
+
+def say(editor, text):
+    """One message from the box; waits for the turn to end."""
+    frame = editor.chat()
+    turns = frame.locator(".bk-turn").count()
+    editor.box().fill(text)
+    editor.box().press("Enter")
+    until(lambda: frame.locator(".bk-turn").count() == turns + 1, 10)
+    until(lambda: frame.locator(".bk-turn").last.locator(".bk-turn-foot").count(), 60)
+    return frame.locator(".bk-turn").last
+
+
+def history_entries(frame):
+    return frame.locator("#bk-panel-history .bk-history-item").count()
+
+
+def unified_assistant(editor, ws, user):
+    """One message box for search and ask, and one History for both (#161)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    settings.write_text(json.dumps({**base, "brokspace.chat.saveSessions": True}))
+    time.sleep(2)
+    # A file open in the editor: the keys go to it, and the selection commands have something to read.
+    page.keyboard.press("Control+p")
+    page.keyboard.type("main.py")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    editor.resize(420)
+    frame = editor.open_chat()
+    editor.action("New session").click()
+    time.sleep(1)
+
+    radios = frame.get_by_role("radio").evaluate_all("(all) => all.map((e) => e.getAttribute('aria-label'))")
+    check("the message box has Auto, Ask and Search", radios == ["Auto", "Ask", "Search"], radios)
+    check("it starts on Auto", route(frame) == "Auto", route(frame))
+    check("the box says it takes both", "Ask or search" in (editor.box().get_attribute("placeholder") or ""),
+          editor.box().get_attribute("placeholder"))
+
+    asked = len(requests)
+    found = say(editor, SEARCH_WORDS)
+    check("a few words are searched by the Assistant: results with their sources",
+          until(lambda: found.locator(".bk-source").count() >= 1, 20) and "results" in found.inner_text().lower(), found.inner_text()[:300])
+    check("a search sends nothing to the model", len(requests) == asked, requests[asked:])
+    check("the result is a file of the workspace", "auth.py" in found.inner_text(), found.inner_text()[:300])
+    check("the Assistant offers to ask instead", found.get_by_role("button", name="Ask instead").count() == 1)
+    shot(page, "unified-search")
+
+    found.get_by_role("button", name="Ask instead").click()
+    until(lambda: len(requests) > asked, 30)
+    check("Ask instead sends the same words to the model", len(requests) > asked)
+    until(lambda: frame.locator(".bk-turn").count() == 2 and frame.locator(".bk-turn").last.locator(".bk-turn-foot").count(), 30)
+    check("the answer cites its sources", "Sessions are checked" in frame.locator(".bk-turn").last.inner_text())
+
+    asked = len(requests)
+    answered = say(editor, ASK_WORDS)
+    check("a question is answered by the model", "Sessions are checked" in answered.inner_text() and len(requests) > asked,
+          answered.inner_text()[:300])
+    check("and offers to search instead", answered.get_by_role("button", name="Search instead").count() == 1)
+
+    # Choosing a route by hand: nothing is guessed any more.
+    frame.get_by_role("radio", name="Search").click()
+    check("Search is chosen", route(frame) == "Search", route(frame))
+    check("the box asks for words to search", "Search by meaning" in (editor.box().get_attribute("placeholder") or ""))
+    asked = len(requests)
+    forced = say(editor, ASK_WORDS)
+    check("on Search even a question only searches",
+          len(requests) == asked and ("in the index" in forced.inner_text() or "No results" in forced.inner_text()), forced.inner_text()[:300])
+    check("a chosen route has no 'instead' button", forced.get_by_role("button", name="Ask instead").count() == 0)
+
+    frame.get_by_role("radio", name="Ask").click()
+    asked = len(requests)
+    forced = say(editor, SEARCH_WORDS)
+    check("on Ask even a few words go to the model", len(requests) > asked and "Sessions are checked" in forced.inner_text(),
+          forced.inner_text()[:300])
+
+    # Arrow keys move along the three, as in any radio group.
+    frame.get_by_role("radio", name="Ask").focus()
+    page.keyboard.press("ArrowRight")
+    check("the arrow keys move between the routes", until(lambda: route(frame) == "Search", 5), route(frame))
+    frame.get_by_role("radio", name="Auto").click()
+
+    note = say(editor, "/remember sessions are checked in src/auth")
+    check("/remember still saves a note", "Remembered" in note.inner_text(), note.inner_text()[:300])
+    slash = say(editor, "/search auth")
+    check("/search still lists what the index finds", "in the index" in slash.inner_text(), slash.inner_text()[:300])
+
+    # One History for all of it.
+    frame.locator("#bk-tab-history").click()
+    history = frame.locator("#bk-panel-history")
+    check("History opens with its filters", until(lambda: history.get_by_role("button", name=re.compile("^Searches")).count(), 10))
+    kinds = history.locator(".bk-history-kind").evaluate_all(
+        "(all) => all.map((e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim())")
+    check("History is filterable by kind", kinds == KINDS, kinds)
+    check("one session holds the questions, the searches and the memory",
+          until(lambda: history_entries(frame) == 1, 10), history_entries(frame))
+    shown = history.locator(".bk-history-item").first.inner_text()
+    check("it counts the questions, searches and memories", all(word in shown for word in ("questions", "searches", "1 memory")), shown)
+    check("it lists what was asked, searched and remembered",
+          all(word in shown for word in (SEARCH_WORDS, ASK_WORDS)), shown)
+    shot(page, "unified-history")
+    history.get_by_role("button", name=re.compile("^Memories")).click()
+    check("filtering on Memories lists the note",
+          until(lambda: "sessions are checked in src/auth" in history.inner_text() and ASK_WORDS not in history.locator(".bk-history-entries").inner_text(), 10),
+          history.inner_text()[:300])
+    shot(page, "unified-history-memories")
+    history.get_by_role("button", name=re.compile("^Searches")).click()
+    icons = lambda: history.locator(".bk-history-entry .codicon").evaluate_all("(all) => all.map((e) => e.className)")  # noqa: E731
+    check("every entry listed under Searches is a search",
+          until(lambda: icons() and all("codicon-search" in name for name in icons()), 10), icons())
+    history.get_by_role("button", name=re.compile("^All")).click()
+    history.get_by_label("Search history").fill("zzzzzz-nothing")
+    check("a search with no match says so", until(lambda: "Nothing in the history matches" in history.inner_text(), 10),
+          history.inner_text()[:200])
+    history.get_by_label("Search history").fill("")
+    history.locator(".bk-history-open").first.click()
+    check("opening a session shows it in the Assistant",
+          until(lambda: frame.locator("#bk-tab-chat").get_attribute("aria-selected") == "true"
+                and frame.locator(".bk-turn").count() >= 6, 10), frame.locator(".bk-turn").count())
+    check("with the searches in it", frame.locator(".bk-turn", has_text="in the index").count() >= 2)
+
+    # The two commands open this same box.
+    editor.command("Brokspace: Ask Brokspace")
+    check("Ask Brokspace opens the Assistant on Ask, with no picker",
+          until(lambda: route(editor.chat()) == "Ask", 10) and not page.locator(".quick-input-widget").is_visible(), route(editor.chat()))
+    check("and the message box has the focus",
+          until(lambda: editor.chat().evaluate("document.activeElement && document.activeElement.tagName") == "TEXTAREA", 10))
+    page.keyboard.press("Control+p")
+    page.keyboard.type("main.py")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    time.sleep(1)
+    page.keyboard.press("Control+End")
+    page.keyboard.press("Shift+Control+ArrowLeft")
+    editor.command("Brokspace: Search the Workspace")
+    check("Search the Workspace opens the Assistant on Search",
+          until(lambda: route(editor.chat()) == "Search", 10), route(editor.chat()))
+    check("with the selected words in the box",
+          until(lambda: editor.box().input_value().strip() != "", 10), editor.box().input_value())
+    editor.box().fill("")
+
+    frame.get_by_role("radio", name="Auto").click()
+    unified_looks(editor, user, base)
+    settings.write_text(json.dumps(base))
+    editor.resize(320)
+
+
+def unified_looks(editor, user, base):
+    """Screenshots of the box with a search, and of History: narrow and wide, dark and light (#161)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    for theme in ("Default Dark Modern", "Default Light Modern"):
+        settings.write_text(json.dumps({**base, "brokspace.chat.saveSessions": True, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        tone = "light" if "Light" in theme else "dark"
+        page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+        for width in (170, 520):
+            editor.resize(width)
+            frame = editor.open_chat()
+            frame.locator("#bk-tab-chat").click()
+            frame.get_by_role("radio", name="Auto").click()
+            editor.action("New session").click()
+            time.sleep(1)
+            say(editor, SEARCH_WORDS)
+            time.sleep(1)
+            frame.locator(".bk-turn").first.scroll_into_view_if_needed()
+            shot(page, f"unified-search-{tone}-{width}")
+            spill = frame.evaluate(SPILL)
+            check(f"the box and a search fit at {width}px ({theme})", not spill, spill)
+            clipped = frame.locator(".bk-chat-head, .bk-composer-bar, .bk-route").get_by_role("button").evaluate_all(
+                "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 10 || r.right > innerWidth; }).length")
+            radios = frame.get_by_role("radio").evaluate_all(
+                "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 10 || r.right > innerWidth || r.left < 0; }).length")
+            check(f"no route or header button is clipped at {width}px ({theme})", clipped == 0 and radios == 0, (clipped, radios))
+            frame.locator("#bk-tab-history").click()
+            time.sleep(1)
+            shot(page, f"unified-history-{tone}-{width}")
+            over = frame.evaluate(OVERFLOW)
+            check(f"History scrolls no sideways at {width}px ({theme})", not over, over)
+            cut = frame.locator("#bk-panel-history .bk-history-kind, #bk-panel-history .bk-history-open").evaluate_all(
+                "(all) => all.filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length")
+            check(f"nothing in History is cut at {width}px ({theme})", cut == 0, cut)
+            frame.locator("#bk-tab-chat").click()
+    settings.write_text(json.dumps(base))
 
 
 def levels(editor, ws, env):
@@ -963,16 +1170,23 @@ def main():
                 # Brokspace is up once its status bar item names the model.
                 check("the extension is ready",
                       until(lambda: page.locator(".statusbar", has_text="Brokspace ·").count(), 60))
-                checks(Editor(page))
-                levels(Editor(page), ws, env)
-                import_skill(Editor(page), ws)
-                link_draft(Editor(page))
-                sidebar(Editor(page))
-                sidebar_looks(Editor(page), user)
-                quick_skills(Editor(page), user)
-                header_looks(Editor(page), user)
-                code_agents(Editor(page), ws, user)
-                assistant_layout(Editor(page), user)
+                phases = {
+                    "checks": lambda editor: checks(editor),
+                    "levels": lambda editor: levels(editor, ws, env),
+                    "import": lambda editor: import_skill(editor, ws),
+                    "link": link_draft,
+                    "sidebar": sidebar,
+                    "sidebar_looks": lambda editor: sidebar_looks(editor, user),
+                    "quick_skills": lambda editor: quick_skills(editor, user),
+                    "header_looks": lambda editor: header_looks(editor, user),
+                    "code_agents": lambda editor: code_agents(editor, ws, user),
+                    "layout": lambda editor: assistant_layout(editor, user),
+                    "unified": lambda editor: unified_assistant(editor, ws, user),
+                }
+                only = [name for name in os.environ.get("BROKSPACE_ONLY", "").split(",") if name]
+                for name, phase in phases.items():
+                    if not only or name in only:
+                        phase(Editor(page))
             except Exception as error:
                 check("the run finished", False, error)
             if failures:

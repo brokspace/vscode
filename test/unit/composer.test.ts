@@ -2,7 +2,17 @@
 
 import * as assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { matchSlash, parseLocalCommand, type SlashEntry, stepHistory, suggestionNote } from '../../src/core/composer';
+import {
+    chooseRoute,
+    isCommand,
+    isRoute,
+    matchSlash,
+    parseLocalCommand,
+    ROUTES,
+    type SlashEntry,
+    stepHistory,
+    suggestionNote,
+} from '../../src/core/composer';
 import { parseRequest } from '../../src/core/text';
 
 const entries: SlashEntry[] = [
@@ -105,6 +115,69 @@ describe('what the popup says besides the suggestions', () => {
             '/a\nb',
         ]) {
             assert.equal(note(draft), undefined, JSON.stringify(draft));
+        }
+    });
+});
+
+describe('routes', () => {
+    it('lets the Assistant search a few words and an identifier', () => {
+        for (const text of [
+            'parseConfig',
+            'check_session',
+            'src/auth/session.ts',
+            'auth middleware',
+            'invoice total',
+            'Config::load',
+            'tratamento de erros',
+        ]) {
+            assert.equal(chooseRoute(text, true), 'search', text);
+        }
+    });
+
+    it('lets the Assistant ask a question or a longer sentence', () => {
+        for (const text of [
+            'where do we validate tokens',
+            'how does the refresh flow work?',
+            'validate tokens?',
+            'explain src/auth',
+            'show me src/auth/session.ts',
+            'what changed recently and why',
+            'como funciona o fluxo de refresh',
+            'onde validamos os tokens',
+            'why is the invoice total rounded down here',
+            'a sentence of five or more words',
+            'first line\nsecond line',
+        ]) {
+            assert.equal(chooseRoute(text, true), 'ask', text);
+        }
+    });
+
+    it('searches the index when there is no LLM to answer', () => {
+        assert.equal(chooseRoute('how does the refresh flow work?', false), 'search');
+        assert.equal(chooseRoute('parseConfig', false), 'search');
+    });
+
+    it('recognizes the routes', () => {
+        assert.deepEqual([...ROUTES], ['auto', 'ask', 'search']);
+        assert.ok(isRoute('search'));
+        assert.ok(!isRoute('chat'));
+        assert.ok(!isRoute(undefined));
+    });
+
+    it('leaves the slash commands to themselves', () => {
+        for (const text of [
+            '/review',
+            '/review staged',
+            '/skill release-notes now',
+            '/search a b',
+            '/remember x',
+            '/level copilot',
+            '/mode default',
+        ]) {
+            assert.ok(isCommand(text), text);
+        }
+        for (const text of ['review the code', 'how do I use /search', '/etc/hosts', 'parseConfig']) {
+            assert.ok(!isCommand(text), text);
         }
     });
 });
