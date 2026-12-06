@@ -91,6 +91,19 @@ export function PopMenu({
         }
     }, [open, current, items.length]);
 
+    // A menu opening upwards stays inside the view: in a short side bar it scrolls instead of losing its top items.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: measure again when the items change.
+    React.useLayoutEffect(() => {
+        const element = menu.current;
+        if (!open || !up || !element) {
+            return;
+        }
+        const parent = (element.offsetParent ?? element.parentElement) as HTMLElement | null;
+        const room = Math.floor((parent?.getBoundingClientRect().top ?? window.innerHeight) - 4);
+        element.style.maxHeight = room > 80 ? `${room}px` : '';
+        element.style.overflowY = room > 80 ? 'auto' : '';
+    }, [open, up, items.length]);
+
     const onKeyDown = (event: React.KeyboardEvent) => {
         switch (event.key) {
             case 'ArrowDown':

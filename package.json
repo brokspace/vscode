@@ -466,8 +466,8 @@
         "icon": "$(export)"
       },
       {
-        "command": "brokspace.chooseMode",
-        "title": "%cmd.chooseMode%",
+        "command": "brokspace.chooseLevel",
+        "title": "%cmd.chooseLevel%",
         "category": "Brokspace",
         "icon": "$(mortar-board)"
       },
@@ -620,7 +620,7 @@
       ],
       "commandPalette": [
         {
-          "command": "brokspace.chooseMode",
+          "command": "brokspace.chooseLevel",
           "when": "brokspace.state == 'ready'"
         },
         {

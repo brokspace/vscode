@@ -5,7 +5,7 @@
  * the one contract between Brokspace and editors, scripts and CI.
  */
 
-import type { Collaboration } from './modes';
+import type { Collaboration } from './levels';
 
 /** Oldest brok with the JSON output the extension relies on (doctor, stats and bug reports). */
 export const MINIMUM_BROK_VERSION = '0.4.0';

@@ -3,9 +3,9 @@
 """
 Drives the packaged extension in a real VS Code, for what unit and integration
 tests cannot see: where the views are, shortcuts pressed inside a webview, the
-Tools menu, layout at narrow widths (brokspace/vscode#134) and the collaboration
-mode (brokspace/vscode#147: the full flow with a brok that has `brok mode`, the
-hidden menu and the upgrade hint with one that does not).
+Tools menu, layout at narrow widths (brokspace/vscode#134) and the level menu
+(the full flow with a brok that has `brok level`, the older collaboration modes
+with brok 0.21.0, and the upgrade hint with an older brok).
 
     drive.py <.vsix> <VS Code folder> <brok> <brok-agent>
 
@@ -33,6 +33,8 @@ from playwright.sync_api import sync_playwright
 
 VSIX, CODE, BROK, AGENT = (pathlib.Path(arg).resolve() for arg in sys.argv[1:5])
 OUT = pathlib.Path(__file__).resolve().parents[2] / "out" / "editor"
+# Screenshots go to out/editor, or to BROKSPACE_SHOTS when set.
+SHOTS = pathlib.Path(os.environ.get("BROKSPACE_SHOTS") or OUT)
 VERSION = json.loads((CODE / "resources/app/package.json").read_text())["version"]
 # Compared as numbers: as text, "1.94.0" is after "1.106".
 SECONDARY = tuple(int(part) for part in VERSION.split(".")[:2]) >= (1, 106)
@@ -203,7 +205,7 @@ class Editor:
 
 def shot(page, name):
     """A screenshot in out/editor, to look at after a run."""
-    page.screenshot(path=str(OUT / f"{VERSION}-{name}.png"))
+    page.screenshot(path=str(SHOTS / f"{VERSION}-{name}.png"))
 
 
 def editor_button(editor):
@@ -311,92 +313,130 @@ def checks(editor):
           [frame.locator("body").inner_text()[:80] for frame in editor.frames()])
 
 
-def modes(editor, ws, env):
-    """The collaboration mode: the menu next to the model, /mode for one conversation, and the command."""
+def levels(editor, ws, env):
+    """The level: the menu next to the model, /level for one conversation, and the command.
+
+    With a brok that has `brok level` (0.22, or a staging build that still
+    prints 0.21.0), the levels; with the released brok 0.21.0, its older
+    collaboration modes through the same menu; with an older brok, nothing.
+    """
     page = editor.page
 
-    def stored():
-        result = subprocess.run(["brok", "mode", "current", "--json"], cwd=ws, env=env, capture_output=True, text=True)
-        return json.loads(result.stdout) if result.returncode == 0 else None
+    def run(command):
+        result = subprocess.run(["brok", command, "current", "--json"], cwd=ws, env=env, capture_output=True, text=True)
+        try:
+            return json.loads(result.stdout) if result.returncode == 0 else None
+        except ValueError:
+            return None
+
+    has_levels = (run("level") or {}).get("level", "missing") != "missing"
+    has_modes = not has_levels and (run("mode") or {}).get("mode", "missing") != "missing"
+    stored = (lambda: run("level")) if has_levels else (lambda: run("mode"))  # noqa: E731
 
     frame = editor.open_chat()
     frame.locator(".bk-workspace-tab").nth(0).click()
     page.keyboard.press("Control+Alt+n")
     time.sleep(1)
-    pill = frame.locator(".bk-mode-pill")
+    pill = frame.locator(".bk-level-pill")
     pill_text = lambda: "".join(pill.locator(".bk-pill-text").all_inner_texts())  # noqa: E731
+    picker = page.locator(".quick-input-widget")
+    radios = frame.get_by_role("menuitemradio")
+    names = lambda: [text.split("\n")[0].strip() for text in radios.all_inner_texts()]  # noqa: E731
 
     def say(text, expect):
         editor.box().fill(text)
         editor.box().press("Enter")
         return until(lambda: expect in editor.text(), 20)
 
-    if stored() is None:
+    if not has_levels and not has_modes:
         time.sleep(3)
-        check("without brok mode, the chat shows no mode menu", pill.count() == 0, pill.count())
-        check("without brok mode, /mode says which brok to get", say("/mode senior", "Collaboration modes need brok"),
+        check("without brok level, the chat shows no level menu", pill.count() == 0, pill.count())
+        check("without brok level, /level says which brok to get", say("/level copilot", "Levels need brok"),
               editor.text()[-300:])
-        shot(page, "mode-upgrade-hint")
+        shot(page, "level-upgrade-hint")
         return
 
-    check("the mode menu sits next to the model", until(lambda: pill.count() and pill.first.is_visible(), 20))
-    check("no mode is set at first", until(lambda: pill_text() == "" and pill.get_attribute("title").startswith("No collaboration mode"), 10),
-          pill_text())
-    shot(page, "mode-none")
+    check("the level menu sits next to the model", until(lambda: pill.count() and pill.first.is_visible(), 20))
+    check("the default (no level) is in effect at first",
+          until(lambda: pill_text() == "" and pill.get_attribute("title").startswith("Default level"), 10), pill_text())
+
+    if has_modes:
+        check("with brok 0.21 the menu says the brok is older", "older brok" in (pill.get_attribute("title") or ""),
+              pill.get_attribute("title"))
+        pill.click()
+        check("the menu lists the default and brok 0.21's modes",
+              until(lambda: names() == ["Default", "junior", "pleno", "senior", "specialist"], 10), names())
+        check("the menu hints that upgrading brings levels",
+              frame.locator(".bk-nav-menu", has_text="upgrade for levels").count() > 0)
+        shot(page, "mode-older-brok-menu")
+        frame.get_by_role("menuitemradio", name=re.compile("^senior")).click()
+        check("choosing senior stores it with brok mode",
+              until(lambda: (stored() or {}).get("mode") == "senior", 15), stored())
+        check("/level copilot maps to pleno on the older brok",
+              say("/level copilot", "Level for this conversation: pleno"), editor.text()[-300:])
+        check("/level on the older brok names the upgrade", "Upgrade to brok 0.22.0" in editor.text(), editor.text()[-300:])
+        asked = len(requests)
+        check("a question is answered", say("how are sessions checked?", "Sessions are checked"))
+        policy = " ".join(requests[asked:])
+        check("the question carries the pleno mode policy", "Collaboration mode: pleno" in policy, policy[:300])
+        shot(page, "mode-older-brok-override")
+        check("/mode default goes back", say("/mode default", "Back to the stored level"))
+        subprocess.run(["brok", "mode", "clear"], cwd=ws, env=env, capture_output=True)
+        return
 
     pill.click()
-    # The modes are radio items: one is checked.
-    radios = frame.get_by_role("menuitemradio")
-    names = lambda: [text.split("\n")[0].strip() for text in radios.all_inner_texts()]  # noqa: E731
-    check("the menu lists the modes brok knows", until(lambda: names() == ["junior", "pleno", "senior", "specialist"], 10), names())
+    check("the menu lists Default and the three levels",
+          until(lambda: names() == ["Default", "Level 1 Guided", "Level 2 Copilot", "Level 3 Autonomous"], 10), names())
+    check("each level has a short description",
+          "Checkpoints" in frame.locator(".bk-nav-menu").inner_text(), frame.locator(".bk-nav-menu").inner_text()[:300])
     menu = frame.locator(".bk-nav-menu")
     left, right, view = menu.evaluate("(e) => { const r = e.getBoundingClientRect(); return [r.left, r.right, innerWidth]; }")
     check("the menu fits in the side bar", left >= 0 and right <= view + 1, (left, right, view))
-    shot(page, "mode-menu")
-    frame.get_by_role("menuitemradio", name=re.compile("^senior")).click()
-    check("choosing senior stores it for this workspace",
-          until(lambda: stored() == {"mode": "senior", "focus": None, "source": "workspace"}, 15), stored())
-    check("the menu shows senior", until(lambda: pill_text() == "senior", 10), pill_text())
+    shot(page, "level-menu")
+    frame.get_by_role("menuitemradio", name=re.compile("^Level 2 Copilot")).click()
+    check("choosing Level 2 Copilot stores it for this workspace",
+          until(lambda: stored() == {"level": "copilot", "number": 2, "focus": None, "source": "workspace"}, 15), stored())
+    check("the menu shows Level 2 Copilot", until(lambda: pill_text() == "Level 2 Copilot", 10), pill_text())
+
+    editor.command("Brokspace: Choose Level")
+    check("the command lists the levels with descriptions",
+          until(lambda: picker.is_visible() and "Level 3 Autonomous" in picker.inner_text() and "Full-scale" in picker.inner_text(), 15))
+    shot(page, "level-command")
+    picker.locator(".monaco-list-row", has_text="Level 3 Autonomous").first.click()
+    check("any level offers an optional focus", until(lambda: "No focus" in picker.inner_text(), 15))
+    picker.locator(".monaco-list-row", has_text="security").first.click()
+    until(lambda: "This workspace" in picker.inner_text(), 10)
+    picker.locator(".monaco-list-row", has_text="This workspace").first.click()
+    check("the level and its focus are stored",
+          until(lambda: stored() == {"level": "autonomous", "number": 3, "focus": "security", "source": "workspace"}, 15), stored())
+    check("the menu shows the focus", until(lambda: pill_text() == "Level 3 Autonomous · security", 10), pill_text())
+
+    editor.box().fill("/level ")
+    slash = frame.locator(".bk-slash-item")
+    check("/level offers the levels", until(lambda: slash.count() >= 4 and "/level guided" in slash.first.inner_text(), 10),
+          slash.all_inner_texts() if slash.count() else [])
+    shot(page, "level-slash")
+    check("/level 1 changes the level of this conversation", say("/level 1", "Level for this conversation: Level 1 Guided"),
+          editor.text()[-300:])
+    check("the menu shows the level of this conversation",
+          until(lambda: pill_text() == "Level 1 Guided" and "bk-level-override" in (pill.get_attribute("class") or ""), 10),
+          pill_text())
+    check("the stored level is left alone", stored()["level"] == "autonomous", stored())
+    asked = len(requests)
+    check("a question at Level 1 is answered", say("how are sessions checked?", "Sessions are checked"))
+    policy = " ".join(requests[asked:])
+    check("the question carries the guided policy, not the stored one",
+          "Level: guided" in policy and "Level: autonomous" not in policy, policy[:300])
+    shot(page, "level-override")
+    check("/mode still works as an alias", say("/mode default", "Back to the stored level"))
+    check("the menu shows the stored level again", until(lambda: pill_text() == "Level 3 Autonomous · security", 10), pill_text())
 
     pill.click()
-    frame.get_by_role("menuitemradio", name=re.compile("^specialist")).click()
-    picker = page.locator(".quick-input-widget")
-    check("a specialist asks for its focus",
-          until(lambda: picker.is_visible() and "Any domain" in picker.inner_text(), 15))
-    shot(page, "mode-focus")
-    picker.locator(".monaco-list-row", has_text="security").first.click()
-    check("the focus is stored too",
-          until(lambda: stored() == {"mode": "specialist", "focus": "security", "source": "workspace"}, 15), stored())
-    check("the menu shows the focus", until(lambda: pill_text() == "specialist · security", 10), pill_text())
-
-    editor.box().fill("/mode ")
-    slash = frame.locator(".bk-slash-item")
-    check("/mode offers the modes", until(lambda: slash.count() >= 5 and "/mode junior" in slash.first.inner_text(), 10),
-          slash.all_inner_texts() if slash.count() else [])
-    shot(page, "mode-slash")
-    check("/mode junior changes the mode of this conversation", say("/mode junior", "Mode for this conversation: junior"),
-          editor.text()[-300:])
-    check("the menu shows the mode of this conversation",
-          until(lambda: pill_text() == "junior" and "bk-mode-override" in (pill.get_attribute("class") or ""), 10),
-          pill_text())
-    check("the stored mode is left alone", stored()["mode"] == "specialist", stored())
-    asked = len(requests)
-    check("a question in junior mode is answered", say("how are sessions checked?", "Sessions are checked"))
-    policy = " ".join(requests[asked:])
-    check("the question carries the junior policy, not the stored one",
-          "Collaboration mode: junior" in policy and "Collaboration mode: specialist" not in policy, policy[:300])
-    shot(page, "mode-override")
-    check("/mode default goes back", say("/mode default", "Back to the stored mode"))
-    check("the menu shows the stored mode again", until(lambda: pill_text() == "specialist · security", 10), pill_text())
-
-    editor.command("Brokspace: Choose Collaboration Mode")
-    picker.locator(".monaco-list-row", has_text="No mode").first.click()
-    until(lambda: "This workspace" in picker.inner_text(), 10)
-    shot(page, "mode-command-scope")
-    picker.locator(".monaco-list-row", has_text="This workspace").first.click()
-    check("the command removes the workspace mode", until(lambda: stored() == {"mode": None, "focus": None, "source": None}, 15),
-          stored())
-    check("the menu shows no mode again", until(lambda: pill_text() == "", 10), pill_text())
+    frame.get_by_role("menuitemradio", name=re.compile("^Default")).click()
+    check("Default removes the workspace level",
+          until(lambda: stored() == {"level": None, "number": None, "focus": None, "source": None}, 15), stored())
+    check("the menu shows the default again", until(lambda: pill_text() == "", 10), pill_text())
+    shot(page, "level-default")
 
 
 def link_draft(editor):
@@ -459,6 +499,7 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     root = pathlib.Path(tempfile.mkdtemp(prefix="bk-editor-"))
     OUT.mkdir(parents=True, exist_ok=True)
+    SHOTS.mkdir(parents=True, exist_ok=True)
     (root / "bin").mkdir()
     shutil.copy(BROK, root / "bin/brok")
     shutil.copy(AGENT, root / "bin/brok-agent")
@@ -511,7 +552,7 @@ def main():
                 check("the extension is ready",
                       until(lambda: page.locator(".statusbar", has_text="Brokspace ·").count(), 60))
                 checks(Editor(page))
-                modes(Editor(page), ws, env)
+                levels(Editor(page), ws, env)
                 import_skill(Editor(page), ws)
                 link_draft(Editor(page))
             except Exception as error:

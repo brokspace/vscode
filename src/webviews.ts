@@ -10,8 +10,8 @@ import { message } from './core/brok';
 import { type LocalCommand, parseLocalCommand } from './core/composer';
 import { type ContextItem, chipOf, contextTurns, MAX_TOTAL_CHARS, withinBudget } from './core/context';
 import { hasSecondarySidebar, localCommand, openChatCommands, runFirst } from './core/layout';
+import { type Collaboration, type Flavor, levelLabel, parseLevelCommand } from './core/levels';
 import { declaredInWorkspace, mcpStatus } from './core/mcp';
-import { type Collaboration, FOCUSES, type ModeCommand, modeLabel, parseModeCommand } from './core/modes';
 import { emptyProgress, type Progress, readProgress } from './core/onboarding';
 import type { BugInput, LinkInput } from './core/protocol';
 import {
@@ -27,9 +27,9 @@ import {
     writeHistory,
 } from './core/sessions';
 import { cite, parseRequest, type SessionTurn } from './core/text';
+import { chooseLevel, currentLevel, levelSupport, upgradeHint } from './levels';
 import type { MemoryStore } from './memory';
 import type { BrokspaceModel } from './model';
-import { chooseMode, currentMode, modesSupported, upgradeHint } from './modes';
 import { openHit } from './search';
 import type {
     Busy,
@@ -296,85 +296,105 @@ export class ChatPanel extends BrokspaceWebview {
             vscode.window.onDidChangeTextEditorSelection(() => this.postEditor()),
             vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration('brokspace.chat') && this.postEditor()),
             vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration('brokspace.mcp') && this.postOnboarding()),
-            // A new brok, a folder set up, or `brok mode set` in a terminal: the mode menu follows.
-            model.onDidChange(() => void this.postMode()),
+            // A new brok, a folder set up, or `brok level set` in a terminal: the level menu follows.
+            model.onDidChange(() => void this.postLevel()),
         );
     }
 
-    /** `/mode` in this conversation: passed to `brok ask` and `brok skill run` until `/mode default` or a new chat. */
-    protected modeOverride: Collaboration | undefined;
+    /** `/level` in this conversation: passed to `brok ask` and `brok skill run` until `/level default` or a new chat. */
+    protected levelOverride: Collaboration | undefined;
 
-    /** Tells the composer whether brok has collaboration modes, the stored one and this conversation's. */
-    async postMode(): Promise<void> {
-        const supported = await modesSupported(this.model);
-        const current = supported ? await currentMode(this.model) : undefined;
-        this.post({ type: 'mode/state', mode: { supported, current, override: supported ? this.modeOverride : undefined } });
+    /** Tells the composer what brok supports (levels, 0.21's modes or neither), the stored level and this conversation's. */
+    async postLevel(): Promise<void> {
+        const support = await levelSupport(this.model);
+        if (this.levelOverride && this.levelOverride.flavor !== support) {
+            this.levelOverride = undefined; // another brok: its names would not fit
+        }
+        const current = support === 'none' ? undefined : await currentLevel(this.model, support);
+        this.post({ type: 'level/state', level: { support, current, override: this.levelOverride } });
     }
 
-    /** Brokspace: Choose Collaboration Mode, and the composer's mode menu. */
-    async chooseMode(preset: Parameters<typeof chooseMode>[1] = {}): Promise<boolean> {
-        const changed = await chooseMode(this.model, preset);
-        await this.postMode();
+    /** Brokspace: Choose Level..., and the composer's level menu. */
+    async chooseLevel(preset: Parameters<typeof chooseLevel>[1] = {}): Promise<boolean> {
+        const changed = await chooseLevel(this.model, preset);
+        await this.postLevel();
         return changed;
     }
 
-    /** `/mode`: answered here, without the LLM. */
-    protected async runMode(command: ModeCommand, sink: AnswerSink): Promise<Answered> {
-        const say = (text: string): Answered => {
-            sink.markdown(text);
-            return { text, local: true };
+    /** `/level` (or `/mode`): answered here, without the LLM. */
+    protected async runLevel(text: string, sink: AnswerSink): Promise<Answered> {
+        const say = (answer: string): Answered => {
+            sink.markdown(answer);
+            return { text: answer, local: true };
         };
-        if (!(await modesSupported(this.model))) {
+        const support = await levelSupport(this.model);
+        if (support === 'none') {
             return say(upgradeHint());
         }
-        const stored = await currentMode(this.model);
-        const storedText = modeLabel(stored) ? `\`${modeLabel(stored)}\`` : t('no mode');
+        const flavor: Flavor = support;
+        const list = await this.model.brok.levelList(this.model.root ?? '', flavor).catch(() => undefined);
+        const command = parseLevelCommand(text, flavor, list?.focuses);
+        if (!command) {
+            return say(upgradeHint());
+        }
+        const older = flavor === 'modes' ? `\n\n${upgradeHint('modes')}` : '';
+        const label = (value: { level?: string; focus?: string } | undefined) => levelLabel(value, flavor, t);
+        const stored = await currentLevel(this.model, flavor);
+        const storedText = label(stored) ? `\`${label(stored)}\`` : t('the default (no level)');
         switch (command.kind) {
             case 'show':
-                if (this.modeOverride) {
+                if (this.levelOverride) {
                     return say(
                         t(
-                            'Mode for this conversation: `{0}`. `/mode default` goes back to {1}.',
-                            modeLabel(this.modeOverride) ?? '',
+                            'Level for this conversation: `{0}`. `/level default` goes back to {1}.',
+                            label(this.levelOverride) ?? '',
                             storedText,
-                        ),
+                        ) + older,
                     );
                 }
-                if (stored?.mode) {
+                if (stored?.level) {
                     return say(
-                        stored.source === 'user'
-                            ? t('Mode in effect: {0}, your default. `/mode <mode>` changes it for this conversation.', storedText)
+                        (stored.source === 'user'
+                            ? t('Level in effect: {0}, your default. `/level <level>` changes it for this conversation.', storedText)
                             : t(
-                                  'Mode in effect: {0}, set for this workspace. `/mode <mode>` changes it for this conversation.',
+                                  'Level in effect: {0}, set for this workspace. `/level <level>` changes it for this conversation.',
                                   storedText,
-                              ),
+                              )) + older,
                     );
                 }
-                return say(t('No collaboration mode is set. Try `/mode senior`, or pick one from the mode menu below.'));
-            case 'default':
-                this.modeOverride = undefined;
-                void this.postMode();
-                return say(t('Back to the stored mode: {0}.', storedText));
-            case 'set':
-                this.modeOverride = command.collaboration;
-                void this.postMode();
                 return say(
                     t(
-                        'Mode for this conversation: `{0}`. Questions and skills in this chat use it; `/mode default` goes back to {1}.',
-                        modeLabel(command.collaboration) ?? '',
+                        'No level is set: the agent works as it normally would. Try `/level copilot`, or pick one from the level menu below.',
+                    ) + older,
+                );
+            case 'default':
+                this.levelOverride = undefined;
+                void this.postLevel();
+                return say(t('Back to the stored level: {0}.', storedText));
+            case 'set':
+                this.levelOverride = command.collaboration;
+                void this.postLevel();
+                return say(
+                    t(
+                        'Level for this conversation: `{0}`. Questions and skills in this chat use it; `/level default` goes back to {1}.',
+                        label(command.collaboration) ?? '',
                         storedText,
-                    ),
+                    ) + older,
                 );
             case 'invalid':
                 switch (command.problem) {
-                    case 'mode':
-                        return say(t('Unknown mode `{0}`. Use junior, pleno, senior or specialist.', command.word));
+                    case 'level':
+                        return say(
+                            flavor === 'levels'
+                                ? t('Unknown level `{0}`. Use guided (1), copilot (2), autonomous (3) or default.', command.word)
+                                : t('Unknown mode `{0}`. Use junior, pleno, senior or specialist.', command.word) + older,
+                        );
                     case 'focus':
-                        return say(t('Unknown focus `{0}`. Use one of: {1}.', command.word, FOCUSES.join(', ')));
+                        return say(t('Unknown focus `{0}`. Use one of: {1}.', command.word, (list?.focuses ?? []).join(', ')));
                     case 'focus-needs-specialist':
-                        return say(t('A focus is for the specialist mode: `/mode specialist {0}`.', command.word));
+                        return say(t('A focus is for the specialist mode: `/level specialist {0}`.', command.word) + older);
                     default:
-                        return say(t('`/mode` takes a mode and, for a specialist, a focus. Ask your question in the next message.'));
+                        return say(t('`/level` takes a level and an optional focus. Ask your question in the next message.'));
                 }
         }
     }
@@ -459,16 +479,18 @@ export class ChatPanel extends BrokspaceWebview {
         this.post({ type: 'chat/state', turns: this.turns });
         this.postOnboarding();
         this.postContext();
-        this.modeOverride = undefined;
-        void this.postMode();
+        this.levelOverride = undefined;
+        void this.postLevel();
     }
 
     protected override async call(method: string, params: unknown[]): Promise<unknown> {
         switch (method) {
-            case 'modeList':
-                return this.model.brok.modeList(this.model.root ?? '');
-            case 'chooseMode':
-                return this.chooseMode((params[0] as Parameters<typeof chooseMode>[1]) ?? {});
+            case 'levelList': {
+                const support = await levelSupport(this.model);
+                return support === 'none' ? { levels: [], focuses: [] } : this.model.brok.levelList(this.model.root ?? '', support);
+            }
+            case 'chooseLevel':
+                return this.chooseLevel((params[0] as Parameters<typeof chooseLevel>[1]) ?? {});
             case 'sessions':
                 return {
                     enabled: this.memory.sessionsEnabled,
@@ -484,8 +506,8 @@ export class ChatPanel extends BrokspaceWebview {
                 this.sessionId = session.id;
                 this.attached = [];
                 this.postContext();
-                this.modeOverride = undefined;
-                void this.postMode();
+                this.levelOverride = undefined;
+                void this.postLevel();
                 this.turns = markInterrupted(
                     structuredClone(session.turns),
                     t('Interrupted: the conversation was closed before this answer finished.'),
@@ -599,7 +621,7 @@ export class ChatPanel extends BrokspaceWebview {
         this.postOnboarding();
         this.postContext();
         this.postEditor();
-        void this.postMode();
+        void this.postLevel();
     }
 
     /** The guided first run: only the user's choices are stored, the rest comes from brok's state. */
@@ -756,20 +778,20 @@ export class ChatPanel extends BrokspaceWebview {
             ]);
         const request = parseRequest(text, history);
         const local = parseLocalCommand(text);
-        const mode = parseModeCommand(text);
-        if ((request.kind === 'ask' || request.kind === 'skill') && this.modeOverride) {
-            request.collaboration = this.modeOverride;
+        const level = parseLevelCommand(text);
+        if ((request.kind === 'ask' || request.kind === 'skill') && this.levelOverride) {
+            request.collaboration = this.levelOverride;
         }
         const activity = new Activity();
         const turn: ChatTurn = {
             id: crypto.randomUUID(),
             question: text.trim(),
-            kind: mode ? 'mode' : (local?.command ?? request.kind),
+            kind: level ? 'level' : (local?.command ?? request.kind),
             answer: '',
             sources: [],
             steps: activity.steps,
         };
-        if (request.kind === 'ask' && !local && !mode && this.attached.length) {
+        if (request.kind === 'ask' && !local && !level && this.attached.length) {
             // Questions only: a review or a skill works from the repository, so the chips stay for the next question.
             const { included } = withinBudget(this.attached);
             request.history = [...contextTurns(included), ...(request.history ?? [])];
@@ -798,8 +820,8 @@ export class ChatPanel extends BrokspaceWebview {
                     this.post({ type: 'chat/chunk', id: turn.id, text: chunk });
                 },
             };
-            const result = mode
-                ? await this.runMode(mode, sink)
+            const result = level
+                ? await this.runLevel(text, sink)
                 : local
                   ? await this.runLocal(local, sink, activity)
                   : await answer(this.model, request, sink, running.token);
@@ -814,7 +836,7 @@ export class ChatPanel extends BrokspaceWebview {
             turn.local = result.local;
             turn.cancelled = running.token.isCancellationRequested;
             turn.done = true;
-            if (request.kind === 'ask' && !local && !mode && !turn.cancelled) {
+            if (request.kind === 'ask' && !local && !level && !turn.cancelled) {
                 const turns: SessionTurn[] = conversation
                     .filter((done) => done.kind === 'ask' && done.done && !done.error && done.answer)
                     .map((done) => ({ question: done.question, answer: done.answer, sources: done.sources.map(cite) }));
