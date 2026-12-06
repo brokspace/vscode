@@ -223,6 +223,34 @@ abstract class BrokspaceWebview implements vscode.Disposable {
                 });
                 return picked?.[0] ? destinationValue(root, picked[0].fsPath) : undefined;
             }
+            case 'llmModels':
+                needsRoot();
+                return brok.llmModels(root);
+            case 'llmCheck':
+                needsRoot();
+                return brok.llmCheck(root);
+            case 'detectClis':
+                needsRoot();
+                return brok.detectClis(root, params[0] as string | undefined);
+            case 'addCli':
+                needsRoot();
+                return brok.addCli(root, params[0] as string, params[1] as string | undefined, params[2] === true);
+            case 'chooseCli': {
+                const picked = await vscode.window.showOpenDialog({
+                    canSelectFolders: false,
+                    canSelectFiles: true,
+                    openLabel: t('Choose'),
+                });
+                return picked?.[0]?.fsPath;
+            }
+            case 'cliLogin': {
+                // The CLI's own login flow, in a terminal: brok and the extension never see the credentials.
+                const [name, command] = params as [string, string];
+                const terminal = vscode.window.createTerminal({ name: t('{0} login', name) });
+                terminal.show();
+                terminal.sendText(command);
+                return undefined;
+            }
             case 'config':
                 return brok.config(root);
             case 'setConfig':

@@ -7,9 +7,10 @@ Assistant header shortcuts (brokspace/vscode#158), layout at narrow widths (brok
 (the full flow with a brok that has `brok level`, the older collaboration modes
 with brok 0.21.0, and the upgrade hint with an older brok), and the Quick Skills
 name in every place the editor shows it (brokspace/vscode#157), the
-Assistant using the full width it is given (brokspace/vscode#160), and the one
+Assistant using the full width it is given (brokspace/vscode#160), the one
 message box for searching and asking with its single History tab
-(brokspace/vscode#161).
+(brokspace/vscode#161), and Settings > AI Models with a stand-in agent CLI
+(brokspace/vscode#150).
 
     drive.py <.vsix> <VS Code folder> <brok> <brok-agent>
 
@@ -1178,6 +1179,70 @@ def code_agents(editor, ws, user):
     editor.resize(320)
 
 
+def ai_models(editor, ws, user):
+    """Settings > AI Models: CLI-based and API-based models, Check Connection, default and fallback (#150)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    editor.resize(520)
+    frame = editor.settings("AI Models")
+    for words in ("Default model", "CLI-based models", "API-based models", "Detected agent CLIs", "Check Connection"):
+        check(f"AI Models shows {words}", until(lambda: words in editor.text(), 20), editor.text()[:300])
+    config = ws / ".brokspace/brok.yml"
+    probe = subprocess.run([str(ws.parent / "bin" / "brok"), "llm", "check", "--json"], cwd=ws, capture_output=True)
+    if probe.returncode != 0:
+        # Released brok may predate `brok llm` (brok#442): the fields still work as plain text.
+        shot(page, "ai-models-older-brok")
+        settings.write_text(json.dumps(base))
+        editor.resize(320)
+        return
+    detected = frame.locator('[data-cli="claude"]')
+    check("the stand-in Claude Code CLI is detected with its version",
+          until(lambda: detected.count() and "9.9.9" in detected.inner_text(), 30), editor.text()[:600])
+    shot(page, "ai-models-detected")
+    detected.get_by_role("button", name="Add", exact=True).click()
+    check("Add writes a kind: cli provider", until(lambda: "kind: cli" in config.read_text(), 30), config.read_text())
+    check("Add keeps the default", "default: ollama" in config.read_text(), config.read_text())
+    row = frame.locator('[data-provider="claude"]')
+    check("the CLI is listed under CLI-based models", until(lambda: row.count(), 20))
+    check("the CLI row offers its own login", row.get_by_role("button", name="Log in…").count() == 1)
+    models = frame.locator('[data-provider="ollama"] datalist option')
+    check("the API model list holds what the server reports",
+          until(lambda: "qwen2.5-coder:7b" in [o.get_attribute("value") for o in models.all()], 20))
+    fallback = frame.locator('select[id="bk-llm.fallback"] option')
+    check("an agent CLI is never offered as the fallback",
+          "claude" not in [o.get_attribute("value") for o in fallback.all()])
+    frame.get_by_role("button", name="Check Connection").click()
+    ollama = frame.locator('[data-provider="ollama"] .bk-check')
+    check("Check Connection reports the API model", until(lambda: ollama.count() and "Connected" in ollama.inner_text(), 30),
+          editor.text()[:600])
+    cli = row.locator(".bk-check")
+    check("Check Connection reports the CLI without starting it",
+          until(lambda: cli.count() and "login not verified" in cli.inner_text(), 30))
+    frame.locator('select[id="bk-llm.default"]').select_option("claude")
+    check("the default picker saves", until(lambda: "default: claude" in config.read_text(), 20), config.read_text())
+    frame.locator('select[id="bk-llm.default"]').select_option("ollama")
+    check("and back", until(lambda: "default: ollama" in config.read_text(), 20))
+    for theme in ("Default Dark Modern", "Default Light Modern"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        for width in (170, 520):
+            editor.resize(width)
+            frame = editor.chat()
+            frame.locator(".bk-settings-main, body").first.evaluate("(e) => e.scrollTo(0, 0)")
+            time.sleep(1)
+            over = frame.evaluate(OVERFLOW)
+            wide = frame.evaluate("document.documentElement.scrollWidth > innerWidth + 1")
+            check(f"AI Models fits at {width}px ({theme})", not over and not wide, (over, wide))
+            name = f"ai-models-{'light' if 'Light' in theme else 'dark'}-{width}"
+            shot(page, name)
+            frame.locator('[data-provider="claude"]').first.scroll_into_view_if_needed()
+            shot(page, f"{name}-cli")
+    settings.write_text(json.dumps(base))
+    editor.resize(320)
+
+
 def main():
     print(f"VS Code {VERSION} ({'Secondary Side Bar' if SECONDARY else 'Activity Bar'})", flush=True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
@@ -1193,6 +1258,9 @@ def main():
     # Anything that would open a browser does nothing.
     (root / "bin/xdg-open").write_text("#!/bin/sh\n")
     (root / "bin/xdg-open").chmod(0o755)
+    # A stand-in Claude Code: answers --version, and never logs in or answers anything else.
+    (root / "bin/claude").write_text('#!/bin/sh\n[ "$1" = --version ] && echo "9.9.9 (Claude Code)"\nexit 0\n')
+    (root / "bin/claude").chmod(0o755)
     env = {key: value for key, value in os.environ.items() if not key.startswith("VSCODE_")}
     env.update(HOME=str(root / "home"), BROKSPACE_HOME=str(root / "state"),
                PATH=f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}")
@@ -1248,6 +1316,7 @@ def main():
                     "code_agents": lambda editor: code_agents(editor, ws, user),
                     "layout": lambda editor: assistant_layout(editor, user),
                     "unified": lambda editor: unified_assistant(editor, ws, user),
+                    "ai_models": lambda editor: ai_models(editor, ws, user),
                 }
                 only = [name for name in os.environ.get("BROKSPACE_ONLY", "").split(",") if name]
                 for name, phase in phases.items():

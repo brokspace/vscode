@@ -906,3 +906,37 @@
     max-width: 100%;
     white-space: normal;
 }
+
+/* AI Models: the two kinds of models, the default picker and the check */
+.bk-settings-subtitle {
+    margin: var(--bk-space-4, 16px) 0 var(--bk-space-1, 4px);
+    font-size: var(--theia-ui-font-size2, 1.1em);
+    font-weight: 600;
+}
+
+.bk-model-picker {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--bk-space-1, 4px);
+    min-width: 0;
+}
+
+.bk-model-picker .theia-select,
+.bk-model-picker .theia-input {
+    max-width: 100%;
+}
+
+.bk-check {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+.bk-check-failed {
+    color: var(--theia-errorForeground);
+}
+
+.bk-wrap {
+    overflow-wrap: anywhere;
+}
