@@ -143,8 +143,7 @@ def open_settings(page):
 
 
 def open_diagnostics(page):
-    open_settings(page)
-    page.get_by_role("button", name="Diagnostics", exact=True).click()
+    page.get_by_role("tab", name="Diagnostics").click()
     answer(page, stats=METRICS, doctor=CHECKS)
 
 
@@ -248,7 +247,7 @@ def main():
             shoot(browser, theme, 380, "navigation", READY,
                   [{"type": "onboarding/state", "progress": {**progress, "firstAnswer": True}, "mcpEnabled": True},
                    {"type": "chat/state", "turns": [TURN]}],
-                  after=lambda page: page.click(".bk-tools"))
+                  after=lambda page: page.focus(".bk-chat-actions button"))
         ready_msgs = [{"type": "onboarding/state", "progress": {**progress, "firstAnswer": True}, "mcpEnabled": True},
                       {"type": "chat/state", "turns": [TURN]}, {"type": "context/state", "items": CHIPS, "limit": 40000}]
         for theme in DOCUMENTED:

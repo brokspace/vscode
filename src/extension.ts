@@ -27,8 +27,8 @@ import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
 import { searchWorkspace } from './search';
 import { readinessLines, stepLabel } from './status';
-import { type Item, kindIcon, LinksTree, MembersTree, MemoryTree, OverviewTree, ShardsTree, SkillsTree } from './views';
-import type { SettingsSection } from './webview-protocol';
+import { type Item, kindIcon, LinksTree, MembersTree, ShardsTree, SkillsTree } from './views';
+import type { SettingsSection, ShowOptions } from './webview-protocol';
 import { ChatPanel, SettingsPanel } from './webviews';
 
 const t = vscode.l10n.t;
@@ -57,8 +57,6 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     const secondary = hasSecondarySidebar(vscode.version);
     void vscode.commands.executeCommand('setContext', NO_SECONDARY_SIDEBAR, !secondary);
     const trees: [string, vscode.TreeDataProvider<unknown>][] = [
-        ['brokspace.overview', new OverviewTree(model)],
-        ['brokspace.memory', new MemoryTree(model, memory)],
         ['brokspace.links', new LinksTree(model)],
         ['brokspace.members', new MembersTree(model)],
         ['brokspace.shards', new ShardsTree(model)],
@@ -174,9 +172,13 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     const offerReport = async (text: string, bug: Partial<BugInput>): Promise<void> => {
         const report = t('Report a Bug');
         if ((await vscode.window.showErrorMessage(text, report)) === report) {
-            settings.show('report', { bug: { repo: 'brok', ...bug } });
+            openSettings('report', { bug: { repo: 'brok', ...bug } });
         }
     };
+
+    /** Settings and Diagnostics live in the side bar; an editor without one opens them in an editor tab. */
+    const openSettings = (section: SettingsSection, options: ShowOptions = {}): void =>
+        chat.showSettings(section, options, () => settings.show(section, options));
 
     const requireReady = (): boolean => {
         if (model.ready) {
@@ -199,6 +201,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     register('brokspace.open', () => chat.show());
     register('brokspace.openChat', () => chat.show());
     register('brokspace.openChatInEditor', () => chat.showInEditor());
+    register('brokspace.showHistory', () => chat.showHistory());
     register('brokspace.newChat', () => {
         chat.newChat();
         chat.show();
@@ -239,7 +242,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             const skills = await model.brok.skills(root);
             const pick = await vscode.window.showQuickPick(
                 skills.filter((s) => s.user_invoked).map((s) => ({ label: s.name, description: s.source, detail: s.description })),
-                { placeHolder: t('Run a skill on your LLM') },
+                { placeHolder: t('Run a Quick Skill on your LLM') },
             );
             skill = pick?.label;
         }
@@ -325,7 +328,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     });
 
     // ---------------------------------------------------------------- linked workspaces
-    register('brokspace.addLink', () => requireReady() && settings.show('links', { addLink: true }));
+    register('brokspace.addLink', () => requireReady() && openSettings('links', { addLink: true }));
     register('brokspace.syncLinks', async (arg?: unknown) => {
         const root = model.root;
         if (!root || !requireReady()) {
@@ -375,10 +378,10 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     });
 
     // ---------------------------------------------------------------- settings, diagnostics, reports
-    register('brokspace.settings', (section?: unknown) => settings.show(isSection(section) ? section : 'overview'));
-    register('brokspace.showDiagnostics', () => settings.show('diagnostics'));
+    register('brokspace.settings', (section?: unknown) => openSettings(isSection(section) ? section : 'overview'));
+    register('brokspace.showDiagnostics', () => openSettings('diagnostics'));
     register('brokspace.reportBug', (bug?: unknown) =>
-        settings.show('report', { bug: typeof bug === 'object' && bug ? (bug as Partial<BugInput>) : { repo: 'vscode' } }),
+        openSettings('report', { bug: typeof bug === 'object' && bug ? (bug as Partial<BugInput>) : { repo: 'vscode' } }),
     );
 
     // ---------------------------------------------------------------- service, setup, shards
@@ -402,7 +405,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
                                   files.join(', '),
                               )
                             : t(
-                                  'Setting up indexes this folder in .brokspace/. Agent files (skills and MCP settings) would also be written into your project; this brok cannot list them, update it to see the list.',
+                                  'Setting up indexes this folder in .brokspace/. Agent files (Quick Skills and MCP settings) would also be written into your project; this brok cannot list them, update it to see the list.',
                               ),
                     },
                     add,
@@ -440,7 +443,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         ),
     );
     register('brokspace.exportSkills', () =>
-        runInOutput(t('Exporting skills'), ['skill', 'export'], t('Skills exported to your coding agents.')),
+        runInOutput(t('Exporting Quick Skills'), ['skill', 'export'], t('Quick Skills exported to your coding agents.')),
     );
     register('brokspace.exportHandover', async () => {
         const root = model.root;

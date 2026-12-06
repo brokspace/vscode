@@ -44,6 +44,28 @@ export type Page = 'settings' | 'chat' | 'workspace';
 
 export type SettingsSection = 'overview' | 'model' | 'search' | 'memory' | 'links' | 'agents' | 'diagnostics' | 'report';
 
+/** Diagnostics holds the bug report: `report`, or a bug to fill in, opens it. */
+export function isDiagnostics(section: SettingsSection, options: ShowOptions = {}): boolean {
+    return section === 'diagnostics' || section === 'report' || !!options.bug;
+}
+
+/**
+ * What one settings page shows: `all` in the editor tab (the settings, then
+ * Diagnostics apart); in the side bar, `settings` and `diagnostics` are two
+ * tabs of their own.
+ */
+export type SettingsScope = 'all' | 'settings' | 'diagnostics';
+
+/** In the side bar, each of the two pages takes only its own sections. */
+export function scopeAccepts(scope: SettingsScope, section: SettingsSection, options: ShowOptions = {}): boolean {
+    return scope === 'all' || (scope === 'diagnostics') === isDiagnostics(section, options);
+}
+
+/** A hidden Diagnostics tab (`active` false) waits to be opened before it runs brok stats and doctor. */
+export function loadsDiagnostics(active: boolean | undefined): boolean {
+    return active !== false;
+}
+
 export interface ShowOptions {
     addLink?: boolean;
     addMemory?: boolean;
@@ -98,6 +120,8 @@ export type HostMessage =
     | { type: 'chat/state'; turns: ChatTurn[] }
     /** A command or shortcut asked for the chat: the sidebar leaves other tabs and focuses the message box. */
     | { type: 'chat/reveal' }
+    /** A command or the editor chat asked for the saved sessions: the sidebar shows its History tab. */
+    | { type: 'history/reveal' }
     | { type: 'chat/turn'; turn: ChatTurn }
     | { type: 'chat/progress'; id: string; text: string }
     | { type: 'chat/chunk'; id: string; text: string }

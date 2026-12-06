@@ -287,7 +287,7 @@ export class ChatPanel extends BrokspaceWebview {
     protected running: vscode.CancellationTokenSource | undefined;
 
     constructor(context: vscode.ExtensionContext, model: BrokspaceModel, memory: MemoryStore) {
-        super(context, model, memory, 'chat', t('Brokspace Chat'));
+        super(context, model, memory, 'chat', t('Brokspace Assistant'));
         this.history = readHistory(context.workspaceState.get(HISTORY_KEY));
         this.progress = readProgress(context.workspaceState.get(ONBOARDING_KEY));
         this.progress.acknowledged ||= context.globalState.get(ACKNOWLEDGED_KEY) === true;
@@ -376,7 +376,7 @@ export class ChatPanel extends BrokspaceWebview {
                 void this.postLevel();
                 return say(
                     t(
-                        'Level for this conversation: `{0}`. Questions and skills in this chat use it; `/level default` goes back to {1}.',
+                        'Level for this conversation: `{0}`. Questions and Quick Skills in this chat use it; `/level default` goes back to {1}.',
                         label(command.collaboration) ?? '',
                         storedText,
                     ) + older,
@@ -565,16 +565,24 @@ export class ChatPanel extends BrokspaceWebview {
     /** The chat in the Brokspace sidebar: the home of the assistant. It shares this conversation with the editor tab. */
     resolveWebviewView(view: vscode.WebviewView): void {
         this.sidebar = view.webview;
+        this.sidebarReady = false;
         // VS Code does not always set `focusedView` while the focus is inside a
         // webview view, so the view says it and the shortcuts use this key.
         const focused = (value: boolean) => void vscode.commands.executeCommand('setContext', 'brokspace.chatFocused', value);
         const listening = view.webview.onDidReceiveMessage((msg: WebviewMessage) => {
             if (msg.type === 'focus') {
                 focused(msg.focused);
+            } else if (msg.type === 'ready') {
+                // Opened on History, Settings or Diagnostics before the page loaded: it starts on Chat.
+                this.sidebarReady = true;
+                for (const pending of this.pendingSidebar.splice(0)) {
+                    void view.webview.postMessage(pending);
+                }
             }
         });
         view.onDidDispose(() => {
             this.sidebar = undefined;
+            this.sidebarReady = false;
             listening.dispose();
             focused(false);
         });
@@ -583,6 +591,35 @@ export class ChatPanel extends BrokspaceWebview {
     }
 
     private sidebar: vscode.Webview | undefined;
+    /** Whether the sidebar page has posted `ready` since it was (re)created. */
+    private sidebarReady = false;
+    /** What a sidebar still loading shows once it is ready, in order: History, a settings section or Diagnostics. */
+    private readonly pendingSidebar: HostMessage[] = [];
+
+    /** Sends `msg` to the sidebar, now or once its page has loaded. */
+    private toSidebar(msg: HostMessage): void {
+        if (this.sidebar && this.sidebarReady) {
+            void this.sidebar.postMessage(msg);
+        } else {
+            this.pendingSidebar.push(msg);
+        }
+    }
+
+    /**
+     * Opens the sidebar on Settings (or Diagnostics, for `diagnostics` and
+     * `report`) at `section`. An editor with no side bar gets `fallback`,
+     * the settings in an editor tab.
+     */
+    showSettings(section: SettingsSection, options: ShowOptions, fallback: () => void): void {
+        const commands = openChatCommands(hasSecondarySidebar(vscode.version));
+        void runFirst(commands, (command) => vscode.commands.executeCommand(command)).then((opened) => {
+            if (opened) {
+                this.toSidebar({ type: 'show', section, options });
+            } else {
+                fallback();
+            }
+        });
+    }
 
     /**
      * Opens the chat in the side bar (the Secondary Side Bar from VS Code 1.106,
@@ -600,6 +637,38 @@ export class ChatPanel extends BrokspaceWebview {
             }
         });
         this.sendPrompt(prompt);
+    }
+
+    /** Opens the sidebar on its History tab: the saved sessions of this workspace. */
+    showHistory(): void {
+        const commands = openChatCommands(hasSecondarySidebar(vscode.version));
+        void runFirst(commands, (command) => vscode.commands.executeCommand(command)).then((opened) => {
+            if (!opened) {
+                void this.pickSession();
+            } else {
+                this.toSidebar({ type: 'history/reveal' });
+            }
+        });
+    }
+
+    /** History for editors with no side bar: a quick pick of the saved sessions, opened in an editor tab. */
+    private async pickSession(): Promise<void> {
+        if (!this.history.length) {
+            void vscode.window.showInformationMessage(t('No saved conversations in this workspace yet.'));
+            return;
+        }
+        const picked = await vscode.window.showQuickPick(
+            this.history.map((session) => ({
+                label: session.title,
+                description: new Date(session.updatedAt).toLocaleString(),
+                id: session.id,
+            })),
+            { placeHolder: t('Open a saved conversation') },
+        );
+        if (picked) {
+            await this.call('openSession', [picked.id]);
+            this.reveal(vscode.ViewColumn.Beside);
+        }
     }
 
     /** Opens the chat in an editor tab next to the code, for a larger canvas. */

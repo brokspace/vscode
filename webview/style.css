@@ -724,12 +724,15 @@ body.page-settings #root {
 }
 .bk-onboarding-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 4px 8px;
 }
 .bk-onboarding-head h2 {
     flex: 1;
+    min-width: 0;
     margin: 0;
+    overflow-wrap: anywhere;
     font-size: 1.1em;
 }
 .bk-onboarding-count,
@@ -757,11 +760,14 @@ body.page-settings #root {
 }
 .bk-guide-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 2px 6px;
 }
 .bk-guide-title {
     flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 .bk-guide-done .codicon {
     color: var(--vscode-testing-iconPassed, var(--vscode-charts-green));
@@ -894,7 +900,8 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
     container-type: inline-size;
 }
 
-@container (max-width: 300px) {
+/* Four tabs with their names need about 380px. */
+@container (max-width: 380px) {
     .bk-workspace-tab {
         padding: var(--bk-space-1);
         font-size: 0;
@@ -902,6 +909,9 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
     .bk-workspace-tab .codicon {
         font-size: var(--bk-icon);
     }
+}
+
+@container (max-width: 300px) {
     .bk-guide-body {
         margin-left: 0;
     }
@@ -911,6 +921,11 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
     .bk-buttons {
         flex-direction: column;
         align-items: stretch;
+    }
+    .bk-buttons > button {
+        min-width: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
 }
 
@@ -970,6 +985,24 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
     color: var(--vscode-menu-selectionForeground, inherit);
 }
 
+/* Getting started, session history, new session: icons, never clipped. */
+.bk-chat-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+}
+
+.bk-chat-actions .bk-icon-button:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+}
+
+.bk-assistant-icon {
+    flex: none;
+    vertical-align: text-bottom;
+}
+
 /* In the narrowest sidebar the folder name and decorations make room. */
 .bk-chat-head .bk-chat-title {
     flex: 0 1 auto;
@@ -980,8 +1013,8 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
         gap: var(--bk-space-1);
         padding-inline: var(--bk-space-2);
     }
-    .bk-chat-head .bk-tools .codicon-chevron-down {
-        display: none;
+    .bk-chat-actions {
+        gap: 0;
     }
 }
 
@@ -1023,8 +1056,7 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
     gap: var(--bk-space-1);
 }
 
-.bk-context-button,
-.bk-tools {
+.bk-context-button {
     display: inline-flex;
     align-items: center;
     gap: var(--bk-space-1);
@@ -1037,8 +1069,7 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
     cursor: pointer;
 }
 
-.bk-context-button:hover,
-.bk-tools:hover {
+.bk-context-button:hover {
     background: var(--vscode-toolbar-hoverBackground);
 }
 
@@ -1188,16 +1219,6 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
 .bk-nav-item:disabled {
     opacity: 0.6;
     cursor: default;
-}
-
-@container (max-width: 300px) {
-    .bk-tools-label {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-    }
 }
 
 .bk-task-bar {
