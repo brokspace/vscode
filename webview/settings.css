@@ -222,7 +222,8 @@
 }
 
 .bk-saved {
-    color: var(--theia-testing-iconPassed, #3FB950);
+    /* charts.green keeps its contrast in light themes, where testing.iconPassed is a pale green */
+    color: var(--vscode-charts-green, #388A34);
     font-size: var(--theia-ui-font-size0);
 }
 
@@ -940,6 +941,7 @@
 /* A path is long: let it take a line and the buttons the next one. */
 .bk-row-cli .bk-row-main {
     flex-basis: 100%;
+    gap: var(--bk-space-1, 4px);
 }
 
 .bk-group-head .bk-check {
@@ -953,4 +955,10 @@
 
 .bk-wrap {
     overflow-wrap: anywhere;
+}
+
+.bk-cli-model {
+    width: 100%;
+    max-width: 100%;
+    text-overflow: ellipsis;
 }

@@ -31,7 +31,7 @@ _Searching by meaning with `Ctrl+Alt+F`, in the brok repository itself, with tex
 | **Review and commit messages**     | Review the working tree or the staged changes; write the commit message from the Source Control title bar.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | **Quick Skills and shards**        | Run Quick Skills, import your own (**Brokspace: Import Quick Skill…**: a folder, a `.zip`, a `SKILL.md` or a git URL, into `.brokspace/skills/`; needs brok 0.20), install and remove shards, export Quick Skills to your agents.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | **MCP**                            | Registers brok's MCP server, so Copilot agent mode and other MCP clients get Brokspace search and memory.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| **Settings** (`Ctrl+Alt+,`)        | Model and providers, memory, linked workspaces, coding agents (connect each one, Quick Skill export folders, a model per shard), metrics, diagnostics and bug reports, in one page.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| **Settings** (`Ctrl+Alt+,`)        | AI Models (an agent CLI such as Claude Code, Codex, Gemini CLI or Qwen Code, or an OpenAI-compatible API; the default, fallback and roles; Check Connection), memory, linked workspaces, coding agents (connect each one, Quick Skill export folders, a model per shard), metrics, diagnostics and bug reports, in one page.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ## Chat in the sidebar and `@brokspace` in Copilot Chat
 
@@ -55,7 +55,7 @@ The sidebar chat is the full experience; the participant is a convenient way in 
 ## What stays local and what is sent
 
 - **Local:** the index, the memories, the chat history of a workspace (in the workspace's own storage) and everything search does. The extension itself makes two kinds of network request, both to GitHub: the optional brok download, only after you agree, and the optional check for a newer version of the extension (`brokspace.updates.check`, off by default).
-- **Sent to your model:** when you ask for an answer, a review or a commit message, brok sends your question, the passages it retrieved, the recent turns of the conversation and any context you attached to the LLM provider you configured. A local provider (Ollama, LM Studio) keeps that on your machine; a hosted one receives it.
+- **Sent to your model:** when you ask for an answer, a review or a commit message, brok sends your question, the passages it retrieved, the recent turns of the conversation and any context you attached to the LLM provider you configured. A local provider (Ollama, LM Studio) keeps that on your machine; a hosted API receives it, and so does an agent CLI (Claude Code, Codex, Gemini CLI, Qwen Code), which sends it on to its own provider: a CLI is never local.
 - **Guardrails on attached context:** files that hold credentials and files Git ignores are never attached; secrets in text are masked; each item and the total are size-bounded; a file outside the workspace is attached only when you pick it. Context reaches the model only with the question you send.
 - **No LLM configured:** nothing is sent anywhere; search and index answers still work.
 
@@ -72,8 +72,8 @@ _Rendered from the extension's own UI with sample data (`python3 scripts/screens
 - [brok](https://brokspace.org/docs/getting-started) 0.4.0 or newer. The extension finds
   it at `brokspace.brokPath`, in `BROK_PATH`, in the usual install locations, or on the `PATH`.
   If it finds none, it offers to download it (see below).
-- For answers, reviews and commit messages: an LLM brok can reach (Ollama or
-  any OpenAI-compatible provider) and the `brok-agent` shard. **Brokspace:
+- For answers, reviews and commit messages: an LLM brok can reach (Ollama,
+  any OpenAI-compatible provider, or an agent CLI you are logged in to) and the `brok-agent` shard. **Brokspace:
   Set Up Workspace** walks you through it.
 
 ### Download on first use
@@ -102,7 +102,7 @@ whatever the setting.
 
 ## Why Brokspace
 
-- **Your LLM, your machine.** Ollama or any OpenAI-compatible provider; nothing is sent anywhere you did not configure.
+- **Your LLM, your machine.** Ollama, any OpenAI-compatible provider or an agent CLI you already use; nothing is sent anywhere you did not configure, and adding a CLI is a click you make.
 - **Across repositories.** One search over a folder of several repositories and the ones you link, not one file at a time.
 - **Memory that lasts.** Decisions and conventions survive across sessions, and the same index and memory serve your terminal and your coding agents through MCP.
 - **Open source.** MIT, and no account.
@@ -140,12 +140,12 @@ Open work is tracked in [brokspace/vscode issues](https://github.com/brokspace/v
 | `brokspace.chat.saveSessions` | `true`  | Save chats as session memories (also needs `memory.sessions` in `brok.yml`).                              |
 | `brokspace.statusBar.enabled` | `true`  | Show Brokspace's state in the status bar.                                                                 |
 
-Everything else (the model, providers, memory, linked workspaces) lives in
+Everything else (AI Models, memory, linked workspaces) lives in
 `.brokspace/brok.yml`, so the CLI, the extension and your agents share it.
 
 ## FAQ
 
-**Does my code leave my machine?** Not through the extension. Search and memory are local; answers go to the LLM you configured, which can be a local one. The only network access the extension makes itself is the optional brok download and the optional check for a newer extension version (off by default).
+**Does my code leave my machine?** Not through the extension. Search and memory are local; answers go to the LLM you configured (a local one, an API or an agent CLI, which sends them to its own provider). The only network access the extension makes itself is the optional brok download and the optional check for a newer extension version (off by default).
 
 **Do I need to install anything else?** The `brok` CLI. If it is missing the extension offers to download it, or install it with Homebrew, APT or the release binary.
 

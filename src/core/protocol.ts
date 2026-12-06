@@ -36,7 +36,7 @@ export interface BrokStatus {
     daemon?: { running: boolean };
     backends?: string[];
     embeddings?: { enabled: boolean; model: string; dimensions: number };
-    llm?: { provider: string; model?: string | null; base_url?: string | null };
+    llm?: StatusLlm;
     index?: IndexPartition[];
     shards?: ShardInfo[];
     links?: LinkStatus[];
@@ -304,6 +304,13 @@ export interface BrokConfig {
     /** `skills.export`: Quick Skill folder per code agent (brok#444). */
     skills?: { export?: Record<string, string> };
     [section: string]: unknown;
+}
+
+/** `llm` of `brok status --json`: `model` is empty for an agent CLI on its own default, null when no model resolves. */
+export interface StatusLlm {
+    provider: string;
+    model?: string | null;
+    base_url?: string | null;
 }
 
 export interface LlmProvider {

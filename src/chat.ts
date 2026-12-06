@@ -3,6 +3,7 @@
 import * as crypto from 'node:crypto';
 import * as vscode from 'vscode';
 import { CancelledError, message } from './core/brok';
+import { llmName } from './core/models';
 import { resolveHitPath } from './core/paths';
 import type { AnswerDone, AnswerRequest, ConversationTurn, SearchHit, SourceRef } from './core/protocol';
 import { cite, firstLine, lastCause, llmUnavailable, oneLine, parseRequest, type SessionTurn } from './core/text';
@@ -41,7 +42,7 @@ export async function answer(
     if (!root || !model.ready) {
         throw new Error(t('Set up Brokspace in this folder first: Brokspace: Set Up Workspace.'));
     }
-    if (request.kind === 'ask' && !model.ready.status.llm?.model) {
+    if (request.kind === 'ask' && !llmName(model.ready.status.llm)) {
         return answerLocally(model, root, request.prompt, sink);
     }
     sink.progress(progressText(request));

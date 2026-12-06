@@ -312,13 +312,26 @@ export class Brok {
     /**
      * Adds an agent CLI as a provider through `brok setup llm --cli`, which
      * records the user's approval and makes it the default. With
-     * `makeDefault` false the previous default is put back.
+     * `makeDefault` false the previous default is put back; if that fails the
+     * CLI is already added, and the error says so. `path` only for a CLI that
+     * is not on PATH, `model` empty for the CLI's own default.
      */
-    async addCli(root: string, command: string, path: string | undefined, makeDefault: boolean): Promise<void> {
+    async addCli(root: string, command: string, path: string | undefined, makeDefault: boolean, model = ''): Promise<void> {
         const previous = makeDefault ? undefined : (await this.config(root)).llm.default;
-        await this.exec(root, ['setup', 'llm', `--cli=${command}`, ...(path ? [`--path=${path}`] : [])]);
+        await this.exec(root, [
+            'setup',
+            'llm',
+            `--cli=${command}`,
+            ...(path ? [`--path=${path}`] : []),
+            ...(model ? [`--model=${model}`] : []),
+        ]);
         if (previous && previous !== command) {
-            await this.setConfig(root, 'llm.default', previous);
+            try {
+                await this.setConfig(root, 'llm.default', previous);
+            } catch (error) {
+                const reason = error instanceof Error ? error.message : String(error);
+                throw new Error(`Added ${command}, but it is now the default model and \`${previous}\` could not be put back: ${reason}`);
+            }
         }
     }
 

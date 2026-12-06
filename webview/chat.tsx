@@ -14,6 +14,7 @@ import {
     suggestionNote,
 } from '../src/core/composer';
 import { FOCUSES, LEVELS, type LevelState, levelSummary, levelTitle, MODES } from '../src/core/levels';
+import { llmName } from '../src/core/models';
 import { checklist, emptyProgress, isActive, type Progress } from '../src/core/onboarding';
 import type { SkillInfo } from '../src/core/protocol';
 import { cite, formatMs } from '../src/core/text';
@@ -389,7 +390,7 @@ export function ChatApp({
     const openSettings = (section: SettingsSection = 'overview') =>
         onOpenSettings ? onOpenSettings(section) : host.command('brokspace.settings', section);
     const folder = host.root?.split(/[\\/]/).filter(Boolean).pop();
-    const llm = host.state.kind === 'ready' ? (host.state.status.llm?.model ?? undefined) : undefined;
+    const llm = host.state.kind === 'ready' ? llmName(host.state.status.llm) : undefined;
 
     return (
         <div className="bk-chat">
