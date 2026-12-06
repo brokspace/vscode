@@ -565,20 +565,24 @@ export class ChatPanel extends BrokspaceWebview {
     /** The chat in the Brokspace sidebar: the home of the assistant. It shares this conversation with the editor tab. */
     resolveWebviewView(view: vscode.WebviewView): void {
         this.sidebar = view.webview;
+        this.sidebarReady = false;
         // VS Code does not always set `focusedView` while the focus is inside a
         // webview view, so the view says it and the shortcuts use this key.
         const focused = (value: boolean) => void vscode.commands.executeCommand('setContext', 'brokspace.chatFocused', value);
         const listening = view.webview.onDidReceiveMessage((msg: WebviewMessage) => {
             if (msg.type === 'focus') {
                 focused(msg.focused);
-            } else if (msg.type === 'ready' && this.pendingSidebar) {
-                // Opened on History, Settings or Diagnostics before the view existed: the page starts on Chat.
-                void view.webview.postMessage(this.pendingSidebar);
-                this.pendingSidebar = undefined;
+            } else if (msg.type === 'ready') {
+                // Opened on History, Settings or Diagnostics before the page loaded: it starts on Chat.
+                this.sidebarReady = true;
+                for (const pending of this.pendingSidebar.splice(0)) {
+                    void view.webview.postMessage(pending);
+                }
             }
         });
         view.onDidDispose(() => {
             this.sidebar = undefined;
+            this.sidebarReady = false;
             listening.dispose();
             focused(false);
         });
@@ -587,15 +591,17 @@ export class ChatPanel extends BrokspaceWebview {
     }
 
     private sidebar: vscode.Webview | undefined;
-    /** What a sidebar still loading shows once it is ready: History, a settings section or Diagnostics. */
-    private pendingSidebar: HostMessage | undefined;
+    /** Whether the sidebar page has posted `ready` since it was (re)created. */
+    private sidebarReady = false;
+    /** What a sidebar still loading shows once it is ready, in order: History, a settings section or Diagnostics. */
+    private readonly pendingSidebar: HostMessage[] = [];
 
-    /** Sends `msg` to the sidebar, now or once it has loaded. */
+    /** Sends `msg` to the sidebar, now or once its page has loaded. */
     private toSidebar(msg: HostMessage): void {
-        if (this.sidebar) {
+        if (this.sidebar && this.sidebarReady) {
             void this.sidebar.postMessage(msg);
         } else {
-            this.pendingSidebar = msg;
+            this.pendingSidebar.push(msg);
         }
     }
 

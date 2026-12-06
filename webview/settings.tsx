@@ -18,7 +18,15 @@ import type {
     StatsSummary,
 } from '../src/core/protocol';
 import { firstLine, formatMs, rename, retarget } from '../src/core/text';
-import { isDiagnostics, type McpStatus, type SettingsSection, type ShowOptions } from '../src/webview-protocol';
+import {
+    isDiagnostics,
+    loadsDiagnostics,
+    type McpStatus,
+    type SettingsScope,
+    type SettingsSection,
+    type ShowOptions,
+    scopeAccepts,
+} from '../src/webview-protocol';
 import { codicon, type Host, t } from './host';
 import { mcpText } from './mcp';
 
@@ -34,13 +42,6 @@ const SECTIONS: { id: SettingsSection; icon: string }[] = [
 /** Its own tab, after the settings: health, metrics and the bug report. */
 const DIAGNOSTICS: { id: SettingsSection; icon: string } = { id: 'diagnostics', icon: 'pulse' };
 
-/**
- * What one page shows: `all` in the editor tab (the settings, then
- * Diagnostics apart); in the side bar, `settings` and `diagnostics` are two
- * tabs of their own.
- */
-export type SettingsScope = 'all' | 'settings' | 'diagnostics';
-
 const MEMORY_KINDS: MemoryKind[] = ['note', 'decision', 'fact', 'handoff', 'session'];
 
 /**
@@ -49,8 +50,14 @@ const MEMORY_KINDS: MemoryKind[] = ['note', 'decision', 'fact', 'handoff', 'sess
  * and bug reports. Every change goes through `brok config` (validated,
  * written to brok.yml at once); the page asks to restart brok when it runs.
  */
-export class SettingsApp extends React.Component<{ host: Host; scope?: SettingsScope; active?: boolean }> {
-    protected section: SettingsSection = 'overview';
+export class SettingsApp extends React.Component<{
+    host: Host;
+    scope?: SettingsScope;
+    active?: boolean;
+    /** Shown once mounted: a page mounted on demand missed the `show` that opened it. */
+    initial?: { section: SettingsSection; options?: ShowOptions };
+}> {
+    protected section: SettingsSection = this.props.scope === 'diagnostics' ? 'diagnostics' : 'overview';
     protected config: BrokConfig | undefined;
     protected configError: string | undefined;
     /** Key -> outcome of its last change. */
@@ -93,6 +100,9 @@ export class SettingsApp extends React.Component<{ host: Host; scope?: SettingsS
             this.update();
         });
         this.loadConfig();
+        if (this.props.initial) {
+            this.showSection(this.props.initial.section, this.props.initial.options);
+        }
     }
 
     override componentWillUnmount(): void {
@@ -109,14 +119,16 @@ export class SettingsApp extends React.Component<{ host: Host; scope?: SettingsS
 
     /** In the side bar, each of the two pages takes only its own sections. */
     protected accepts(section: SettingsSection, options: ShowOptions = {}): boolean {
-        const diagnostics = isDiagnostics(section, options);
-        return this.scope === 'all' || (this.scope === 'diagnostics') === diagnostics;
+        return scopeAccepts(this.scope, section, options);
     }
 
     /** Shows a section; `links` with `addLink` opens the form to link a workspace. */
     showSection(section: SettingsSection, options: ShowOptions = {}): void {
         // The bug report lives in Diagnostics; `report` still opens it there.
         const report = section === 'report' || !!options.bug;
+        if (!this.accepts(section, options)) {
+            return;
+        }
         this.section = isDiagnostics(section, options) ? 'diagnostics' : section;
         if (section === 'agents') {
             this.mcp = undefined;
@@ -187,11 +199,6 @@ export class SettingsApp extends React.Component<{ host: Host; scope?: SettingsS
             );
         }
         const tabs = this.scope === 'all' ? [...SECTIONS, DIAGNOSTICS] : this.scope === 'settings' ? SECTIONS : [];
-        if (this.scope === 'diagnostics') {
-            this.section = 'diagnostics';
-        } else if (this.scope === 'settings' && this.section === 'diagnostics') {
-            this.section = 'overview';
-        }
         return (
             <div className={`bk-settings ${tabs.length ? '' : 'bk-settings-single'}`}>
                 <nav className="bk-settings-nav" aria-label={t('Brokspace Settings')} hidden={!tabs.length}>
@@ -970,7 +977,7 @@ export class SettingsApp extends React.Component<{ host: Host; scope?: SettingsS
             return undefined;
         }
         // A hidden Diagnostics tab waits to be opened before it runs brok stats and doctor.
-        if (this.props.active === false) {
+        if (!loadsDiagnostics(this.props.active)) {
             return undefined;
         }
         if (!this.stats && !this.statsError && !this.busy.has('stats')) {

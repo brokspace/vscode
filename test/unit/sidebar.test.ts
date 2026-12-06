@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
 import { localCommand } from '../../src/core/layout';
-import { isDiagnostics } from '../../src/webview-protocol';
+import { isDiagnostics, loadsDiagnostics, scopeAccepts } from '../../src/webview-protocol';
 
 // The side bar without Overview and Memory, Diagnostics with the bug report (#159).
 const root = path.resolve(__dirname, '..', '..', '..');
@@ -20,6 +20,30 @@ describe('which page shows a section', () => {
         for (const section of ['overview', 'model', 'search', 'memory', 'links', 'agents'] as const) {
             assert.ok(!isDiagnostics(section), section);
         }
+    });
+});
+
+describe('the two settings pages of the side bar', () => {
+    it('keeps the bug report and Diagnostics out of the Settings tab', () => {
+        assert.ok(!scopeAccepts('settings', 'diagnostics'));
+        assert.ok(!scopeAccepts('settings', 'report'));
+        assert.ok(!scopeAccepts('settings', 'links', { bug: { title: 'hangs' } }));
+        assert.ok(scopeAccepts('settings', 'links', { addLink: true }));
+    });
+
+    it('lets the Diagnostics tab take only its own sections, and the editor tab all', () => {
+        assert.ok(scopeAccepts('diagnostics', 'report'));
+        assert.ok(scopeAccepts('diagnostics', 'overview', { bug: { title: 'hangs' } }));
+        assert.ok(!scopeAccepts('diagnostics', 'memory'));
+        for (const section of ['overview', 'memory', 'diagnostics', 'report'] as const) {
+            assert.ok(scopeAccepts('all', section), section);
+        }
+    });
+
+    it('runs brok stats and doctor only once the Diagnostics tab is open', () => {
+        assert.equal(loadsDiagnostics(false), false);
+        assert.equal(loadsDiagnostics(true), true);
+        assert.equal(loadsDiagnostics(undefined), true, 'the editor tab has no hidden state');
     });
 });
 

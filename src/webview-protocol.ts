@@ -49,6 +49,23 @@ export function isDiagnostics(section: SettingsSection, options: ShowOptions = {
     return section === 'diagnostics' || section === 'report' || !!options.bug;
 }
 
+/**
+ * What one settings page shows: `all` in the editor tab (the settings, then
+ * Diagnostics apart); in the side bar, `settings` and `diagnostics` are two
+ * tabs of their own.
+ */
+export type SettingsScope = 'all' | 'settings' | 'diagnostics';
+
+/** In the side bar, each of the two pages takes only its own sections. */
+export function scopeAccepts(scope: SettingsScope, section: SettingsSection, options: ShowOptions = {}): boolean {
+    return scope === 'all' || (scope === 'diagnostics') === isDiagnostics(section, options);
+}
+
+/** A hidden Diagnostics tab (`active` false) waits to be opened before it runs brok stats and doctor. */
+export function loadsDiagnostics(active: boolean | undefined): boolean {
+    return active !== false;
+}
+
 export interface ShowOptions {
     addLink?: boolean;
     addMemory?: boolean;

@@ -1,7 +1,7 @@
 // Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 import * as React from 'react';
-import { isDiagnostics, type SettingsSection } from '../src/webview-protocol';
+import { isDiagnostics, type SettingsSection, type ShowOptions } from '../src/webview-protocol';
 import { AssistantIcon } from './assistanticon';
 import { ChatApp } from './chat';
 import { HistoryApp } from './history';
@@ -26,6 +26,14 @@ export function WorkspaceApp({ host }: { host: Host }): React.ReactElement {
     const [view, setView] = React.useState<View>('chat');
     const settings = React.useRef<SettingsApp>(null);
     const diagnostics = React.useRef<SettingsApp>(null);
+    // Diagnostics mounts the first time it is opened, so that brok config, stats and doctor
+    // run only then; `opened` is what it shows first.
+    const [opened, setOpened] = React.useState<{ section: SettingsSection; options?: ShowOptions }>();
+    React.useEffect(() => {
+        if (view === 'diagnostics' && !opened) {
+            setOpened({ section: 'diagnostics' });
+        }
+    }, [view, opened]);
     // Counts the times the chat was asked for, so that it takes the focus each time.
     const [reveals, setReveals] = React.useState(0);
     const showChat = React.useCallback(() => {
@@ -46,6 +54,10 @@ export function WorkspaceApp({ host }: { host: Host }): React.ReactElement {
                 } else if (msg.type === 'show') {
                     // The page of the tab shows the section itself; this only picks the tab.
                     const next = isDiagnostics(msg.section, msg.options) ? 'diagnostics' : 'settings';
+                    if (next === 'diagnostics') {
+                        // Not mounted yet, the page would miss this message: it shows it once mounted.
+                        setOpened((was) => was ?? { section: msg.section, options: msg.options });
+                    }
                     setView(next);
                     focusTab(next);
                 }
@@ -61,6 +73,9 @@ export function WorkspaceApp({ host }: { host: Host }): React.ReactElement {
 
     const openSettings = React.useCallback((section: SettingsSection = 'overview') => {
         const next = isDiagnostics(section) ? 'diagnostics' : 'settings';
+        if (next === 'diagnostics') {
+            setOpened((was) => was ?? { section });
+        }
         setView(next);
         (next === 'diagnostics' ? diagnostics : settings).current?.showSection(section);
         focusTab(next);
@@ -131,7 +146,9 @@ export function WorkspaceApp({ host }: { host: Host }): React.ReactElement {
                 className="bk-workspace-panel bk-workspace-settings"
                 hidden={view !== 'diagnostics'}
             >
-                <SettingsApp host={host} ref={diagnostics} scope="diagnostics" active={view === 'diagnostics'} />
+                {opened && (
+                    <SettingsApp host={host} ref={diagnostics} scope="diagnostics" active={view === 'diagnostics'} initial={opened} />
+                )}
             </section>
         </div>
     );
