@@ -1,6 +1,6 @@
 {
   "description": "Busca, chat e memória de código com IA, local-first, para todo o seu workspace. Busque por significado em vários repositórios, receba respostas do seu próprio LLM com fontes e compartilhe contexto com agentes MCP.",
-  "view.chat": "Chat",
+  "view.chat": "Assistente",
   "view.overview": "Visão Geral",
   "view.memory": "Memória",
   "view.links": "Workspaces Vinculados",
@@ -21,14 +21,14 @@
   "cmd.whatsNew": "Novidades",
   "cmd.cancelTask": "Cancelar a Tarefa em Andamento",
   "cmd.checkForUpdate": "Verificar se Há Versão Mais Nova",
-  "cmd.newChat": "Nova Conversa",
+  "cmd.newChat": "Nova Sessão",
   "cmd.stopChat": "Parar a Resposta",
   "config.sendWith": "Qual tecla envia uma mensagem do chat. A outra insere uma nova linha.",
   "config.sendWith.enter": "Enter envia, Shift+Enter insere uma linha",
   "config.sendWith.ctrlEnter": "Ctrl+Enter (Cmd+Enter no macOS) envia, Enter insere uma linha",
   "cmd.open": "Abrir o Brokspace",
-  "cmd.openChat": "Abrir o Chat",
-  "cmd.openChatInEditor": "Abrir o Chat no Editor",
+  "cmd.openChat": "Abrir o Assistente",
+  "cmd.openChatInEditor": "Abrir o Assistente no Editor",
   "cmd.review": "Revisar Alterações Não Commitadas",
   "cmd.reviewStaged": "Revisar Alterações Preparadas",
   "cmd.commitMessage": "Escrever Mensagem de Commit",
@@ -72,5 +72,6 @@
   "config.mcp": "Oferecer o `brok mcp` (busca e memória do Brokspace) à IA e ao modo agente do editor. Ignorado quando o `.vscode/mcp.json` já o declara.",
   "config.saveSessions": "Salvar cada chat do Brokspace como uma memória, para os próximos partirem dele (também `memory.sessions` no `brok.yml`).",
   "config.statusBar": "Mostrar o estado e o modelo do Brokspace na barra de status.",
-  "cmd.installBrok": "Baixar e Instalar o brok"
+  "cmd.installBrok": "Baixar e Instalar o brok",
+  "cmd.showHistory": "Mostrar o Histórico de Sessões"
 }

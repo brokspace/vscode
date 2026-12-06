@@ -9,6 +9,7 @@ uses [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - Skills are now called Quick Skills everywhere in the extension: the view, commands, chat, settings, notifications and the README, in English and Brazilian Portuguese ("Skills rápidas") ([#157](https://github.com/brokspace/vscode/issues/157)). Command ids and the `/skill` chat command are unchanged.
+- The Chat view is now the **Assistant**, with its own sparkles-and-speech-bubble icon that follows the theme. The **Tools** menu and the standalone **+** in its header give way to three icons with tooltips and keyboard access: **Getting started**, **Session history** and **New session** ([#158](https://github.com/brokspace/vscode/issues/158)). What the menu held stays in the Command Palette (**Brokspace: Search the Workspace**, **Doctor**, **Focus on Quick Skills View** and the other views, **Open the Assistant in the Editor**) and in Settings (Memory, Linked workspaces, Coding agents). New: **Brokspace: Show Session History**. The Getting started checklist now wraps in a very narrow side bar instead of scrolling sideways.
 
 ## [0.11.0] - 2026-12-06
 

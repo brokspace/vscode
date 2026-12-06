@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import type { SettingsSection } from '../src/webview-protocol';
+import { AssistantIcon } from './assistanticon';
 import { ChatApp } from './chat';
 import { HistoryApp } from './history';
 import { codicon, type Host, t } from './host';
@@ -28,17 +29,23 @@ export function WorkspaceApp({ host }: { host: Host }): React.ReactElement {
         setView('chat');
         setReveals((count) => count + 1);
     }, []);
+    const showHistory = React.useCallback(() => {
+        setView('history');
+        focusTab('history');
+    }, []);
     React.useEffect(
         () =>
             host.on((msg) => {
                 if (msg.type === 'chat/reveal') {
                     showChat();
+                } else if (msg.type === 'history/reveal') {
+                    showHistory();
                 }
             }),
-        [host, showChat],
+        [host, showChat, showHistory],
     );
     const views: { id: View; label: string; icon: string }[] = [
-        { id: 'chat', label: t('Chat'), icon: 'comment-discussion' },
+        { id: 'chat', label: t('Assistant'), icon: 'assistant' },
         { id: 'history', label: t('History'), icon: 'history' },
         { id: 'settings', label: t('Settings'), icon: 'settings-gear' },
     ];
@@ -75,7 +82,7 @@ export function WorkspaceApp({ host }: { host: Host }): React.ReactElement {
                         className={`bk-workspace-tab ${view === id ? 'bk-workspace-tab-on' : ''}`}
                         onClick={() => setView(id)}
                     >
-                        <span className={codicon(icon)} aria-hidden="true" />
+                        {icon === 'assistant' ? <AssistantIcon /> : <span className={codicon(icon)} aria-hidden="true" />}
                         {label}
                     </button>
                 ))}
@@ -87,7 +94,7 @@ export function WorkspaceApp({ host }: { host: Host }): React.ReactElement {
                 className="bk-workspace-panel"
                 hidden={view !== 'chat'}
             >
-                <ChatApp host={host} onOpenSettings={openSettings} reveals={reveals} />
+                <ChatApp host={host} onOpenSettings={openSettings} onOpenHistory={showHistory} reveals={reveals} />
             </section>
             <section
                 id="bk-panel-history"

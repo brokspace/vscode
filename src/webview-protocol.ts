@@ -98,6 +98,8 @@ export type HostMessage =
     | { type: 'chat/state'; turns: ChatTurn[] }
     /** A command or shortcut asked for the chat: the sidebar leaves other tabs and focuses the message box. */
     | { type: 'chat/reveal' }
+    /** A command or the editor chat asked for the saved sessions: the sidebar shows its History tab. */
+    | { type: 'history/reveal' }
     | { type: 'chat/turn'; turn: ChatTurn }
     | { type: 'chat/progress'; id: string; text: string }
     | { type: 'chat/chunk'; id: string; text: string }

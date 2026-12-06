@@ -3,7 +3,7 @@
 """
 Drives the packaged extension in a real VS Code, for what unit and integration
 tests cannot see: where the views are, shortcuts pressed inside a webview, the
-Tools menu, layout at narrow widths (brokspace/vscode#134) and the level menu
+Assistant header shortcuts (brokspace/vscode#158), layout at narrow widths (brokspace/vscode#134) and the level menu
 (the full flow with a brok that has `brok level`, the older collaboration modes
 with brok 0.21.0, and the upgrade hint with an older brok), and the Quick Skills
 name in every place the editor shows it (brokspace/vscode#157).
@@ -43,8 +43,8 @@ SIDE_BAR = "workbench.parts.auxiliarybar" if SECONDARY else "workbench.parts.sid
 HIDE = "Control+Alt+b" if SECONDARY else "Control+b"
 ANSWER = "Sessions are checked in `src/auth`."
 QUESTION = "show me src/auth/a-very-long-file-name-for-the-session-validation-service.ts"
-TOOLS = ["Search the workspace", "Memories", "Linked workspaces", "Quick Skills", "Shards", "Integrations (MCP)",
-         "Overview", "Check the setup", "Getting started", "Open chat in the editor"]
+# The header of the Assistant, left to right (#158).
+ACTIONS = ["Getting started", "Session history", "New session"]
 # Every element of a webview that scrolls sideways.
 OVERFLOW = """() => [...document.querySelectorAll('*')].filter((e) => {
     const x = getComputedStyle(e).overflowX;
@@ -134,6 +134,12 @@ class Editor:
         self.page.keyboard.type(name)
         row = picker.locator(".monaco-list-row", has_text=name).first
         row.wait_for(state="visible")
+        # The exact label when there is one: "Open the Assistant" must not pick
+        # "Open the Assistant in the Editor", which recently used puts first.
+        label = self.page.locator(".label-name").filter(has_text=re.compile(rf"^\s*{re.escape(name)}\s*$"))
+        exact = picker.locator(".monaco-list-row", has=label)
+        if exact.count():
+            row = exact.first
         time.sleep(0.3)
         row.click()
         time.sleep(1)
@@ -151,17 +157,21 @@ class Editor:
         return found
 
     def chat(self):
-        """The webview of the side bar: the one with tabs."""
+        """The webview of the side bar: the one with tabs, a visible one first (VS Code 1.94 keeps hidden copies)."""
+        found = []
         for frame in self.page.frames:
             try:
-                if frame.locator(".bk-workspace-tab").count():
-                    return frame
+                tabs = frame.locator(".bk-workspace-tab")
+                if tabs.count():
+                    if tabs.first.is_visible():
+                        return frame
+                    found.append(frame)
             except Exception:
                 pass
-        return None
+        return found[0] if found else None
 
     def open_chat(self):
-        self.command("Brokspace: Open Chat")
+        self.command("Brokspace: Open the Assistant")
         frame = until(self.chat)
         assert frame, "the chat did not open"
         frame.locator(".bk-workspace-tab").nth(0).click()
@@ -197,10 +207,20 @@ class Editor:
         self.page.mouse.up()
         time.sleep(1)
 
-    def tool(self, item):
+    def action(self, name):
+        """A button of the Assistant header."""
+        return self.chat().locator(".bk-chat-head").get_by_role("button", name=name, exact=True)
+
+    def settings(self, section):
+        """A section of the Settings tab of the side bar."""
         frame = self.open_chat()
-        frame.locator(".bk-tools").click()
-        frame.get_by_role("menuitem", name=item).click()
+        frame.locator(".bk-workspace-tab").nth(2).click()
+        frame.locator(".bk-settings-nav").get_by_role("button", name=section, exact=True).click()
+        return frame
+
+    def view(self, name):
+        """A Brokspace view, from the command palette."""
+        self.command(f"Brokspace: Focus on {name} View")
 
     def editor_tabs(self):
         return self.page.locator(".tabs-container .tab .label-name").all_inner_texts()
@@ -271,7 +291,7 @@ def checks(editor):
     editor.box().fill("my unsent draft")
     page.keyboard.press(HIDE)
     check("the side bar hides", until(lambda: editor.width(here) == 0, 10), (editor.width(here), editor.width(there)))
-    editor.command("Brokspace: Open Chat")
+    editor.command("Brokspace: Open the Assistant")
     check("Open Chat reveals it again", until(lambda: editor.width(here) > 0, 10))
     check("the draft and the conversation are kept",
           editor.box().input_value() == "my unsent draft" and "Sessions are checked" in editor.text(),
@@ -301,39 +321,107 @@ def checks(editor):
         frame.locator(".bk-workspace-tab").nth(0).click()
     editor.resize(320)
 
-    frame = editor.open_chat()
-    frame.locator(".bk-tools").click()
-    entries = frame.get_by_role("menuitem").evaluate_all("(all) => all.map((e) => e.innerText.split('\\n')[0].trim())")
-    check("the Tools menu has the entries checked here", entries == TOOLS, entries)
-    page.keyboard.press("Escape")
+    header(editor)
 
-    editor.tool("Search the workspace")
-    check("Tools > Search opens the search", until(lambda: page.locator(".quick-input-widget").is_visible(), 10))
-    page.keyboard.press("Escape")
-    for item, words in (("Memories", "What Brokspace remembers"),
-                        ("Linked workspaces", "Other workspaces this one depends on"),
-                        ("Integrations (MCP)", "MCP server in this editor")):
-        editor.tool(item)
-        check(f"Tools > {item} opens its settings", until(lambda: words in editor.text(), 10), editor.text()[:200])
-    for item in ("Quick Skills", "Shards", "Overview"):
-        editor.tool(item)
-        header = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=item)
-        check(f"Tools > {item} opens its view", until(lambda: header.count(), 10))
-    editor.tool("Getting started")
-    check("Tools > Getting started shows the checklist",
+
+def header(editor):
+    """The Assistant: its name, its icon and three header shortcuts in place of the Tools menu (#158)."""
+    page = editor.page
+    frame = editor.open_chat()
+    tab = frame.locator("#bk-tab-chat")
+    check("the first tab is called Assistant", tab.inner_text().strip() == "Assistant", tab.inner_text())
+    check("the Assistant tab has its own icon", tab.locator("svg.bk-assistant-icon").count() == 1)
+    pane = page.locator(".pane-header:visible, .composite.title:visible", has_text=re.compile("Assistant", re.I))
+    check("the view is called Assistant in the editor", until(lambda: pane.count(), 10))
+    check("the Tools menu is gone", frame.locator(".bk-tools").count() == 0)
+    head = frame.locator(".bk-chat-head")
+    labels = head.get_by_role("button").evaluate_all("(all) => all.map((e) => e.getAttribute('aria-label'))")
+    check("the header has the three shortcuts in order", labels == ACTIONS, labels)
+    titles = head.get_by_role("button").evaluate_all("(all) => all.map((e) => e.title)")
+    check("each shortcut has a tooltip", titles == ACTIONS, titles)
+
+    # Keyboard: Tab walks the shortcuts, Enter presses one.
+    editor.action("Getting started").focus()
+    page.keyboard.press("Tab")
+    focused = frame.evaluate("document.activeElement.getAttribute('aria-label')")
+    check("Tab goes from Getting started to Session history", focused == "Session history", focused)
+    page.keyboard.press("Enter")
+    check("Session history shows the History tab",
+          until(lambda: frame.locator("#bk-tab-history").get_attribute("aria-selected") == "true", 10))
+    shot(page, "assistant-history")
+    frame.locator("#bk-tab-chat").click()
+    editor.action("New session").focus()
+    page.keyboard.press("Enter")
+    check("New session starts an empty conversation",
+          until(lambda: "Sessions are checked" not in editor.text(), 10), editor.text()[-200:])
+    editor.action("Getting started").click()
+    check("Getting started shows the checklist",
           until(lambda: editor.chat().get_by_text("Getting started", exact=True).is_visible(), 10))
-    editor.tool("Check the setup")
-    # The panel shows the end of the report; the editor writes spaces as non-breaking ones.
+
+    # What the Tools menu held stays reachable from the palette and Settings.
+    editor.command("Brokspace: Search the Workspace")
+    check("Search the Workspace is in the palette", until(lambda: page.locator(".quick-input-widget").is_visible(), 10))
+    page.keyboard.press("Escape")
+    for section, words in (("Memory", "What Brokspace remembers"),
+                           ("Linked workspaces", "Other workspaces this one depends on"),
+                           ("Coding agents", "MCP server in this editor")):
+        editor.settings(section)
+        check(f"Settings > {section} opens", until(lambda: words in editor.text(), 10), editor.text()[:200])
+    for name in ("Quick Skills", "Shards", "Overview"):
+        editor.view(name)
+        pane = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=name)
+        check(f"{name} opens from the palette", until(lambda: pane.count(), 10))
+    editor.command("Brokspace: Doctor")
     output = page.locator(".part.panel .view-lines")
-    check("Tools > Check the setup shows the report",
-          until(lambda: "source control" in output.inner_text().replace("\xa0", " "), 30))
-    editor.tool("Open chat in the editor")
-    check("Tools > Open chat in the editor opens a tab",
+    check("Doctor shows the report", until(lambda: "source control" in output.inner_text().replace("\xa0", " "), 30))
+    editor.command("Brokspace: Show Session History")
+    check("Show Session History opens the History tab",
+          until(lambda: editor.chat().locator("#bk-tab-history").get_attribute("aria-selected") == "true", 10))
+    editor.chat().locator("#bk-tab-chat").click()
+    editor.command("Brokspace: Open the Assistant in the Editor")
+    check("Open the Assistant in the Editor opens a tab",
           until(lambda: any("Brokspace" in tab for tab in editor.editor_tabs()), 15), editor.editor_tabs())
-    check("the chat of the editor tab loads too",
-          until(lambda: len(editor.frames()) == 2
-                and all("Sessions are checked" in frame.locator("body").inner_text() for frame in editor.frames()), 20),
-          [frame.locator("body").inner_text()[:80] for frame in editor.frames()])
+    check("the chat of the editor tab loads too", until(lambda: len(editor.frames()) == 2, 20), len(editor.frames()))
+    panel = next((f for f in editor.frames() if not f.locator(".bk-workspace-tab").count()), None)
+    if panel:
+        labels = panel.locator(".bk-chat-head").get_by_role("button").evaluate_all(
+            "(all) => all.map((e) => e.getAttribute('aria-label'))")
+        check("the editor tab has the same shortcuts", labels == ACTIONS, labels)
+        # Focus then Enter: VS Code 1.94 spends the first click on an unfocused editor webview.
+        panel.locator(".bk-chat-head").get_by_role("button", name="Session history").focus()
+        page.keyboard.press("Enter")
+        check("its Session history opens the side bar on History",
+              until(lambda: editor.chat().locator("#bk-tab-history").get_attribute("aria-selected") == "true", 10),
+              editor.width(SIDE_BAR))
+    tab = page.locator(".tabs-container .tab", has_text="Brokspace Assistant")
+    if tab.count():
+        tab.first.hover()
+        tab.first.locator(".tab-actions .action-label").first.click()
+    check("the editor tab closes", until(lambda: not tab.count(), 10))
+    editor.open_chat()
+
+
+def header_looks(editor, user):
+    """Screenshots of the header: narrow and wide, dark and light (#158)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    for theme in ("Default Dark Modern", "Default Light Modern"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        for width in (170, 520):
+            editor.resize(width)
+            frame = editor.open_chat()
+            time.sleep(1)
+            shot(page, f"assistant-{'light' if 'Light' in theme else 'dark'}-{width}")
+            clipped = frame.locator(".bk-chat-head").get_by_role("button").evaluate_all(
+                "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 10 || r.right > innerWidth; }).length")
+            check(f"no header shortcut is clipped at {width}px ({theme})", clipped == 0, clipped)
+            over = frame.evaluate(OVERFLOW)
+            check(f"nothing scrolls sideways at {width}px ({theme})", not over, over)
+    settings.write_text(json.dumps(base))
+    editor.resize(320)
 
 
 def levels(editor, ws, env):
@@ -464,8 +552,7 @@ def levels(editor, ws, env):
 
 def link_draft(editor):
     """Link a Workspace: the name follows a target typed key by key, and a name the user typed is kept (#146)."""
-    editor.tool("Linked workspaces")
-    frame = editor.chat()
+    frame = editor.settings("Linked workspaces")
     frame.locator("#bk-link-new").click()
     target = frame.get_by_label("Folder or git URL")
     name = frame.get_by_label("Name", exact=True)
@@ -523,12 +610,7 @@ def quick_skills(editor, user):
     base = json.loads(settings.read_text())
     # Keys go to the workbench, not to a field of the settings page left focused.
     page.locator(".editor-instance .monaco-editor .view-lines").first.click()
-    frame = editor.open_chat()
-    frame.locator(".bk-tools").click()
-    item = frame.get_by_role("menuitem", name=re.compile("Quick Skills"))
-    check("the Tools menu says Quick Skills", until(lambda: item.count(), 10))
-    page.keyboard.press("Escape")
-    editor.tool("Quick Skills")
+    editor.view("Quick Skills")
     header = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=re.compile("Quick Skills", re.I))
     check("the view is called Quick Skills", until(lambda: header.count(), 10))
     page.keyboard.press("F1")
@@ -543,7 +625,7 @@ def quick_skills(editor, user):
         time.sleep(2)
         for width in (170, 520):
             editor.resize(width)
-            editor.tool("Quick Skills")
+            editor.view("Quick Skills")
             time.sleep(1)
             shot(page, f"quick-skills-{'light' if 'Light' in theme else 'dark'}-{width}")
             title = page.locator(".pane-header:visible .title", has_text=re.compile("Quick Skills", re.I)).first
@@ -616,6 +698,7 @@ def main():
                 import_skill(Editor(page), ws)
                 link_draft(Editor(page))
                 quick_skills(Editor(page), user)
+                header_looks(Editor(page), user)
             except Exception as error:
                 check("the run finished", False, error)
             if failures:

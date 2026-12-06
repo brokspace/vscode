@@ -98,7 +98,7 @@ describe('where the views are', () => {
                     fs.readFileSync(path.join(folder, name), 'utf8').match(/brokspace\.\w+\.focus|workbench\.view\.extension\.[\w-]+/g) ??
                     [],
             );
-        assert.ok(sent.length >= 4, sent.join(' '));
+        assert.ok(sent.length >= 2, sent.join(' '));
         for (const command of sent) {
             assert.equal(localCommand(command, true), command);
             const older = localCommand(command, false);

@@ -199,6 +199,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     register('brokspace.open', () => chat.show());
     register('brokspace.openChat', () => chat.show());
     register('brokspace.openChatInEditor', () => chat.showInEditor());
+    register('brokspace.showHistory', () => chat.showHistory());
     register('brokspace.newChat', () => {
         chat.newChat();
         chat.show();

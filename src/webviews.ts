@@ -287,7 +287,7 @@ export class ChatPanel extends BrokspaceWebview {
     protected running: vscode.CancellationTokenSource | undefined;
 
     constructor(context: vscode.ExtensionContext, model: BrokspaceModel, memory: MemoryStore) {
-        super(context, model, memory, 'chat', t('Brokspace Chat'));
+        super(context, model, memory, 'chat', t('Brokspace Assistant'));
         this.history = readHistory(context.workspaceState.get(HISTORY_KEY));
         this.progress = readProgress(context.workspaceState.get(ONBOARDING_KEY));
         this.progress.acknowledged ||= context.globalState.get(ACKNOWLEDGED_KEY) === true;
@@ -600,6 +600,16 @@ export class ChatPanel extends BrokspaceWebview {
             }
         });
         this.sendPrompt(prompt);
+    }
+
+    /** Opens the sidebar on its History tab: the saved sessions of this workspace. */
+    showHistory(): void {
+        const commands = openChatCommands(hasSecondarySidebar(vscode.version));
+        void runFirst(commands, (command) => vscode.commands.executeCommand(command)).then((opened) => {
+            if (opened) {
+                void this.sidebar?.postMessage({ type: 'history/reveal' });
+            }
+        });
     }
 
     /** Opens the chat in an editor tab next to the code, for a larger canvas. */

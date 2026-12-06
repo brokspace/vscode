@@ -90,7 +90,7 @@
           "type": "webview",
           "id": "brokspace.chat",
           "name": "%view.chat%",
-          "icon": "media/mark.svg",
+          "icon": "media/assistant.svg",
           "when": "!brokspace.noSecondarySidebar"
         },
         {
@@ -141,7 +141,7 @@
           "type": "webview",
           "id": "brokspace.chat.fallback",
           "name": "%view.chat%",
-          "icon": "media/mark.svg",
+          "icon": "media/assistant.svg",
           "when": "brokspace.noSecondarySidebar"
         },
         {
@@ -329,6 +329,12 @@
         "title": "%cmd.stopChat%",
         "category": "Brokspace",
         "icon": "$(debug-stop)"
+      },
+      {
+        "command": "brokspace.showHistory",
+        "title": "%cmd.showHistory%",
+        "category": "Brokspace",
+        "icon": "$(history)"
       },
       {
         "command": "brokspace.openChatInEditor",
