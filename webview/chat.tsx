@@ -367,7 +367,7 @@ export function ChatApp({
                     {folder ?? 'Brokspace'}
                 </span>
                 <span className="bk-spacer" />
-                <div className="bk-chat-actions" role="toolbar" aria-label={t('Assistant actions')}>
+                <div className="bk-chat-actions" role="group" aria-label={t('Assistant actions')}>
                     <button
                         type="button"
                         className={`bk-icon-button ${codicon('rocket')}`}

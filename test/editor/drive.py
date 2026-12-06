@@ -274,6 +274,13 @@ def checks(editor):
     page = editor.page
     shard_schema(editor)
     editor_button(editor)
+    # Before the side bar view was ever resolved: the reveal must wait for the page to load (#169 review).
+    cold = editor.chat() is None
+    editor.command("Brokspace: Show Session History")
+    check(f"Show Session History opens History{' before the view existed' if cold else ''}",
+          until(lambda: editor.chat() is not None
+                and editor.chat().locator("#bk-tab-history").get_attribute("aria-selected") == "true", 20))
+    shot(page, "history-first")
     editor.open_chat()
     editor.open_chat()
     check("Open Chat twice shows one chat", len(editor.frames()) == 1, len(editor.frames()))

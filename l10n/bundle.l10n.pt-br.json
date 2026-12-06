@@ -652,5 +652,7 @@
   "Session history": "Histórico de sessões",
   "New session": "Nova sessão",
   "Assistant": "Assistente",
-  "Brokspace Assistant": "Assistente do Brokspace"
+  "Brokspace Assistant": "Assistente do Brokspace",
+  "No saved conversations in this workspace yet.": "Ainda não há conversas salvas neste workspace.",
+  "Open a saved conversation": "Abrir uma conversa salva"
 }
