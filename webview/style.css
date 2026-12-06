@@ -216,15 +216,18 @@ body.page-settings #root {
     display: flex;
     flex-direction: column;
     height: 100%;
-    max-width: 920px;
-    margin: 0 auto;
+    /* Fluid: the gutter grows with the width the chat is given, from a narrow
+       side bar to a full editor tab, and nothing caps the column. Declared here and
+       used by the children, so 3cqi resolves against this element's own query
+       container (the webview body), not against .bk-chat itself. */
+    --bk-gutter: clamp(var(--bk-space-2), 3cqi, var(--bk-space-6));
 }
 
 .bk-chat-head {
     display: flex;
     align-items: center;
     gap: var(--bk-space-2);
-    padding: var(--bk-space-2) var(--bk-space-4);
+    padding: var(--bk-space-2) var(--bk-gutter);
     border-bottom: 1px solid var(--theia-widget-border);
 }
 
@@ -234,8 +237,10 @@ body.page-settings #root {
 
 .bk-chat-log {
     flex: 1;
+    min-width: 0;
+    overflow-x: hidden;
     overflow-y: auto;
-    padding: var(--bk-space-4);
+    padding: var(--bk-space-4) var(--bk-gutter);
 }
 
 .bk-chat-empty {
@@ -316,7 +321,13 @@ body.page-settings #root {
     margin-top: 0;
 }
 
+.bk-answer {
+    min-width: 0;
+}
+
+/* Code blocks, tables and pictures scroll or shrink inside themselves, never the page. */
 .bk-markdown pre {
+    max-width: 100%;
     overflow-x: auto;
     padding: var(--bk-space-3);
     border-radius: var(--bk-radius);
@@ -326,6 +337,36 @@ body.page-settings #root {
 .bk-markdown code {
     font-family: var(--theia-code-font-family);
     font-size: var(--theia-code-font-size);
+}
+
+.bk-markdown :not(pre) > code {
+    overflow-wrap: anywhere;
+}
+
+.bk-markdown table {
+    display: block;
+    width: max-content;
+    min-width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+}
+
+.bk-markdown th,
+.bk-markdown td {
+    padding: var(--bk-space-1) var(--bk-space-2);
+    border: 1px solid var(--theia-widget-border);
+    text-align: left;
+}
+
+.bk-markdown img {
+    max-width: 100%;
+    height: auto;
+}
+
+.bk-markdown p,
+.bk-markdown li {
+    overflow-wrap: anywhere;
 }
 
 .bk-markdown a {
@@ -929,11 +970,20 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
     }
 }
 
-/* A wide editor tab keeps lines readable instead of stretching across the screen. */
-@container (min-width: 900px) {
-    .bk-chat-log {
-        max-width: 90ch;
-        margin-inline: auto;
+/* A narrow side bar: the question takes the whole line. */
+@container (max-width: 380px) {
+    .bk-question {
+        max-width: 100%;
+    }
+}
+
+/* A wide side bar or editor tab: more room around the header icons and the pills. */
+@container (min-width: 600px) {
+    .bk-chat-actions {
+        gap: var(--bk-space-1);
+    }
+    .bk-composer-bar {
+        gap: var(--bk-space-2);
     }
 }
 
@@ -1024,7 +1074,7 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
     display: flex;
     flex-direction: column;
     gap: var(--bk-space-1);
-    margin: 0 var(--bk-space-3) var(--bk-space-3);
+    margin: 0 var(--bk-gutter) var(--bk-space-3);
     padding: var(--bk-space-2);
     border: 1px solid var(--vscode-input-border, var(--bk-border));
     border-radius: var(--bk-radius-lg);
@@ -1052,6 +1102,7 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
 .bk-composer-bar {
     position: relative;
     display: flex;
+    min-width: 0;
     align-items: center;
     gap: var(--bk-space-1);
 }
