@@ -406,8 +406,9 @@ body.page-settings #root {
 
 .bk-source {
     display: flex;
-    align-items: center;
-    gap: var(--bk-space-2);
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1px;
     width: 100%;
     padding: 3px var(--bk-space-2);
     border: none;
@@ -421,6 +422,23 @@ body.page-settings #root {
 
 .bk-source:hover {
     background: var(--theia-list-hoverBackground);
+}
+
+.bk-source-head {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--bk-space-2);
+}
+
+/* What a search found there: one line, cut with an ellipsis. */
+.bk-source-excerpt {
+    overflow: hidden;
+    padding-left: calc(var(--bk-icon) + var(--bk-space-2));
+    color: var(--theia-descriptionForeground);
+    font-size: 0.95em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .bk-source code {
@@ -539,11 +557,13 @@ body.page-settings #root {
 
 .bk-history-tools {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--bk-space-2);
 }
 
+/* A narrow side bar puts Clear history under the search box instead of squeezing the box away. */
 .bk-history-tools .bk-text {
-    flex: 1;
+    flex: 1 1 8em;
     min-width: 0;
 }
 
@@ -591,14 +611,117 @@ body.page-settings #root {
 }
 
 .bk-history-title {
+    display: -webkit-box;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
 }
 
 .bk-history-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--bk-space-2);
     color: var(--vscode-descriptionForeground);
     font-size: 0.9em;
+}
+
+.bk-history-count {
+    white-space: nowrap;
+}
+
+/* What a session holds, a few lines of it: each one line, cut with an ellipsis. */
+.bk-history-entries {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin-top: var(--bk-space-1);
+    color: var(--vscode-descriptionForeground);
+    font-size: 0.95em;
+}
+
+.bk-history-entry {
+    display: flex;
+    min-width: 0;
+    align-items: baseline;
+    gap: var(--bk-space-1);
+}
+
+.bk-history-entry .codicon {
+    flex: none;
+    font-size: 12px;
+}
+
+.bk-history-entry-text {
+    display: -webkit-box;
+    min-width: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.bk-history-more {
+    padding-left: calc(12px + var(--bk-space-1));
+    font-style: italic;
+}
+
+/* A narrow side bar: Rename and Delete go under a session, so its words get the whole width. */
+@container (max-width: 300px) {
+    .bk-history-item {
+        flex-wrap: wrap;
+    }
+
+    .bk-history-open {
+        flex: 1 1 100%;
+    }
+}
+
+/* All, Questions, Searches, Memories: they wrap rather than scroll. */
+.bk-history-kinds {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--bk-space-1);
+}
+
+.bk-history-kind {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--bk-space-1);
+    padding: 1px var(--bk-space-2);
+    border: 1px solid var(--bk-border);
+    border-radius: 999px;
+    background: none;
+    color: var(--vscode-descriptionForeground);
+    font: inherit;
+    font-size: var(--theia-ui-font-size0);
+    cursor: pointer;
+}
+
+.bk-history-kind:hover {
+    background: var(--vscode-toolbar-hoverBackground);
+    color: var(--vscode-foreground);
+}
+
+.bk-history-kind-on {
+    border-color: var(--vscode-focusBorder);
+    background: var(--vscode-badge-background);
+    color: var(--vscode-badge-foreground);
+}
+
+.bk-history-kind-on:hover {
+    background: var(--vscode-badge-background);
+    color: var(--vscode-badge-foreground);
+}
+
+.bk-history-kind-count {
+    opacity: 0.8;
+}
+
+.bk-history-kind:focus-visible,
+.bk-route-option:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: 1px;
 }
 
 /* ------------------------------------------------------- attached context */
@@ -910,7 +1033,30 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
     border-bottom-width: 3px;
 }
 
+/* A selected route or kind is told by an outline and an underline, not by a badge colour a theme may leave the same as the bar. */
+body.vscode-high-contrast .bk-route-on,
+body.vscode-high-contrast-light .bk-route-on,
+body.vscode-high-contrast .bk-history-kind-on,
+body.vscode-high-contrast-light .bk-history-kind-on {
+    outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
 @media (forced-colors: active) {
+    .bk-route-on,
+    .bk-history-kind-on {
+        outline: 2px solid Highlight;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        forced-color-adjust: auto;
+    }
+
+    .bk-history-kind,
+    .bk-route {
+        border: 1px solid ButtonText;
+    }
+
     .bk-icon-button,
     .bk-context-button,
     .bk-workspace-tab,
@@ -1123,6 +1269,53 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
 
 .bk-context-button:hover {
     background: var(--vscode-toolbar-hoverBackground);
+}
+
+/* Auto, Ask, Search: where the message goes. A narrow composer keeps the icons and loses the words. */
+.bk-route {
+    display: flex;
+    align-self: flex-start;
+    max-width: 100%;
+    padding: 1px;
+    border: 1px solid var(--bk-border);
+    border-radius: 999px;
+}
+
+.bk-route-option {
+    display: inline-flex;
+    min-width: 0;
+    min-height: 24px;
+    align-items: center;
+    gap: var(--bk-space-1);
+    padding: 1px var(--bk-space-2);
+    border: none;
+    border-radius: 999px;
+    background: none;
+    color: var(--vscode-descriptionForeground);
+    font: inherit;
+    font-size: var(--theia-ui-font-size0);
+    cursor: pointer;
+}
+
+.bk-route-option:hover {
+    background: var(--vscode-toolbar-hoverBackground);
+    color: var(--vscode-foreground);
+}
+
+.bk-route-on,
+.bk-route-on:hover {
+    background: var(--vscode-badge-background);
+    color: var(--vscode-badge-foreground);
+}
+
+@container (max-width: 300px) {
+    .bk-route-text {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
 }
 
 /* The model pill: a menu, or an invitation when there is no model. */

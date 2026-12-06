@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { CancelledError, message } from './core/brok';
 import { resolveHitPath } from './core/paths';
 import type { AnswerDone, AnswerRequest, ConversationTurn, SearchHit, SourceRef } from './core/protocol';
-import { cite, lastCause, llmUnavailable, parseRequest, type SessionTurn } from './core/text';
+import { cite, firstLine, lastCause, llmUnavailable, oneLine, parseRequest, type SessionTurn } from './core/text';
 import type { MemoryStore } from './memory';
 import type { BrokspaceModel } from './model';
 
@@ -79,7 +79,15 @@ async function answerLocally(model: BrokspaceModel, root: string, prompt: string
 }
 
 export function sourceOf(hit: SearchHit): SourceRef {
-    return { path: hit.path, start_line: hit.start_line, end_line: hit.end_line, symbol: hit.symbol ?? undefined };
+    return {
+        path: hit.path,
+        start_line: hit.start_line,
+        end_line: hit.end_line,
+        symbol: hit.symbol ?? undefined,
+        excerpt: oneLine(firstLine(hit.content ?? ''), 160) || undefined,
+        kind: hit.kind === 'memory' ? 'memory' : undefined,
+        partition: hit.kind !== 'memory' && hit.partition?.startsWith('@') ? hit.partition : undefined,
+    };
 }
 
 function progressText(request: AnswerRequest): string {

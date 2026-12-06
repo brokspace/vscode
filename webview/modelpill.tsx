@@ -72,7 +72,7 @@ export function ModelPill({
         })),
         ...(!config && !failed ? [{ id: 'loading', label: t('Loading…'), disabled: true, run: () => undefined }] : []),
         ...(failed ? [{ id: 'failed', label: t('Could not read the models'), disabled: true, run: () => undefined }] : []),
-        { id: 'index', icon: 'search', label: t('Ask the index only, this once'), hint: '/search', divider: true, run: onIndexOnly },
+        { id: 'index', icon: 'search', label: t('Search the index only'), hint: t('No model'), divider: true, run: onIndexOnly },
         { id: 'manage', icon: 'settings-gear', label: t('Manage models…'), run: () => onOpenSettings('model') },
     ];
     return (

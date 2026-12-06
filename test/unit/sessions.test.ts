@@ -11,7 +11,6 @@ import {
     rename,
     type StoredSession,
     search,
-    summarize,
     titleFrom,
     upsert,
     writeHistory,
@@ -109,10 +108,6 @@ describe('chat history', () => {
         assert.equal(cut?.done, true);
         assert.equal(cut?.error, INTERRUPTED);
         assert.equal(cut?.answer, 'partial');
-    });
-
-    it('summarizes without the content', () => {
-        assert.deepEqual(summarize(session('a', 'T')), { id: 'a', title: 'T', updatedAt: 1, turns: 1 });
     });
 
     it('keeps one workspace out of another: the history is read only from what that workspace stored', () => {

@@ -91,10 +91,16 @@ DETAILED = {**READY, "status": {**STATUS, "root": "/home/dev/shop", "backends": 
     "embeddings": {"enabled": True, "model": "nomic-embed-text-v1.5", "dimensions": 768},
     "index": [{"tier": "cold", "path": "", "files": 214, "chunks": 1630, "backend": "lancedb", "semantic": True}],
     "shards": [{"name": "brok-agent", "version": "0.5.3", "description": "Answers, reviews and change tracking", "state": "enabled"}]}}
-SESSIONS = {"enabled": True, "total": 3, "sessions": [
-    {"id": "s1", "title": "Where is authentication handled?", "updatedAt": 1795870800000, "turns": 3},
-    {"id": "s2", "title": "How does the refresh flow work?", "updatedAt": 1795784400000, "turns": 2},
-    {"id": "s3", "title": "Review the staged changes", "updatedAt": 1795698000000, "turns": 1}]}
+ENTRY = lambda kind, text: {"kind": kind, "text": text}
+COUNTS = lambda question=0, search=0, memory=0: {"question": question, "search": search, "memory": memory}
+SESSIONS = {"enabled": True, "total": 3, "counts": COUNTS(3, 2, 1), "groups": [
+    {"id": "s1", "title": "Where is authentication handled?", "updatedAt": 1795870800000, "counts": COUNTS(1, 1, 1), "more": 0,
+     "entries": [ENTRY("question", "Where is authentication handled?"), ENTRY("search", "check_session"),
+                 ENTRY("memory", "Sessions expire after one hour")]},
+    {"id": "s2", "title": "How does the refresh flow work?", "updatedAt": 1795784400000, "counts": COUNTS(1, 1), "more": 0,
+     "entries": [ENTRY("question", "How does the refresh flow work?"), ENTRY("search", "refresh token")]},
+    {"id": "s3", "title": "Review the staged changes", "updatedAt": 1795698000000, "counts": COUNTS(1), "more": 0,
+     "entries": [ENTRY("question", "/review staged")]}]}
 LATENCY = lambda count, p50, p95: {"count": count, "p50_ms": p50, "p95_ms": p95}
 METRICS = {"days": 7, "events": 96,
     "search": {"latency": LATENCY(64, 38, 120), "empty": 2, "semantic": 62, "with_links": 0, "with_memories": 5},

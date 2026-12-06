@@ -25,7 +25,7 @@ import { announcement } from './core/whatsnew';
 import { importSkill } from './import-skill';
 import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
-import { searchWorkspace } from './search';
+import { selectedQuery } from './search';
 import { readinessLines, stepLabel } from './status';
 import { type Item, kindIcon, LinksTree, MembersTree, ShardsTree, SkillsTree } from './views';
 import type { SettingsSection, ShowOptions } from './webview-protocol';
@@ -192,7 +192,17 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         context.subscriptions.push(vscode.commands.registerCommand(id, run as (...args: unknown[]) => unknown));
 
     // ---------------------------------------------------------------- search, chat, reviews
-    register('brokspace.search', () => requireReady() && searchWorkspace(model));
+    // Search and ask are one message box in the Assistant; these two only choose what it starts as.
+    register('brokspace.search', (query?: unknown) => {
+        if (!requireReady()) {
+            return;
+        }
+        if (typeof query === 'string' && query.trim()) {
+            chat.show(query, 'search');
+        } else {
+            chat.compose('search', selectedQuery());
+        }
+    });
     context.subscriptions.push(
         vscode.window.registerWebviewViewProvider(viewId('brokspace.chat', secondary), chat, {
             webviewOptions: { retainContextWhenHidden: true },
@@ -216,17 +226,11 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         chat.getStarted();
         chat.show();
     });
-    register('brokspace.ask', async (prompt?: unknown) => {
+    register('brokspace.ask', (prompt?: unknown) => {
         if (typeof prompt === 'string' && prompt.trim()) {
-            chat.show(prompt);
-            return;
-        }
-        const question = await vscode.window.showInputBox({
-            prompt: t('Ask about this workspace'),
-            placeHolder: t('How does the refresh flow work?'),
-        });
-        if (question !== undefined) {
-            chat.show(question || undefined);
+            chat.show(prompt, 'ask');
+        } else {
+            chat.compose('ask');
         }
     });
     register('brokspace.chooseLevel', () => chat.chooseLevel());

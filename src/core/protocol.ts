@@ -214,6 +214,12 @@ export interface SourceRef {
     start_line: number;
     end_line: number;
     symbol?: string;
+    /** What a search found there: the first line of the passage. Not part of brok's answers. */
+    excerpt?: string;
+    /** `memory` for a saved memory; other kinds of passage are code. */
+    kind?: string;
+    /** `@name` of the linked workspace a result comes from; absent for this workspace and for memories. */
+    partition?: string;
 }
 
 export interface ConversationTurn {

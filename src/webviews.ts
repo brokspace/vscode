@@ -7,26 +7,17 @@ import { type Answered, type AnswerSink, answer, sourceOf } from './chat';
 import * as attach from './context';
 import { Activity, ApprovalGate } from './core/activity';
 import { destinationValue } from './core/agents';
-import { message } from './core/brok';
-import { type LocalCommand, parseLocalCommand } from './core/composer';
+import { CancelledError, message } from './core/brok';
+import { chooseRoute, isCommand, isRoute, type LocalCommand, parseLocalCommand, type Route } from './core/composer';
 import { type ContextItem, chipOf, contextTurns, MAX_TOTAL_CHARS, withinBudget } from './core/context';
+import { entryText, groupHistory, isHistoryKind } from './core/history';
+import { Latest } from './core/latest';
 import { hasSecondarySidebar, localCommand, openChatCommands, runFirst } from './core/layout';
 import { type Collaboration, type Flavor, levelLabel, parseLevelCommand } from './core/levels';
 import { declaredInWorkspace, mcpStatus } from './core/mcp';
 import { emptyProgress, type Progress, readProgress } from './core/onboarding';
 import type { BugInput, LinkInput } from './core/protocol';
-import {
-    markInterrupted,
-    readHistory,
-    remove,
-    rename,
-    type StoredSession,
-    search,
-    summarize,
-    titleFrom,
-    upsert,
-    writeHistory,
-} from './core/sessions';
+import { markInterrupted, readHistory, remove, rename, type StoredSession, titleFrom, upsert, writeHistory } from './core/sessions';
 import { cite, parseRequest, type SessionTurn } from './core/text';
 import { chooseLevel, currentLevel, levelSupport, upgradeHint } from './levels';
 import type { MemoryStore } from './memory';
@@ -45,6 +36,8 @@ import type {
 } from './webview-protocol';
 
 const t = vscode.l10n.t;
+/** Results a search in the Assistant lists (the quick pick it replaced showed 20). */
+const SEARCH_LIMIT = 20;
 
 const HISTORY_KEY = 'brokspace.chat.history';
 const ONBOARDING_KEY = 'brokspace.onboarding';
@@ -105,7 +98,7 @@ abstract class BrokspaceWebview implements vscode.Disposable {
     protected attach(webview: vscode.Webview, onDispose: (listener: () => void) => vscode.Disposable, page: Page = this.page): void {
         this.webviews.add(webview);
         webview.html = html(webview, this.context.extensionUri, page);
-        webview.onDidReceiveMessage((msg: WebviewMessage) => this.onMessage(msg), undefined, this.disposables);
+        webview.onDidReceiveMessage((msg: WebviewMessage) => this.onMessage(msg, webview), undefined, this.disposables);
         onDispose(() => this.webviews.delete(webview));
     }
 
@@ -123,12 +116,12 @@ abstract class BrokspaceWebview implements vscode.Disposable {
         this.post({ type: 'memories', memories: this.memory.memories, loaded: this.memory.isLoaded, error: this.memory.error });
     }
 
-    protected async onMessage(msg: WebviewMessage): Promise<void> {
+    protected async onMessage(msg: WebviewMessage, from?: vscode.Webview): Promise<void> {
         switch (msg.type) {
             case 'ready':
                 this.postState();
                 this.postMemories();
-                this.onReady();
+                this.onReady(from);
                 return;
             case 'rpc':
                 try {
@@ -156,7 +149,7 @@ abstract class BrokspaceWebview implements vscode.Disposable {
         }
     }
 
-    protected onReady(): void {}
+    protected onReady(_from?: vscode.Webview): void {}
 
     protected onOtherMessage(_msg: WebviewMessage): void {}
 
@@ -488,7 +481,7 @@ export class ChatPanel extends BrokspaceWebview {
         }
         const session: StoredSession = {
             id,
-            title: titleFrom(turns[0].question),
+            title: titleFrom(entryText(turns[0])),
             updatedAt: Date.now(),
             turns: structuredClone(turns),
         };
@@ -525,8 +518,11 @@ export class ChatPanel extends BrokspaceWebview {
             case 'sessions':
                 return {
                     enabled: this.memory.sessionsEnabled,
-                    total: this.history.length,
-                    sessions: search(this.history, (params[0] as string | undefined) ?? '').map(summarize),
+                    ...groupHistory(
+                        this.history,
+                        (params[0] as string | undefined) ?? '',
+                        isHistoryKind(params[1]) ? params[1] : undefined,
+                    ),
                 };
             case 'openSession': {
                 const session = this.history.find((item) => item.id === params[0]);
@@ -548,7 +544,7 @@ export class ChatPanel extends BrokspaceWebview {
             }
             case 'renameSession': {
                 const session = this.history.find((item) => item.id === params[0]);
-                const title = session && (await vscode.window.showInputBox({ prompt: t('Rename the conversation'), value: session.title }));
+                const title = session && (await vscode.window.showInputBox({ prompt: t('Rename the session'), value: session.title }));
                 if (!session || title === undefined) {
                     return false;
                 }
@@ -558,11 +554,8 @@ export class ChatPanel extends BrokspaceWebview {
             case 'deleteSession': {
                 const action = t('Delete');
                 if (
-                    (await vscode.window.showWarningMessage(
-                        t('Delete this conversation? This cannot be undone.'),
-                        { modal: true },
-                        action,
-                    )) !== action
+                    (await vscode.window.showWarningMessage(t('Delete this session? This cannot be undone.'), { modal: true }, action)) !==
+                    action
                 ) {
                     return false;
                 }
@@ -577,7 +570,7 @@ export class ChatPanel extends BrokspaceWebview {
                 const action = t('Delete all');
                 if (
                     (await vscode.window.showWarningMessage(
-                        t('Delete all saved conversations of this workspace? This cannot be undone.'),
+                        t('Delete all the history of this workspace? This cannot be undone.'),
                         { modal: true },
                         action,
                     )) !== action
@@ -654,10 +647,11 @@ export class ChatPanel extends BrokspaceWebview {
 
     /**
      * Opens the chat in the side bar (the Secondary Side Bar from VS Code 1.106,
-     * the Activity Bar before); `prompt` is sent right away. An editor that can
-     * show neither gets the chat in an editor tab.
+     * the Activity Bar before); `prompt` is sent right away, by `route` (the
+     * Assistant decides without one). An editor that can show neither gets the
+     * chat in an editor tab.
      */
-    show(prompt?: string): void {
+    show(prompt?: string, route?: Route): void {
         const commands = openChatCommands(hasSecondarySidebar(vscode.version));
         void runFirst(commands, (command) => vscode.commands.executeCommand(command)).then((opened) => {
             if (opened) {
@@ -667,7 +661,26 @@ export class ChatPanel extends BrokspaceWebview {
                 this.reveal(vscode.ViewColumn.Beside);
             }
         });
-        this.sendPrompt(prompt);
+        this.sendPrompt(prompt, route);
+    }
+
+    /**
+     * Opens the Assistant with its message box set to `route` and `draft` typed
+     * in, for the person to finish and send (**Brokspace: Search the Workspace**
+     * and **Ask Brokspace**).
+     */
+    compose(route: Route, draft?: string): void {
+        const commands = openChatCommands(hasSecondarySidebar(vscode.version));
+        const msg: HostMessage = { type: 'composer/set', route, draft };
+        void runFirst(commands, (command) => vscode.commands.executeCommand(command)).then((opened) => {
+            if (opened) {
+                this.toSidebar({ type: 'chat/reveal' });
+                this.toSidebar(msg);
+            } else {
+                this.reveal(vscode.ViewColumn.Beside);
+                this.toPanel(msg);
+            }
+        });
     }
 
     /** Opens the sidebar on its History tab: the saved sessions of this workspace. */
@@ -685,7 +698,7 @@ export class ChatPanel extends BrokspaceWebview {
     /** History for editors with no side bar: a quick pick of the saved sessions, opened in an editor tab. */
     private async pickSession(): Promise<void> {
         if (!this.history.length) {
-            void vscode.window.showInformationMessage(t('No saved conversations in this workspace yet.'));
+            void vscode.window.showInformationMessage(t('No history in this workspace yet.'));
             return;
         }
         const picked = await vscode.window.showQuickPick(
@@ -694,11 +707,28 @@ export class ChatPanel extends BrokspaceWebview {
                 description: new Date(session.updatedAt).toLocaleString(),
                 id: session.id,
             })),
-            { placeHolder: t('Open a saved conversation') },
+            { placeHolder: t('Open a session from the history') },
         );
         if (picked) {
             await this.call('openSession', [picked.id]);
             this.reveal(vscode.ViewColumn.Beside);
+        }
+    }
+
+    /** The pages that have posted `ready`; what an editor tab is asked before that waits in `pendingFor`. */
+    private readonly loaded = new WeakSet<vscode.Webview>();
+    private readonly pendingFor = new WeakMap<vscode.Webview, HostMessage[]>();
+
+    /** Sends `msg` to the editor tab once its page has loaded. */
+    private toPanel(msg: HostMessage): void {
+        const webview = this.panel?.webview;
+        if (!webview) {
+            return;
+        }
+        if (this.loaded.has(webview)) {
+            void webview.postMessage(msg);
+        } else {
+            this.pendingFor.set(webview, [...(this.pendingFor.get(webview) ?? []), msg]);
         }
     }
 
@@ -708,20 +738,27 @@ export class ChatPanel extends BrokspaceWebview {
         this.sendPrompt(prompt);
     }
 
-    private sendPrompt(prompt?: string): void {
+    private sendPrompt(prompt?: string, route?: Route): void {
         // A page that is still loading gets the turn with the conversation once it is ready.
         if (prompt?.trim()) {
-            void this.send(prompt);
+            void this.send(prompt, route);
         }
     }
 
-    protected override onReady(): void {
+    protected override onReady(from?: vscode.Webview): void {
         this.post({ type: 'chat/state', turns: this.turns });
         // The stored choices, or a page opened later (after a restart) would start the checklist from nothing.
         this.postOnboarding();
         this.postContext();
         this.postEditor();
         void this.postLevel();
+        // The editor tab was opened by a command that also asked for the message box.
+        if (from) {
+            this.loaded.add(from);
+            for (const pending of this.pendingFor.get(from)?.splice(0) ?? []) {
+                void from.postMessage(pending);
+            }
+        }
     }
 
     /** The guided first run: only the user's choices are stored, the rest comes from brok's state. */
@@ -782,7 +819,7 @@ export class ChatPanel extends BrokspaceWebview {
     protected override onOtherMessage(msg: WebviewMessage): void {
         switch (msg.type) {
             case 'chat/send':
-                void this.send(msg.text);
+                void this.send(msg.text, isRoute(msg.route) ? msg.route : undefined);
                 return;
             case 'context/add':
                 void this.addContext(msg.source);
@@ -826,8 +863,16 @@ export class ChatPanel extends BrokspaceWebview {
     /** Every action that changes something goes through here. */
     protected readonly gate = new ApprovalGate();
 
-    /** `/search` and `/remember`: answered here, without the LLM. */
-    protected async runLocal(local: LocalCommand, sink: AnswerSink, activity: Activity): Promise<Answered> {
+    /** Only the newest search of the Assistant runs: Stop, or a new chat, ends the brok process of the one before. */
+    protected readonly searches = new Latest();
+
+    /** `/search`, a message sent by Search, and `/remember`: answered here, without the LLM. */
+    protected async runLocal(
+        local: LocalCommand,
+        sink: AnswerSink,
+        activity: Activity,
+        token: vscode.CancellationToken,
+    ): Promise<Answered> {
         const root = this.model.root;
         if (!root || !this.model.ready) {
             throw new Error(t('Set up Brokspace in this folder first: Brokspace: Set Up Workspace.'));
@@ -860,13 +905,33 @@ export class ChatPanel extends BrokspaceWebview {
             return { text, local: true };
         }
         sink.progress(t('Searching the index…'));
-        const hits = await this.model.brok.search(root, local.argument, 10);
-        const text = hits.length ? t('Found in the index:') : t('No results. Try other words, or check that the index is up to date.');
-        sink.markdown(text);
-        return { text, done: { sources: hits.map(sourceOf) }, local: true };
+        const signal = this.searches.next();
+        const stop = token.onCancellationRequested(() => this.searches.cancel());
+        try {
+            const hits = await this.model.brok.search(root, local.argument, SEARCH_LIMIT, signal);
+            const text = hits.length
+                ? hits.length === 1
+                    ? t('1 result in the index')
+                    : t('{0} results in the index', hits.length)
+                : t('No results. Try other words, or check that the index is up to date.');
+            sink.markdown(text);
+            return { text, done: { sources: hits.map(sourceOf) }, local: true };
+        } catch (error) {
+            if (error instanceof CancelledError || token.isCancellationRequested) {
+                return { text: '', local: true };
+            }
+            throw error;
+        } finally {
+            stop.dispose();
+        }
     }
 
-    protected async send(text: string): Promise<void> {
+    /**
+     * One message of the composer. `route` says what to do with it when it is
+     * not a slash command: answer it with the LLM (`ask`), list what the index
+     * finds (`search`), or let the Assistant pick (`auto`).
+     */
+    protected async send(text: string, route: Route = 'auto'): Promise<void> {
         if (this.running || !text.trim()) {
             return;
         }
@@ -877,7 +942,11 @@ export class ChatPanel extends BrokspaceWebview {
                 { role: 'assistant' as const, content: turn.answer },
             ]);
         const request = parseRequest(text, history);
-        const local = parseLocalCommand(text);
+        const llm = !!this.model.ready?.status.llm?.model;
+        // A slash command is what it says; anything else goes where the route (or, on auto, the words) say.
+        const routed = isCommand(text) ? undefined : route === 'auto' ? chooseRoute(text, llm) : route;
+        const local: LocalCommand | undefined =
+            parseLocalCommand(text) ?? (routed === 'search' ? { command: 'search', argument: text.trim() } : undefined);
         const level = parseLevelCommand(text);
         if ((request.kind === 'ask' || request.kind === 'skill') && this.levelOverride) {
             request.collaboration = this.levelOverride;
@@ -890,6 +959,8 @@ export class ChatPanel extends BrokspaceWebview {
             answer: '',
             sources: [],
             steps: activity.steps,
+            // The Assistant chose, and the other choice would have worked: the turn offers it.
+            auto: routed !== undefined && route === 'auto' && llm ? true : undefined,
         };
         if (request.kind === 'ask' && !local && !level && this.attached.length) {
             // Questions only: a review or a skill works from the repository, so the chips stay for the next question.
@@ -923,7 +994,7 @@ export class ChatPanel extends BrokspaceWebview {
             const result = level
                 ? await this.runLevel(text, sink)
                 : local
-                  ? await this.runLocal(local, sink, activity)
+                  ? await this.runLocal(local, sink, activity, running.token)
                   : await answer(this.model, request, sink, running.token);
             activity.finish(running.token.isCancellationRequested ? 'cancelled' : 'done', {
                 resources: (result.done?.sources ?? []).map(cite),
