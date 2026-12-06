@@ -566,7 +566,7 @@ def assistant_layout(editor, user):
         for width in (300, 500, 900):
             editor.resize(width)
             frame = editor.open_chat()
-            frame.locator(".bk-markdown table").scroll_into_view_if_needed()
+            frame.locator(".bk-markdown pre").scroll_into_view_if_needed()
             time.sleep(1)
             shot(page, f"layout-{tone}-{width}")
             measure(frame, f"at {width}px ({theme})")
@@ -576,7 +576,11 @@ def assistant_layout(editor, user):
     tab = until(lambda: next((f for f in editor.frames() if not f.locator(".bk-workspace-tab").count()), None), 20)
     check("the Assistant opens in an editor tab", tab)
     if tab:
-        page.keyboard.press(HIDE)
+        # One editor group and no side bars: the whole window.
+        editor.command("View: Single Column Editor Layout")
+        bars = ["Control+b", "Control+Alt+b"] if SECONDARY else ["Control+b"]
+        for key in bars:
+            page.keyboard.press(key)
         time.sleep(1)
         box = tab.locator(".bk-composer textarea").first
         box.fill("how are sessions checked?")
@@ -587,7 +591,8 @@ def assistant_layout(editor, user):
         wide = tab.evaluate("innerWidth")
         check("the editor tab is wide", wide > 900, wide)
         measure(tab, "in an editor tab")
-        page.keyboard.press(HIDE)
+        for key in bars:
+            page.keyboard.press(key)
         page.keyboard.press("Control+w")
         time.sleep(1)
     settings.write_text(json.dumps(base))
