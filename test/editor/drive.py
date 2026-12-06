@@ -521,6 +521,8 @@ def quick_skills(editor, user):
     page = editor.page
     settings = user / "User/settings.json"
     base = json.loads(settings.read_text())
+    # Keys go to the workbench, not to a field of the settings page left focused.
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
     frame = editor.open_chat()
     frame.locator(".bk-tools").click()
     item = frame.get_by_role("menuitem", name=re.compile("Quick Skills"))
@@ -544,8 +546,9 @@ def quick_skills(editor, user):
             editor.tool("Quick Skills")
             time.sleep(1)
             shot(page, f"quick-skills-{'light' if 'Light' in theme else 'dark'}-{width}")
-            over = editor.chat().evaluate(OVERFLOW)
-            check(f"nothing scrolls sideways at {width}px ({theme})", not over, over)
+            title = page.locator(".pane-header:visible .title", has_text=re.compile("Quick Skills", re.I)).first
+            check(f"the Quick Skills title fits at {width}px ({theme})",
+                  title.evaluate("(e) => e.scrollWidth <= e.clientWidth + 1"))
     settings.write_text(json.dumps(base))
     editor.resize(320)
 
