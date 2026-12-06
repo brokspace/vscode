@@ -44,6 +44,11 @@ export type Page = 'settings' | 'chat' | 'workspace';
 
 export type SettingsSection = 'overview' | 'model' | 'search' | 'memory' | 'links' | 'agents' | 'diagnostics' | 'report';
 
+/** Diagnostics holds the bug report: `report`, or a bug to fill in, opens it. */
+export function isDiagnostics(section: SettingsSection, options: ShowOptions = {}): boolean {
+    return section === 'diagnostics' || section === 'report' || !!options.bug;
+}
+
 export interface ShowOptions {
     addLink?: boolean;
     addMemory?: boolean;

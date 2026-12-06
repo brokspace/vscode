@@ -411,6 +411,8 @@ def header(editor):
 def sidebar(editor):
     """No Overview or Memory views; Link a Workspace opens its form; Diagnostics is a tab with the bug report (#159)."""
     page = editor.page
+    # Keys go to the workbench, not to a field of the settings page left focused.
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
     frame = editor.open_chat()
     headers = page.locator(".pane-header:visible").all_inner_texts()
     check("the Overview and Memory views are gone",
@@ -460,7 +462,12 @@ def sidebar_looks(editor, user):
             time.sleep(0.5)
             shot(page, f"sidebar-report-{tone}-{width}")
             over = frame.evaluate(OVERFLOW)
-            check(f"Diagnostics scrolls no sideways at {width}px ({theme})", not over, over)
+            wide = frame.evaluate("""() => { const p = document.getElementById('bk-panel-diagnostics');
+                const edge = p.getBoundingClientRect().left + p.clientWidth;
+                return [...p.querySelectorAll('*')]
+                .filter((e) => e.getBoundingClientRect().right > edge + 1 || (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX === "visible"))
+                .slice(-4).map((e) => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().width)}`); }""")
+            check(f"Diagnostics scrolls no sideways at {width}px ({theme})", not over, [over, wide])
             clipped = frame.locator(".bk-workspace-tab").evaluate_all(
                 "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 10 || r.right > innerWidth; }).length")
             check(f"no side bar tab is clipped at {width}px ({theme})", clipped == 0, clipped)

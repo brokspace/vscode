@@ -394,6 +394,8 @@
 .bk-tile-label {
     color: var(--theia-descriptionForeground);
     font-size: var(--theia-ui-font-size0);
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .bk-tile-value {
@@ -662,6 +664,7 @@
 }
 
 .bk-check-fix {
+    box-sizing: border-box;
     align-self: flex-start;
     max-width: 100%;
     overflow: hidden;
@@ -762,4 +765,49 @@
 
 .bk-settings-nav[hidden] {
     display: none;
+}
+
+/* A narrow side bar: long labels and option texts wrap instead of widening the page. */
+.bk-settings-main .bk-props {
+    grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+}
+
+.bk-settings-main .bk-props dt {
+    overflow-wrap: anywhere;
+}
+
+.bk-draft .theia-select {
+    min-width: 0;
+    max-width: 100%;
+}
+
+@container (max-width: 300px) {
+    .bk-check-row {
+        flex-wrap: wrap;
+    }
+
+    .bk-check-name {
+        flex: 1;
+        width: auto;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .bk-check-detail {
+        flex-basis: 100%;
+    }
+
+    .bk-group-head {
+        flex-wrap: wrap;
+    }
+
+    .bk-group-head > * {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .bk-settings-header h1 {
+        font-size: calc(var(--theia-ui-font-size1) * 1.25);
+        overflow-wrap: anywhere;
+    }
 }

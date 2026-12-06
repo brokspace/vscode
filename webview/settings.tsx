@@ -18,7 +18,7 @@ import type {
     StatsSummary,
 } from '../src/core/protocol';
 import { firstLine, formatMs, rename, retarget } from '../src/core/text';
-import type { McpStatus, SettingsSection, ShowOptions } from '../src/webview-protocol';
+import { isDiagnostics, type McpStatus, type SettingsSection, type ShowOptions } from '../src/webview-protocol';
 import { codicon, type Host, t } from './host';
 import { mcpText } from './mcp';
 
@@ -40,11 +40,6 @@ const DIAGNOSTICS: { id: SettingsSection; icon: string } = { id: 'diagnostics', 
  * tabs of their own.
  */
 export type SettingsScope = 'all' | 'settings' | 'diagnostics';
-
-/** Diagnostics holds the bug report: `report`, or a bug to fill in, opens it. */
-export function isDiagnostics(section: SettingsSection, options: ShowOptions = {}): boolean {
-    return section === 'diagnostics' || section === 'report' || !!options.bug;
-}
 
 const MEMORY_KINDS: MemoryKind[] = ['note', 'decision', 'fact', 'handoff', 'session'];
 
@@ -148,11 +143,19 @@ export class SettingsApp extends React.Component<{ host: Host; scope?: SettingsS
     }
 
     /** Scrolls a form into view once it is drawn and puts the focus in its first field. */
-    protected reveal(id: string, focus: string): void {
-        requestAnimationFrame(() => {
-            document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-            document.querySelector<HTMLElement>(`[data-reveal="${focus}"]`)?.focus({ preventScroll: true });
-        });
+    protected reveal(id: string, focus: string, tries = 20): void {
+        // The tab holding the form may still be hidden for a moment: try again until it is drawn.
+        setTimeout(() => {
+            const field = document.querySelector<HTMLElement>(`[data-reveal="${focus}"]`);
+            if (!field?.offsetParent) {
+                if (tries > 0) {
+                    this.reveal(id, focus, tries - 1);
+                }
+                return;
+            }
+            document.getElementById(id)?.scrollIntoView({ block: 'start' });
+            field.focus({ preventScroll: true });
+        }, 50);
     }
 
     protected async loadConfig(): Promise<void> {

@@ -1,12 +1,12 @@
 // Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 import * as React from 'react';
-import type { SettingsSection } from '../src/webview-protocol';
+import { isDiagnostics, type SettingsSection } from '../src/webview-protocol';
 import { AssistantIcon } from './assistanticon';
 import { ChatApp } from './chat';
 import { HistoryApp } from './history';
 import { codicon, type Host, t } from './host';
-import { isDiagnostics, SettingsApp } from './settings';
+import { SettingsApp } from './settings';
 
 type View = 'chat' | 'history' | 'settings' | 'diagnostics';
 

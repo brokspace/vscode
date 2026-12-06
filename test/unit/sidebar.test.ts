@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
 import { localCommand } from '../../src/core/layout';
-import { isDiagnostics } from '../../webview/settings';
+import { isDiagnostics } from '../../src/webview-protocol';
 
 // The side bar without Overview and Memory, Diagnostics with the bug report (#159).
 const root = path.resolve(__dirname, '..', '..', '..');
