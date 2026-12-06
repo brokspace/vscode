@@ -10,6 +10,7 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `shard.json` files are checked against the shard manifest schema from brok-sdk, bundled with the extension so it works offline: wrong fields are underlined and listed in Problems, with completions and hover text from the schema ([#152](https://github.com/brokspace/vscode/issues/152)). `brok.yml` follows once brok publishes its schema.
 - A Brokspace icon at the top right of every open file, and **Brokspace: Open Brokspace**, open the chat in the Secondary Side Bar (in the Activity Bar before VS Code 1.106), even when that bar is hidden ([#118](https://github.com/brokspace/vscode/issues/118)). The status bar item opens the chat the same way. An editor that has neither shows the chat in an editor tab instead of failing.
 - **Brokspace: Import Skill…**, in the Command Palette and on the Skills view, imports your own Agent Skills from a folder, a `.zip`, a single `SKILL.md` or a git URL into this workspace's `.brokspace/skills/`, through `brok skill import` (brok 0.20 or newer). It lists what it found, asks before replacing a workspace skill or overriding a built-in one, and offers **Reveal** when done. Archives with paths leaving the folder, links, encryption or more than 20 MB are refused, and nothing in a skill is run.
 

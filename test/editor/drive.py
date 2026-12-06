@@ -107,6 +107,8 @@ def workspace(root, env, model_port):
     (ws / "src").mkdir(parents=True)
     (ws / "src/main.py").write_text("from auth import check_session\n")
     (ws / "src/auth.py").write_text("def check_session(request):\n    return True\n")
+    # A shard manifest with a name the schema refuses (brokspace/vscode#152).
+    (ws / "shard.json").write_text('{\n  "name": "Bad Name",\n  "version": "0.1.0"\n}\n')
     git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid"]
     for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "init"]):
         subprocess.run(git + args, cwd=ws, env=env, check=True)
@@ -228,8 +230,28 @@ def editor_button(editor):
     shot(page, "editor-button-opened")
 
 
+def shard_schema(editor):
+    """shard.json is checked against the bundled shard manifest schema (brokspace/vscode#152)."""
+    page = editor.page
+    page.keyboard.press("Control+p")
+    page.keyboard.type("shard.json")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    squiggle = page.locator(".monaco-editor .squiggly-warning, .monaco-editor .squiggly-error")
+    check("a wrong shard.json name is underlined", until(lambda: squiggle.count(), 20))
+    page.keyboard.press("Control+Shift+m")
+    problems = page.locator(".markers-panel")
+    check("the problem names the schema pattern",
+          until(lambda: problems.count() and "pattern" in problems.first.inner_text(), 15),
+          problems.first.inner_text() if problems.count() else "")
+    shot(page, "shard-schema")
+    page.keyboard.press("Control+Shift+m")
+    page.keyboard.press("Control+w")
+
+
 def checks(editor):
     page = editor.page
+    shard_schema(editor)
     editor_button(editor)
     editor.open_chat()
     editor.open_chat()
