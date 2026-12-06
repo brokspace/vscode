@@ -306,12 +306,19 @@
     border: 1px solid color-mix(in srgb, var(--bk-accent, var(--theia-focusBorder)) 40%, transparent);
 }
 
+.bk-banner {
+    flex-wrap: wrap;
+}
+
 .bk-banner > span:nth-child(2) {
-    flex: 1;
+    flex: 1 1 120px;
+    min-width: 0;
 }
 
 .bk-banner .theia-button {
     margin: 0;
+    max-width: 100%;
+    white-space: normal;
 }
 
 .bk-banner-error {
@@ -810,4 +817,92 @@
         font-size: calc(var(--theia-ui-font-size1) * 1.25);
         overflow-wrap: anywhere;
     }
+/* Coding Agents: lists of servers and export results, the export progress. */
+.bk-rows {
+    list-style: none;
+    margin: var(--bk-space-1, 4px) 0 0;
+    padding: 0;
+}
+
+.bk-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--bk-space-1, 4px) var(--bk-space-2, 8px);
+    padding: var(--bk-space-1, 4px) 0;
+}
+
+.bk-row-main {
+    flex: 1 1 160px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-wrap: anywhere;
+}
+
+.bk-row-title {
+    font-weight: 500;
+}
+
+.bk-export,
+.bk-manual {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--bk-space-2, 8px);
+    margin-top: var(--bk-space-2, 8px);
+}
+
+.bk-export {
+    align-items: stretch;
+}
+
+.bk-snippet {
+    margin: 0;
+    padding: var(--bk-space-2, 8px);
+    max-width: 100%;
+    box-sizing: border-box;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: color-mix(in srgb, var(--theia-foreground) 6%, transparent);
+    border-radius: 4px;
+}
+
+.bk-meter {
+    height: 4px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--theia-foreground) 12%, transparent);
+    overflow: hidden;
+}
+
+.bk-meter-bar {
+    height: 100%;
+    background: var(--bk-accent, var(--theia-focusBorder));
+    transition: width 0.2s ease;
+}
+
+.bk-setting-control.bk-buttons {
+    flex-wrap: wrap;
+}
+
+/* Narrow side bars: a group's title and its buttons wrap instead of overflowing. */
+.bk-group-head {
+    flex-wrap: wrap;
+}
+
+.bk-group-title {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.bk-setting-label .bk-badge,
+.bk-row .bk-badge {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+.bk-settings-group .theia-button {
+    max-width: 100%;
+    white-space: normal;
 }

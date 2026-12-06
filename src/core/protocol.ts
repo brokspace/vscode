@@ -294,7 +294,9 @@ export interface BrokConfig {
     embeddings: { enabled: boolean; model: string; variant: string; dimensions: number; device: string; batch_size: number };
     search: { limit: number; cold_weight: number; link_weight: number };
     memory: { enabled: boolean; sessions: boolean; global: boolean };
-    llm: { default: string; providers: Record<string, LlmProvider> };
+    llm: { default: string; providers: Record<string, LlmProvider>; roles?: Record<string, string> };
+    /** `skills.export`: Quick Skill folder per code agent (brok#444). */
+    skills?: { export?: Record<string, string> };
     [section: string]: unknown;
 }
 
@@ -311,3 +313,67 @@ export interface CommandResult {
     stdout: string;
     stderr: string;
 }
+
+/** One code agent in `brok setup agents --status --json` (brok#443). */
+export interface AgentStatus {
+    id: string;
+    name: string;
+    detected: boolean;
+    /** `null` when brok cannot tell: the agent keeps MCP servers in user settings (Codex). */
+    connected: boolean | null;
+    config_path: string | null;
+    mcp: boolean;
+    skills_dir: string | null;
+    skills: number;
+}
+
+/** What to do by hand, for an agent whose MCP servers live in user settings (Codex). */
+export interface AgentManual {
+    file: string;
+    snippet?: string;
+    remove?: string;
+}
+
+/** `brok setup agents --enable <id> --json`. */
+export interface AgentEnabled {
+    id: string;
+    status: AgentStatus | null;
+    manual: AgentManual | null;
+}
+
+/** `brok setup agents --disable <id> --json`. */
+export interface AgentDisabled {
+    id: string;
+    removed: { mcp: string | null; skills: number; skills_left: number };
+    manual: AgentManual | null;
+}
+
+/** An MCP server declared in one of the workspace's agent configs. */
+export interface DeclaredServer {
+    name: string;
+    source: string;
+    transport: string;
+    brok: boolean;
+    status: 'available' | 'missing' | 'unchecked' | 'unparsed' | string;
+}
+
+/** `brok mcp status --json`. */
+export interface McpServers {
+    brok: { startable: boolean; command: string; on_path: boolean; workspace: boolean; daemon: boolean };
+    servers: DeclaredServer[];
+}
+
+/** What one agent's folder received from `brok skill export --json`. */
+export interface ExportSummary {
+    agent: string;
+    dir: string;
+    shared_with?: string[];
+    exported: string[];
+    skipped: { skill: string; reason: string }[];
+    errors: { skill: string | null; error: string }[];
+}
+
+/** One line of `brok skill export --json`. */
+export type ExportEvent =
+    | { type: 'progress'; agent: string; skill: string; index: number; total: number }
+    | ({ type: 'summary' } & ExportSummary);

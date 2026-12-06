@@ -10,7 +10,7 @@ import type { ActivityStep } from './core/activity';
 import type { LevelState } from './core/levels';
 import type { Progress, StepId } from './core/onboarding';
 import type { TaskDetail } from './core/progress';
-import type { BrokInfo, BrokStatus, BugInput, Memory, SourceRef } from './core/protocol';
+import type { BrokInfo, BrokStatus, BugInput, ExportEvent, Memory, SourceRef } from './core/protocol';
 
 export type BrokspaceState =
     | { kind: 'loading' }
@@ -115,6 +115,8 @@ export type HostMessage =
     | { type: 'memories'; memories: Memory[]; loaded: boolean; error?: string }
     | { type: 'rpc'; id: number; result?: unknown; error?: string }
     | { type: 'show'; section: SettingsSection; options: ShowOptions }
+    /** A line of `brok skill export --json`, while the settings page exports. */
+    | { type: 'agents/export'; event: ExportEvent }
     | { type: 'context/state'; items: ContextChip[]; limit: number }
     | { type: 'editor/state'; file?: string; selection: boolean; sendWith: 'enter' | 'ctrlEnter' }
     | { type: 'chat/state'; turns: ChatTurn[] }

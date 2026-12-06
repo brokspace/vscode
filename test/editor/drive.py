@@ -717,6 +717,101 @@ def quick_skills(editor, user):
     editor.resize(320)
 
 
+def code_agents(editor, ws, user):
+    """Settings > Coding Agents: MCP status, agent connections, Quick Skill export and shard models (#163)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    editor.resize(520)
+    frame = editor.settings("Coding agents")
+    for words in ("Brokspace MCP server", "Connect Coding Agents",
+                  "Export Quick Skills to Coding Agents", "Claude Code", "Codex"):
+        check(f"Coding Agents shows {words}", until(lambda: words in editor.text(), 20), editor.text()[:300])
+    # Released brok may predate `setup agents --status` (brok#443): then the page says so, and
+    # the live flows below need a newer brok.
+    probe = subprocess.run([str(ws.parent / "bin" / "brok"), "setup", "agents", "--status", "--json"], cwd=ws, capture_output=True)
+    if probe.returncode != 0:
+        check("an older brok is named, not its usage text",
+              until(lambda: "needs a newer brok" in editor.text(), 20), editor.text()[:400])
+        shot(page, "code-agents-older-brok")
+        settings.write_text(json.dumps(base))
+        editor.resize(320)
+        return
+    check("Coding Agents lists the MCP servers in this workspace",
+          until(lambda: "MCP servers in this workspace" in editor.text(), 20), editor.text()[:300])
+    check("the brok MCP server is startable here",
+          until(lambda: "Code agents can start it here" in editor.text(), 20), editor.text()[:300])
+    connect = frame.get_by_role("button", name="Connect Claude Code")
+    check("Claude Code can be connected", until(lambda: connect.count(), 15))
+    connect.click()
+    mcp = ws / ".mcp.json"
+    check("Connect writes the brokspace MCP entry",
+          until(lambda: mcp.is_file() and "brokspace" in mcp.read_text(), 30))
+    row = frame.locator('[data-agent="claude"]')
+    check("the row says Connected", until(lambda: "Connected" in row.inner_text(), 20), row.inner_text())
+    check("the declared server is listed",
+          until(lambda: ".mcp.json · stdio" in editor.text(), 20), editor.text()[:400])
+    shot(page, "code-agents-connected")
+    dialog = page.locator(".monaco-dialog-box")
+    frame.get_by_role("button", name="Disconnect Claude Code").click()
+    check("Disconnect asks first and names the MCP entry",
+          until(lambda: dialog.is_visible() and "brok MCP entry in .mcp.json" in dialog.inner_text(), 20),
+          dialog.inner_text() if dialog.count() else "")
+    shot(page, "code-agents-disconnect-confirm")
+    dialog.get_by_role("button", name="Cancel").click()
+    time.sleep(2)
+    check("Cancel keeps the brokspace entry", "brokspace" in mcp.read_text())
+    frame.get_by_role("button", name="Disconnect Claude Code").click()
+    check("the question comes back", until(lambda: dialog.is_visible(), 20))
+    dialog.get_by_role("button", name="Disconnect").click()
+    check("Disconnect removes only the brokspace entry",
+          until(lambda: mcp.is_file() and "brokspace" not in mcp.read_text(), 30))
+    check("the row says Not connected", until(lambda: "Not connected" in row.inner_text(), 20), row.inner_text())
+    frame.locator(".bk-group-head", has_text="Export Quick Skills").get_by_role("button", name="Export").click()
+    check("Export shows where the Quick Skills went",
+          until(lambda: frame.get_by_label("Where the Quick Skills went").count(), 60), editor.text()[-400:])
+    check("the Quick Skills are in .claude/skills", (ws / ".claude/skills").is_dir())
+    shot(page, "code-agents-exported")
+    frame.get_by_role("button", name="Add Destination").click()
+    frame.get_by_label("Agent id").fill("My Bot")
+    check("a bad agent id is flagged on the input",
+          until(lambda: frame.get_by_label("Agent id").get_attribute("aria-invalid") == "true", 10)
+          and frame.get_by_role("alert").filter(has_text="lowercase letters").count() == 1)
+    frame.get_by_label("Agent id").fill("my-bot")
+    frame.get_by_label("Folder", exact=True).fill("tools/my-bot")
+    frame.get_by_role("button", name="Add", exact=True).click()
+    check("a custom destination is saved in brok.yml",
+          until(lambda: "my-bot: tools/my-bot" in (ws / ".brokspace/brok.yml").read_text(), 20))
+    check("the custom destination is listed", until(lambda: frame.locator('[data-destination="my-bot"]').count(), 15))
+    frame.get_by_role("button", name="Remove my-bot").click()
+    check("Remove takes it out of brok.yml",
+          until(lambda: "my-bot" not in (ws / ".brokspace/brok.yml").read_text(), 20))
+    check("the Shards part is there", "Agents that run on this machine" in editor.text())
+    for theme in ("Default Dark Modern", "Default Light Modern"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        for width in (170, 520):
+            editor.resize(width)
+            frame = editor.chat()
+            frame.locator(".bk-settings-main, body").first.evaluate("(e) => e.scrollTo(0, 0)")
+            time.sleep(1)
+            over = frame.evaluate(OVERFLOW)
+            wide = frame.evaluate("document.documentElement.scrollWidth > innerWidth + 1")
+            culprits = frame.evaluate("""() => { const p = document.querySelector('.bk-workspace-settings');
+                const edge = p ? p.getBoundingClientRect().left + p.clientWidth : innerWidth;
+                return [...document.querySelectorAll('.bk-workspace-settings *')]
+                .filter((e) => e.getBoundingClientRect().right > edge + 1).slice(-6)
+                .map((e) => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`); }""")
+            check(f"Coding Agents fits at {width}px ({theme})", not over and not wide and not culprits, (over, wide, culprits))
+            name = f"code-agents-{'light' if 'Light' in theme else 'dark'}-{width}"
+            shot(page, name)
+            frame.locator(".bk-settings-group", has_text="Export Quick Skills").first.scroll_into_view_if_needed()
+            shot(page, f"{name}-export")
+    settings.write_text(json.dumps(base))
+    editor.resize(320)
+
+
 def main():
     print(f"VS Code {VERSION} ({'Secondary Side Bar' if SECONDARY else 'Activity Bar'})", flush=True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
@@ -783,6 +878,7 @@ def main():
                 sidebar_looks(Editor(page), user)
                 quick_skills(Editor(page), user)
                 header_looks(Editor(page), user)
+                code_agents(Editor(page), ws, user)
             except Exception as error:
                 check("the run finished", False, error)
             if failures:

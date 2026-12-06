@@ -2,16 +2,34 @@
 // Ported from Brokspace IDE's settings widget (brokspace/ide).
 
 import * as React from 'react';
+import {
+    type AgentState,
+    agentState,
+    applyExport,
+    destinations,
+    type ExportState,
+    needsOutsideConsent,
+    shardRoleKey,
+    shardRolesUnsupported,
+    startExport,
+    validAgentId,
+} from '../src/core/agents';
 import { memoryScopes } from '../src/core/isolation';
 import type {
+    AgentDisabled,
+    AgentEnabled,
+    AgentManual,
+    AgentStatus,
     BrokConfig,
     BugInput,
     BugRepo,
     BugReport,
     DoctorCheck,
+    ExportSummary,
     LinkInput,
     LinkStatus,
     LlmProvider,
+    McpServers,
     Memory,
     MemoryKind,
     MemoryScope,
@@ -87,6 +105,13 @@ export class SettingsApp extends React.Component<{
     override componentDidMount(): void {
         let wasReady = this.host.state.kind === 'ready';
         this.unsubscribe = this.host.on((msg) => {
+            if (msg.type === 'agents/export') {
+                if (this.exporting?.running) {
+                    this.exporting = applyExport(this.exporting, msg.event);
+                    this.update();
+                }
+                return;
+            }
             if (msg.type === 'show') {
                 if (this.accepts(msg.section, msg.options)) {
                     this.showSection(msg.section, msg.options);
@@ -132,6 +157,8 @@ export class SettingsApp extends React.Component<{
         this.section = isDiagnostics(section, options) ? 'diagnostics' : section;
         if (section === 'agents') {
             this.mcp = undefined;
+            this.agents = undefined;
+            this.agentsError = undefined;
         }
         if (options.addLink) {
             this.linkDraft.open = true;
@@ -905,69 +932,613 @@ export class SettingsApp extends React.Component<{
         });
     }
 
+    /** Coding Agents: read from brok when the section is shown and after each change. */
+    protected agents: AgentStatus[] | undefined;
+    protected agentsError: string | undefined;
+    protected servers: McpServers | undefined;
+    protected serversError: string | undefined;
+    /** Agent id -> what its last enable or disable left to do or know. */
+    protected agentNotes = new Map<string, { manual?: AgentManual | null; skillsLeft?: number; error?: string }>();
+    protected exporting: ExportState | undefined;
+    protected newDestination: { id: string; dir: string } | undefined;
+
+    protected loadAgents(): void {
+        this.busy.add('agents');
+        void Promise.allSettled([this.host.rpc<AgentStatus[]>('agentStatus'), this.host.rpc<McpServers>('mcpServers')]).then(
+            ([agents, servers]) => {
+                this.busy.delete('agents');
+                this.agents = agents.status === 'fulfilled' ? agents.value : undefined;
+                this.agentsError = agents.status === 'rejected' ? agentsFailure(agents.reason) : undefined;
+                this.servers = servers.status === 'fulfilled' ? servers.value : undefined;
+                this.serversError = servers.status === 'rejected' ? agentsFailure(servers.reason) : undefined;
+                this.update();
+            },
+        );
+    }
+
+    protected async toggleAgent(agent: AgentStatus, enable: boolean): Promise<void> {
+        if (!enable && !(await this.confirmDisconnect(agent))) {
+            return;
+        }
+        const key = `agent:${agent.id}`;
+        this.busy.add(key);
+        this.agentNotes.delete(agent.id);
+        this.update();
+        try {
+            if (enable) {
+                const done = await this.host.rpc<AgentEnabled>('enableAgent', agent.id);
+                this.agentNotes.set(agent.id, { manual: done.manual });
+            } else {
+                const done = await this.host.rpc<AgentDisabled>('disableAgent', agent.id);
+                this.agentNotes.set(agent.id, { manual: done.manual, skillsLeft: done.removed.skills_left });
+            }
+        } catch (error) {
+            this.agentNotes.set(agent.id, { error: message(error) });
+        } finally {
+            this.busy.delete(key);
+            this.loadAgents();
+        }
+    }
+
+    /** Disconnecting deletes files from the agent's folders: name them and ask first. */
+    protected confirmDisconnect(agent: AgentStatus): Promise<boolean> {
+        const parts = [
+            ...(agent.mcp ? [t('the brok MCP entry in {0}', agent.config_path ?? agent.name)] : []),
+            ...(agent.skills > 0 && agent.skills_dir ? [t('{0} exported Quick Skills in {1}', agent.skills, agent.skills_dir)] : []),
+        ];
+        const text = parts.length
+            ? t('Disconnect {0}? This removes {1}.', agent.name, parts.join(t(' and ')))
+            : t('Disconnect {0}?', agent.name);
+        return this.host.confirm(text, t('Disconnect'));
+    }
+
+    protected async exportSkills(allowOutside = false): Promise<void> {
+        if (this.exporting?.running) {
+            return;
+        }
+        this.exporting = startExport();
+        this.update();
+        try {
+            const summaries = await this.host.rpc<ExportSummary[]>('exportSkills', allowOutside);
+            this.exporting = { ...this.exporting, running: false, done: 1, current: undefined, summaries };
+        } catch (error) {
+            this.exporting = { ...this.exporting, running: false, current: undefined, error: message(error) };
+        }
+        this.update();
+        this.loadAgents();
+    }
+
+    protected async allowOutside(): Promise<void> {
+        const agree = t('Write There');
+        if (
+            await this.host.confirm(
+                t(
+                    'brok.yml sends Quick Skills to folders outside this workspace. Write there? brok remembers your answer on this machine.',
+                ),
+                agree,
+            )
+        ) {
+            await this.exportSkills(true);
+        }
+    }
+
+    protected async changeDestination(id: string): Promise<void> {
+        const dir = await this.host.rpc<string | undefined>('chooseExportFolder');
+        if (dir) {
+            await this.save(`skills.export.${id}`, dir);
+        }
+    }
+
+    protected editDestination(draft: { id: string; dir: string } | undefined): void {
+        this.newDestination = draft;
+        this.update();
+    }
+
+    protected async addDestination(): Promise<void> {
+        const draft = this.newDestination;
+        if (!draft || !validAgentId(draft.id) || !draft.dir.trim()) {
+            return;
+        }
+        await this.save(`skills.export.${draft.id}`, draft.dir.trim());
+        if (this.feedback.get(`skills.export.${draft.id}`)?.ok) {
+            this.newDestination = undefined;
+            this.update();
+        }
+    }
+
     protected renderAgents(): React.ReactNode {
         if (this.mcp === undefined) {
             this.loadMcp();
         }
+        if (this.agents === undefined && this.agentsError === undefined && !this.busy.has('agents')) {
+            this.loadAgents();
+        }
         const mcp = this.mcp === 'loading' || this.mcp === undefined ? undefined : this.mcp;
-        const action = (icon: string, title: string, text: string, label: string, command: string) => (
+        const refresh = (
+            <button
+                type="button"
+                className="theia-button secondary bk-compact"
+                disabled={this.busy.has('agents')}
+                onClick={() => {
+                    this.mcp = undefined;
+                    this.loadAgents();
+                }}
+            >
+                <span className={codicon('refresh')} aria-hidden="true" /> {t('Refresh')}
+            </button>
+        );
+        return (
+            <>
+                <section className="bk-settings-group" aria-label={t('MCP Server')}>
+                    <div className="bk-group-head">
+                        <span className="bk-group-title">{t('MCP Server')}</span>
+                        <span className="bk-spacer" />
+                        {refresh}
+                    </div>
+                    <div className="bk-setting">
+                        <span className={`bk-setting-icon ${codicon('server')}`} aria-hidden="true" />
+                        <div className="bk-setting-text">
+                            <div className="bk-setting-label">{t('MCP server in this editor')}</div>
+                            <div className="bk-setting-description" role="status">
+                                {mcp ? mcpText(mcp) : t('Loading…')}
+                            </div>
+                        </div>
+                        <div className="bk-setting-control">
+                            <button
+                                type="button"
+                                className="theia-button secondary"
+                                onClick={() => this.run('workbench.action.openSettings', 'brokspace.mcp.enabled')}
+                            >
+                                {t('Change')}
+                            </button>
+                        </div>
+                    </div>
+                    {this.renderBrokMcp()}
+                    {this.renderServers()}
+                </section>
+                {this.renderAgentConnections()}
+                {this.renderExport()}
+                {this.renderShardModels()}
+            </>
+        );
+    }
+
+    protected renderBrokMcp(): React.ReactNode {
+        const brok = this.servers?.brok;
+        const text = brok
+            ? brok.startable
+                ? brok.daemon
+                    ? t('Code agents can start it here; searches reuse the background brok.')
+                    : t('Code agents can start it here. Start Brokspace in the background for faster searches.')
+                : !brok.on_path
+                  ? t('brok is not on PATH, so code agents cannot start it.')
+                  : t('Available once the folder is set up')
+            : (this.serversError ?? t('Loading…'));
+        return (
             <div className="bk-setting">
-                <span className={`bk-setting-icon ${codicon(icon)}`} aria-hidden="true" />
+                <span className={`bk-setting-icon ${codicon(brok?.startable ? 'pass' : 'warning')}`} aria-hidden="true" />
                 <div className="bk-setting-text">
-                    <div className="bk-setting-label">{title}</div>
-                    <div className="bk-setting-description">{text}</div>
-                </div>
-                <div className="bk-setting-control">
-                    <button type="button" className="theia-button secondary" onClick={() => this.run(command)}>
-                        {label}
-                    </button>
+                    <div className="bk-setting-label">
+                        {t('Brokspace MCP server')} {brok && <span className="bk-badge bk-mono">{brok.command}</span>}
+                    </div>
+                    <div className={`bk-setting-description ${this.serversError ? 'bk-warn' : ''}`} role="status">
+                        {text}
+                    </div>
                 </div>
             </div>
         );
+    }
+
+    protected renderServers(): React.ReactNode {
+        const servers = this.servers?.servers;
+        if (!servers) {
+            return undefined;
+        }
         return (
-            <div className="bk-settings-group">
-                <div className="bk-setting">
-                    <span className={`bk-setting-icon ${codicon('server')}`} aria-hidden="true" />
-                    <div className="bk-setting-text">
-                        <div className="bk-setting-label">{t('MCP server in this editor')}</div>
-                        <div className="bk-setting-description" role="status">
-                            {mcp ? mcpText(mcp) : t('Loading…')}
-                        </div>
+            <div className="bk-setting bk-setting-list">
+                <span className={`bk-setting-icon ${codicon('list-unordered')}`} aria-hidden="true" />
+                <div className="bk-setting-text">
+                    <div className="bk-setting-label">{t('MCP servers in this workspace')}</div>
+                    {servers.length === 0 ? (
+                        <div className="bk-setting-description">{t('No agent config in this workspace declares an MCP server.')}</div>
+                    ) : (
+                        <ul className="bk-rows">
+                            {servers.map((server) => (
+                                <li key={`${server.source}:${server.name}`} className="bk-row">
+                                    <span className="bk-row-main">
+                                        <span className="bk-row-title">{server.name || server.source}</span>
+                                        <span className="bk-setting-description bk-mono">
+                                            {server.name ? `${server.source} · ${server.transport}` : server.source}
+                                        </span>
+                                    </span>
+                                    <span
+                                        className={`bk-badge ${server.status === 'missing' || server.status === 'unparsed' ? 'bk-warn' : ''}`}
+                                    >
+                                        {serverStatusText(server.status)}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </div>
+            </div>
+        );
+    }
+
+    protected renderAgentConnections(): React.ReactNode {
+        return (
+            <section className="bk-settings-group" aria-label={t('Connect Coding Agents')}>
+                <div className="bk-group-head">
+                    <span className="bk-group-title">{t('Connect Coding Agents')}</span>
+                    <span className="bk-spacer" />
+                    <button type="button" className="theia-button secondary bk-compact" onClick={() => this.run('brokspace.connectAgents')}>
+                        <span className={codicon('plug')} aria-hidden="true" /> {t('Connect Detected')}
+                    </button>
+                </div>
+                <p className="bk-setting-description">
+                    {t(
+                        'Gives each agent Brokspace search and memory over MCP, plus the Quick Skills. Disconnecting removes only what brok added.',
+                    )}
+                </p>
+                {this.agentsError && (
+                    <p className="bk-warn" role="alert">
+                        {this.agentsError}
+                    </p>
+                )}
+                {!this.agents && !this.agentsError && <div className="bk-muted">{t('Loading…')}</div>}
+                {this.agents?.map((agent) => this.renderAgent(agent))}
+            </section>
+        );
+    }
+
+    protected renderAgent(agent: AgentStatus): React.ReactNode {
+        const state = agentState(agent);
+        const busy = this.busy.has(`agent:${agent.id}`);
+        const note = this.agentNotes.get(agent.id);
+        const sharedSkills = this.agents?.find((a) => a.id === 'agents');
+        const details = [
+            agent.config_path && (agent.mcp ? t('MCP in {0}', agent.config_path) : t('No MCP entry in {0}', agent.config_path)),
+            agent.skills_dir && t('{0} Quick Skills in {1}', agent.skills, agent.skills_dir),
+        ].filter(Boolean);
+        const connected = state === 'connected';
+        return (
+            <div key={agent.id} className="bk-setting" data-agent={agent.id}>
+                <span
+                    className={`bk-setting-icon ${codicon(connected ? 'pass-filled' : state === 'user-settings' ? 'info' : 'circle-large-outline')}`}
+                    aria-hidden="true"
+                />
+                <div className="bk-setting-text">
+                    <div className="bk-setting-label">
+                        {agent.name} <span className={`bk-badge ${connected ? 'bk-badge-accent' : ''}`}>{agentStateText(state)}</span>
                     </div>
-                    <div className="bk-setting-control">
+                    {details.length > 0 && <div className="bk-setting-description bk-mono">{details.join(' · ')}</div>}
+                    {note?.error && (
+                        <div className="bk-warn" role="alert">
+                            {note.error}
+                        </div>
+                    )}
+                    {!!note?.skillsLeft && (
+                        <div className="bk-setting-description" role="status">
+                            {t(
+                                '{0} Quick Skills stay in {1}, which other agents share. Disconnect "{2}" to remove them.',
+                                note.skillsLeft,
+                                sharedSkills?.skills_dir ?? '.agents/skills',
+                                sharedSkills?.name ?? 'agents',
+                            )}
+                        </div>
+                    )}
+                    {note?.manual && this.renderManual(note.manual)}
+                </div>
+                <div className="bk-setting-control">
+                    {state === 'user-settings' ? (
                         <button
                             type="button"
                             className="theia-button secondary"
-                            onClick={() => this.run('workbench.action.openSettings', 'brokspace.mcp.enabled')}
+                            disabled={busy}
+                            onClick={() => void this.toggleAgent(agent, true)}
                         >
-                            {t('Change')}
+                            {t('Show Setup')}
+                        </button>
+                    ) : (
+                        <button
+                            type="button"
+                            className={`theia-button ${connected ? 'secondary' : ''}`}
+                            disabled={busy}
+                            aria-label={connected ? t('Disconnect {0}', agent.name) : t('Connect {0}', agent.name)}
+                            onClick={() => void this.toggleAgent(agent, !connected)}
+                        >
+                            {busy ? t('Working…') : connected ? t('Disconnect') : t('Connect')}
+                        </button>
+                    )}
+                </div>
+            </div>
+        );
+    }
+
+    protected renderManual(manual: AgentManual): React.ReactNode {
+        const text = manual.snippet ?? manual.remove ?? '';
+        return (
+            <div className="bk-manual">
+                <div className="bk-setting-description">
+                    {manual.snippet ? t('Add this to {0} by hand:', manual.file) : t('Remove this from {0} by hand:', manual.file)}
+                </div>
+                <pre className="bk-mono bk-snippet">{text}</pre>
+                <button type="button" className="theia-button secondary bk-compact" onClick={() => void this.host.rpc('copy', text)}>
+                    <span className={codicon('copy')} aria-hidden="true" /> {t('Copy')}
+                </button>
+            </div>
+        );
+    }
+
+    protected renderExport(): React.ReactNode {
+        const config = this.config;
+        const exporting = this.exporting;
+        const list = destinations(config?.skills?.export);
+        const draft = this.newDestination;
+        return (
+            <section className="bk-settings-group" aria-label={t('Export Quick Skills to Coding Agents')}>
+                <div className="bk-group-head">
+                    <span className="bk-group-title">{t('Export Quick Skills to Coding Agents')}</span>
+                    <span className="bk-spacer" />
+                    <button
+                        type="button"
+                        className="theia-button bk-compact"
+                        disabled={exporting?.running}
+                        onClick={() => void this.exportSkills()}
+                    >
+                        <span className={codicon('export')} aria-hidden="true" /> {t('Export')}
+                    </button>
+                </div>
+                {!config && this.loadingConfig()}
+                {config &&
+                    list.map((d) => {
+                        const key = `skills.export.${d.id}`;
+                        const feedback = this.feedback.get(key);
+                        return (
+                            <div key={d.id} className="bk-setting" data-destination={d.id}>
+                                <span className={`bk-setting-icon ${codicon('folder')}`} aria-hidden="true" />
+                                <div className="bk-setting-text">
+                                    <div className="bk-setting-label">
+                                        {agentLabel(d.id)} {d.added && <span className="bk-badge">{t('Custom')}</span>}
+                                    </div>
+                                    <div className="bk-setting-description bk-mono">
+                                        {d.dir}
+                                        {!d.custom && ` (${t('default')})`}
+                                    </div>
+                                    {feedback && <div className={feedback.ok ? 'bk-saved' : 'bk-warn'}>{feedback.text}</div>}
+                                </div>
+                                <div className="bk-setting-control bk-buttons">
+                                    <button
+                                        type="button"
+                                        className="theia-button secondary bk-compact"
+                                        disabled={this.busy.has(key)}
+                                        aria-label={t('Change the folder of {0}', agentLabel(d.id))}
+                                        onClick={() => void this.changeDestination(d.id)}
+                                    >
+                                        {t('Change')}
+                                    </button>
+                                    {d.custom && (
+                                        <button
+                                            type="button"
+                                            className="theia-button secondary bk-compact"
+                                            disabled={this.busy.has(key)}
+                                            aria-label={d.added ? t('Remove {0}', d.id) : t('Reset the folder of {0}', agentLabel(d.id))}
+                                            onClick={() => void this.unset(key)}
+                                        >
+                                            {d.added ? t('Remove') : t('Reset')}
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        );
+                    })}
+                {config && !draft && (
+                    <div className="bk-buttons">
+                        <button
+                            type="button"
+                            className="theia-button secondary bk-compact"
+                            onClick={() => this.editDestination({ id: '', dir: '' })}
+                        >
+                            <span className={codicon('add')} aria-hidden="true" /> {t('Add Destination')}
                         </button>
                     </div>
-                </div>
-                {action(
-                    'plug',
-                    t('Connect coding agents'),
-                    t(
-                        'Gives Claude Code, Cursor, VS Code / Copilot and Codex Brokspace search and memory over MCP, plus the Quick Skills.',
-                    ),
-                    t('Connect'),
-                    'brokspace.connectAgents',
                 )}
-                {action(
-                    'export',
-                    t('Export Quick Skills to Coding Agents'),
-                    t('Copies the Quick Skills to .claude/skills and .agents/skills again, after you add or change one.'),
-                    t('Export'),
-                    'brokspace.exportSkills',
+                {draft && (
+                    <div className="bk-draft">
+                        <label className="bk-field">
+                            <span>{t('Agent id')}</span>
+                            <input
+                                className="theia-input bk-text"
+                                value={draft.id}
+                                aria-invalid={!!draft.id && !validAgentId(draft.id)}
+                                aria-describedby={draft.id && !validAgentId(draft.id) ? 'bk-dest-id-error' : undefined}
+                                placeholder="my-agent"
+                                onChange={(e) => this.editDestination({ ...draft, id: e.target.value.trim() })}
+                            />
+                        </label>
+                        {draft.id && !validAgentId(draft.id) && (
+                            <div className="bk-warn" id="bk-dest-id-error" role="alert">
+                                {t('Use lowercase letters, digits and dashes.')}
+                            </div>
+                        )}
+                        <label className="bk-field">
+                            <span>{t('Folder')}</span>
+                            <input
+                                className="theia-input bk-text"
+                                value={draft.dir}
+                                placeholder="tools/my-agent/skills"
+                                onChange={(e) => this.editDestination({ ...draft, dir: e.target.value })}
+                            />
+                        </label>
+                        {this.feedback.get(`skills.export.${draft.id}`)?.ok === false && (
+                            <div className="bk-warn" role="alert">
+                                {this.feedback.get(`skills.export.${draft.id}`)?.text}
+                            </div>
+                        )}
+                        <div className="bk-buttons">
+                            <button
+                                type="button"
+                                className="theia-button"
+                                disabled={!validAgentId(draft.id) || !draft.dir.trim()}
+                                onClick={() => void this.addDestination()}
+                            >
+                                {t('Add')}
+                            </button>
+                            <button
+                                type="button"
+                                className="theia-button secondary"
+                                onClick={async () => {
+                                    const dir = await this.host.rpc<string | undefined>('chooseExportFolder');
+                                    if (dir) {
+                                        this.editDestination({ ...draft, dir });
+                                    }
+                                }}
+                            >
+                                {t('Choose Folder…')}
+                            </button>
+                            <button type="button" className="theia-button secondary" onClick={() => this.editDestination(undefined)}>
+                                {t('Cancel')}
+                            </button>
+                        </div>
+                    </div>
                 )}
-                {action(
-                    'library',
-                    t('Shards'),
-                    t('Shards add integrations and Quick Skill packs. Manage them in the Brokspace view.'),
-                    t('Manage'),
-                    'brokspace.shards.focus',
+                {exporting && this.renderExportProgress(exporting)}
+            </section>
+        );
+    }
+
+    protected renderExportProgress(exporting: ExportState): React.ReactNode {
+        const percent = Math.round(exporting.done * 100);
+        return (
+            <div className="bk-export" aria-live="polite">
+                {exporting.running && (
+                    <>
+                        <div
+                            className="bk-meter"
+                            role="progressbar"
+                            aria-label={t('Exporting Quick Skills')}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={percent}
+                        >
+                            <div className="bk-meter-bar" style={{ width: `${percent}%` }} />
+                        </div>
+                        <div className="bk-setting-description">
+                            {exporting.current
+                                ? `${agentLabel(exporting.current.agent)}: ${exporting.current.skill}`
+                                : t('Exporting Quick Skills')}
+                        </div>
+                    </>
+                )}
+                {exporting.error && (
+                    <div className="bk-warn" role="alert">
+                        {exporting.error}
+                    </div>
+                )}
+                {!exporting.running && exporting.summaries.length > 0 && (
+                    <ul className="bk-rows" aria-label={t('Where the Quick Skills went')}>
+                        {exporting.summaries.map((s) => (
+                            <li key={s.agent} className="bk-row">
+                                <span className="bk-row-main">
+                                    <span className="bk-row-title">{agentLabel(s.agent)}</span>
+                                    <span className="bk-setting-description bk-mono">{s.dir}</span>
+                                    {s.errors.map((e) => (
+                                        <span key={`${e.skill}:${e.error}`} className="bk-warn">
+                                            {e.skill ? `${e.skill}: ${e.error}` : e.error}
+                                        </span>
+                                    ))}
+                                </span>
+                                <span className={`bk-badge ${s.errors.length ? 'bk-warn' : ''}`}>
+                                    {s.shared_with?.length && !s.exported.length && !s.errors.length
+                                        ? t('shared folder')
+                                        : t('{0} exported · {1} skipped', s.exported.length, s.skipped.length)}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                {!exporting.running && needsOutsideConsent(exporting.summaries) && (
+                    <div className="bk-buttons">
+                        <button type="button" className="theia-button secondary" onClick={() => void this.allowOutside()}>
+                            {t('Write Outside the Workspace…')}
+                        </button>
+                    </div>
                 )}
             </div>
+        );
+    }
+
+    protected renderShardModels(): React.ReactNode {
+        const shards = (this.host.state.kind === 'ready' ? (this.host.state.status.shards ?? []) : []).filter(
+            (shard) => shard.state !== 'skills',
+        );
+        const config = this.config;
+        const providers = Object.keys(config?.llm.providers ?? {});
+        return (
+            <section className="bk-settings-group" aria-label={t('Shards')}>
+                <div className="bk-group-head">
+                    <span className="bk-group-title">{t('Shards')}</span>
+                    <span className="bk-spacer" />
+                    <button type="button" className="theia-button secondary bk-compact" onClick={() => this.run('brokspace.shards.focus')}>
+                        {t('Manage')}
+                    </button>
+                </div>
+                <p className="bk-setting-description">
+                    {t(
+                        'Agents that run on this machine for this workspace. Each uses the default model unless you pick another from AI Models.',
+                    )}
+                </p>
+                {shards.length === 0 && <div className="bk-muted">{t('No shard with an agent is installed.')}</div>}
+                {config &&
+                    shards.map((shard) => {
+                        const key = shardRoleKey(shard.name);
+                        const value = config.llm.roles?.[`shard:${shard.name}`] ?? '';
+                        const feedback = this.feedback.get(key);
+                        const id = `bk-shard-model-${shard.name}`;
+                        return (
+                            <div key={shard.name} className="bk-setting" data-shard={shard.name}>
+                                <span className={`bk-setting-icon ${codicon('extensions')}`} aria-hidden="true" />
+                                <div className="bk-setting-text">
+                                    <label className="bk-setting-label" htmlFor={id}>
+                                        {shard.name}
+                                    </label>
+                                    <div className="bk-setting-description">{shard.description}</div>
+                                    {feedback &&
+                                        (feedback.ok ? (
+                                            <div className="bk-saved">{feedback.text}</div>
+                                        ) : (
+                                            <div className="bk-warn" role="alert">
+                                                {shardRolesUnsupported(feedback.text)
+                                                    ? t('This brok cannot set a model per shard yet. Upgrade brok and brok-agent.')
+                                                    : feedback.text}
+                                            </div>
+                                        ))}
+                                </div>
+                                <div className="bk-setting-control">
+                                    <select
+                                        id={id}
+                                        className="theia-select"
+                                        value={value}
+                                        disabled={this.busy.has(key)}
+                                        onChange={(e) => void (e.target.value ? this.save(key, e.target.value) : this.unset(key))}
+                                    >
+                                        <option value="">{t('Default ({0})', config.llm.default)}</option>
+                                        {providers.map((p) => (
+                                            <option key={p} value={p}>
+                                                {p}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+                        );
+                    })}
+                <div className="bk-buttons">
+                    <button type="button" className="theia-button secondary bk-compact" onClick={() => this.showSection('model')}>
+                        <span className={codicon('hubot')} aria-hidden="true" /> {t('AI Models')}
+                    </button>
+                </div>
+            </section>
         );
     }
 
@@ -1834,4 +2405,58 @@ function emptyLink(): LinkDraft {
 
 function message(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
+}
+
+function agentStateText(state: AgentState): string {
+    switch (state) {
+        case 'connected':
+            return t('Connected');
+        case 'not-connected':
+            return t('Not connected');
+        case 'user-settings':
+            return t('In user settings');
+        case 'not-detected':
+            return t('Not detected');
+    }
+}
+
+/** The agent names brok uses; a custom agent keeps its id. */
+function agentLabel(id: string): string {
+    switch (id) {
+        case 'claude':
+            return 'Claude Code';
+        case 'agents':
+            return t('Other agents (.agents)');
+        case 'cursor':
+            return 'Cursor';
+        case 'vscode':
+            return 'VS Code / Copilot';
+        case 'codex':
+            return 'Codex';
+        default:
+            return id;
+    }
+}
+
+function serverStatusText(status: string): string {
+    switch (status) {
+        case 'available':
+            return t('Available');
+        case 'missing':
+            return t('Command not found');
+        case 'unchecked':
+            return t('Remote, not checked');
+        case 'unparsed':
+            return t('Could not read the file');
+        default:
+            return status;
+    }
+}
+
+/** An older brok rejects `setup agents --status` and `mcp status`: say so instead of clap's usage text. */
+function agentsFailure(error: unknown): string {
+    const text = message(error);
+    return /unexpected argument|unrecognized subcommand/.test(text)
+        ? t('This needs a newer brok, with `brok setup agents --status`.')
+        : text;
 }
