@@ -85,9 +85,9 @@ export function sourceOf(hit: SearchHit): SourceRef {
 function progressText(request: AnswerRequest): string {
     switch (request.kind) {
         case 'review':
-            return t('Reviewing your changes with the code-review skill…');
+            return t('Reviewing your changes with the code-review Quick Skill…');
         case 'skill':
-            return t('Running the {0} skill…', request.name);
+            return t('Running the {0} Quick Skill…', request.name);
         default:
             return t('Searching the workspace and asking your model…');
     }

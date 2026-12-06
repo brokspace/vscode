@@ -303,7 +303,7 @@ export class SettingsApp extends React.Component<{ host: Host }> {
                         config.llm.default,
                         providers.map(([name, p]) => [name, `${name} · ${p.model}`]),
                         t('Default model'),
-                        t('Every question, review and skill goes through brok to this provider.'),
+                        t('Every question, review and Quick Skill goes through brok to this provider.'),
                     )}
                 </div>
                 {providers.map(([name, provider]) => this.renderProvider(name, provider, name === config.llm.default))}
@@ -878,21 +878,23 @@ export class SettingsApp extends React.Component<{ host: Host }> {
                 {action(
                     'plug',
                     t('Connect coding agents'),
-                    t('Gives Claude Code, Cursor, VS Code / Copilot and Codex Brokspace search and memory over MCP, plus the skills.'),
+                    t(
+                        'Gives Claude Code, Cursor, VS Code / Copilot and Codex Brokspace search and memory over MCP, plus the Quick Skills.',
+                    ),
                     t('Connect'),
                     'brokspace.connectAgents',
                 )}
                 {action(
                     'export',
-                    t('Export Skills to Coding Agents'),
-                    t('Copies the skills to .claude/skills and .agents/skills again, after you add or change one.'),
+                    t('Export Quick Skills to Coding Agents'),
+                    t('Copies the Quick Skills to .claude/skills and .agents/skills again, after you add or change one.'),
                     t('Export'),
                     'brokspace.exportSkills',
                 )}
                 {action(
                     'library',
                     t('Shards'),
-                    t('Shards add integrations and skill packs. Manage them in the Brokspace view.'),
+                    t('Shards add integrations and Quick Skill packs. Manage them in the Brokspace view.'),
                     t('Manage'),
                     'brokspace.shards.focus',
                 )}
@@ -1134,7 +1136,7 @@ export class SettingsApp extends React.Component<{ host: Host }> {
         const busy = this.busy.has('bug');
         const repos: [BugRepo, string][] = [
             ['brok', t('brok: setup, index, search, memory, links')],
-            ['brok-agent', t('Answers, reviews, commit messages, skills')],
+            ['brok-agent', t('Answers, reviews, commit messages, Quick Skills')],
             ['vscode', t('Brokspace for VS Code')],
         ];
         return (

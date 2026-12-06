@@ -158,7 +158,7 @@ export function ChatApp({
         { insert: '/review base ', args: true, label: '/review base <ref>', description: t('Review the changes since a branch or commit') },
         { insert: '/search ', args: true, label: '/search <words>', description: t('Find code in the index, without the LLM') },
         { insert: '/remember ', args: true, label: '/remember <text>', description: t('Save a note to Brokspace memory') },
-        { insert: '/skill ', args: true, label: '/skill <name> <task>', description: t('Run a skill on your LLM') },
+        { insert: '/skill ', args: true, label: '/skill <name> <task>', description: t('Run a Quick Skill on your LLM') },
         ...(level && level.support !== 'none'
             ? [
                   {
@@ -279,15 +279,15 @@ export function ChatApp({
     const notes: Record<SuggestionNote, string> = {
         'no-command': t('No command matches. Press Enter to send it as a question.'),
         'no-source': t('No context source matches'),
-        'no-skill': t('No skill matches'),
-        'skills-loading': t('Loading skills…'),
-        'skills-failed': t('Could not list the skills. Type the name, or try again.'),
+        'no-skill': t('No Quick Skill matches'),
+        'skills-loading': t('Loading Quick Skills…'),
+        'skills-failed': t('Could not list the Quick Skills. Type the name, or try again.'),
         words: t('Type the words to find'),
         text: t('Type what to remember'),
         ref: t('Type a branch or commit'),
-        task: t('Type the task for the skill'),
+        task: t('Type the task for the Quick Skill'),
     };
-    const popupTitle = at ? t('Add context') : skillDraft ? t('Skills') : t('Commands');
+    const popupTitle = at ? t('Add context') : skillDraft ? t('Quick Skills') : t('Commands');
     // A long list in a short sidebar follows the arrows.
     React.useEffect(() => {
         document.getElementById(`bk-slash-${active}`)?.scrollIntoView({ block: 'nearest' });
@@ -363,7 +363,7 @@ export function ChatApp({
         { id: 'search', icon: 'search', label: t('Search the workspace'), run: command('brokspace.search') },
         { id: 'memory', icon: 'book', label: t('Memories'), run: () => openSettings('memory') },
         { id: 'links', icon: 'link', label: t('Linked workspaces'), run: () => openSettings('links') },
-        { id: 'skills', icon: 'wand', label: t('Skills'), run: command('brokspace.skills.focus') },
+        { id: 'skills', icon: 'wand', label: t('Quick Skills'), run: command('brokspace.skills.focus') },
         { id: 'shards', icon: 'package', label: t('Shards'), run: command('brokspace.shards.focus') },
         { id: 'mcp', icon: 'plug', label: t('Integrations (MCP)'), hint: mcp && mcpText(mcp), run: () => openSettings('agents') },
         { id: 'overview', icon: 'dashboard', label: t('Overview'), divider: true, run: command('brokspace.overview.focus') },
@@ -384,7 +384,7 @@ export function ChatApp({
                 </span>
                 <span className="bk-spacer" />
                 <PopMenu
-                    label={t('Tools: search, memories, skills and more')}
+                    label={t('Tools: search, memories, Quick Skills and more')}
                     triggerClassName="bk-tools"
                     trigger={
                         <>

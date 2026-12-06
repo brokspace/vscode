@@ -239,7 +239,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             const skills = await model.brok.skills(root);
             const pick = await vscode.window.showQuickPick(
                 skills.filter((s) => s.user_invoked).map((s) => ({ label: s.name, description: s.source, detail: s.description })),
-                { placeHolder: t('Run a skill on your LLM') },
+                { placeHolder: t('Run a Quick Skill on your LLM') },
             );
             skill = pick?.label;
         }
@@ -402,7 +402,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
                                   files.join(', '),
                               )
                             : t(
-                                  'Setting up indexes this folder in .brokspace/. Agent files (skills and MCP settings) would also be written into your project; this brok cannot list them, update it to see the list.',
+                                  'Setting up indexes this folder in .brokspace/. Agent files (Quick Skills and MCP settings) would also be written into your project; this brok cannot list them, update it to see the list.',
                               ),
                     },
                     add,
@@ -440,7 +440,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         ),
     );
     register('brokspace.exportSkills', () =>
-        runInOutput(t('Exporting skills'), ['skill', 'export'], t('Skills exported to your coding agents.')),
+        runInOutput(t('Exporting Quick Skills'), ['skill', 'export'], t('Quick Skills exported to your coding agents.')),
     );
     register('brokspace.exportHandover', async () => {
         const root = model.root;

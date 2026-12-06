@@ -5,7 +5,8 @@ Drives the packaged extension in a real VS Code, for what unit and integration
 tests cannot see: where the views are, shortcuts pressed inside a webview, the
 Tools menu, layout at narrow widths (brokspace/vscode#134) and the level menu
 (the full flow with a brok that has `brok level`, the older collaboration modes
-with brok 0.21.0, and the upgrade hint with an older brok).
+with brok 0.21.0, and the upgrade hint with an older brok), and the Quick Skills
+name in every place the editor shows it (brokspace/vscode#157).
 
     drive.py <.vsix> <VS Code folder> <brok> <brok-agent>
 
@@ -42,7 +43,7 @@ SIDE_BAR = "workbench.parts.auxiliarybar" if SECONDARY else "workbench.parts.sid
 HIDE = "Control+Alt+b" if SECONDARY else "Control+b"
 ANSWER = "Sessions are checked in `src/auth`."
 QUESTION = "show me src/auth/a-very-long-file-name-for-the-session-validation-service.ts"
-TOOLS = ["Search the workspace", "Memories", "Linked workspaces", "Skills", "Shards", "Integrations (MCP)",
+TOOLS = ["Search the workspace", "Memories", "Linked workspaces", "Quick Skills", "Shards", "Integrations (MCP)",
          "Overview", "Check the setup", "Getting started", "Open chat in the editor"]
 # Every element of a webview that scrolls sideways.
 OVERFLOW = """() => [...document.querySelectorAll('*')].filter((e) => {
@@ -314,7 +315,7 @@ def checks(editor):
                         ("Integrations (MCP)", "MCP server in this editor")):
         editor.tool(item)
         check(f"Tools > {item} opens its settings", until(lambda: words in editor.text(), 10), editor.text()[:200])
-    for item in ("Skills", "Shards", "Overview"):
+    for item in ("Quick Skills", "Shards", "Overview"):
         editor.tool(item)
         header = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=item)
         check(f"Tools > {item} opens its view", until(lambda: header.count(), 10))
@@ -481,13 +482,13 @@ def link_draft(editor):
 
 
 def import_skill(editor, ws):
-    """Brokspace: Import Skill from a .zip, through the editor's own dialogs (simple ones, which a test can type in)."""
+    """Brokspace: Import Quick Skill from a .zip, through the editor's own dialogs (simple ones, which a test can type in)."""
     page = editor.page
     archive = ws.parent / "skills.zip"
     with zipfile.ZipFile(archive, "w") as z:
         z.writestr("release-notes/SKILL.md", "---\nname: release-notes\ndescription: Writes release notes.\n---\n\nRead CHANGELOG.md.\n")
         z.writestr("release-notes/CHECKLIST.md", "- [ ] dates\n")
-    editor.command("Brokspace: Import Skill")
+    editor.command("Brokspace: Import Quick Skill")
     picker = page.locator(".quick-input-widget")
     picker.locator(".monaco-list-row", has_text="Zip archive").first.click()
     # The simple file dialog: a path typed in the quick input.
@@ -513,6 +514,43 @@ def import_skill(editor, ws):
     toast.get_by_role("button", name="Reveal").click()
     check("Reveal opens the imported SKILL.md", until(lambda: "SKILL.md" in editor.editor_tabs(), 15), editor.editor_tabs())
     shot(page, "import-revealed")
+
+
+def quick_skills(editor, user):
+    """Skills are called Quick Skills wherever the editor shows them (brokspace/vscode#157)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    # Keys go to the workbench, not to a field of the settings page left focused.
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    frame = editor.open_chat()
+    frame.locator(".bk-tools").click()
+    item = frame.get_by_role("menuitem", name=re.compile("Quick Skills"))
+    check("the Tools menu says Quick Skills", until(lambda: item.count(), 10))
+    page.keyboard.press("Escape")
+    editor.tool("Quick Skills")
+    header = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=re.compile("Quick Skills", re.I))
+    check("the view is called Quick Skills", until(lambda: header.count(), 10))
+    page.keyboard.press("F1")
+    page.keyboard.type("Brokspace: ")
+    time.sleep(1)
+    rows = page.locator(".quick-input-widget .monaco-list-row .label-name").all_inner_texts()
+    old = [row for row in rows if re.search(r"(?<!Quick )\bSkills?\b", row)]
+    check("no Brokspace command says Skill without Quick", not old, old)
+    page.keyboard.press("Escape")
+    for theme in ("Default Dark Modern", "Default Light Modern"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        for width in (170, 520):
+            editor.resize(width)
+            editor.tool("Quick Skills")
+            time.sleep(1)
+            shot(page, f"quick-skills-{'light' if 'Light' in theme else 'dark'}-{width}")
+            title = page.locator(".pane-header:visible .title", has_text=re.compile("Quick Skills", re.I)).first
+            check(f"the Quick Skills title fits at {width}px ({theme})",
+                  title.evaluate("(e) => e.scrollWidth <= e.clientWidth + 1"))
+    settings.write_text(json.dumps(base))
+    editor.resize(320)
 
 
 def main():
@@ -577,6 +615,7 @@ def main():
                 levels(Editor(page), ws, env)
                 import_skill(Editor(page), ws)
                 link_draft(Editor(page))
+                quick_skills(Editor(page), user)
             except Exception as error:
                 check("the run finished", False, error)
             if failures:

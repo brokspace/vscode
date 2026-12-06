@@ -33,14 +33,18 @@ type Kind = 'folder' | 'zip' | 'file' | 'git';
 /** Asks where the skill is. `undefined` when the user cancels. */
 async function pickSource(): Promise<string | undefined> {
     const choices: (vscode.QuickPickItem & { from: Kind })[] = [
-        { from: 'folder', label: `$(folder) ${t('Folder…')}`, detail: t('A skill folder with a SKILL.md, or a folder of skills') },
-        { from: 'zip', label: `$(file-zip) ${t('Zip archive…')}`, detail: t('A .zip that contains one or more skill folders') },
+        {
+            from: 'folder',
+            label: `$(folder) ${t('Folder…')}`,
+            detail: t('A Quick Skill folder with a SKILL.md, or a folder of Quick Skills'),
+        },
+        { from: 'zip', label: `$(file-zip) ${t('Zip archive…')}`, detail: t('A .zip that contains one or more Quick Skill folders') },
         { from: 'file', label: `$(markdown) ${t('SKILL.md file…')}`, detail: t('A single SKILL.md, without reference files') },
         { from: 'git', label: `$(repo) ${t('Git repository…')}`, detail: t('An https://, ssh:// or git@ URL, cloned by brok') },
     ];
     const choice = await vscode.window.showQuickPick(choices, {
-        title: t('Import a skill'),
-        placeHolder: t('Where is the skill?'),
+        title: t('Import a Quick Skill'),
+        placeHolder: t('Where is the Quick Skill?'),
     });
     if (!choice) {
         return undefined;
@@ -48,8 +52,8 @@ async function pickSource(): Promise<string | undefined> {
     if (choice.from === 'git') {
         return (
             await vscode.window.showInputBox({
-                title: t('Import a skill'),
-                prompt: t('The URL of a git repository with skills'),
+                title: t('Import a Quick Skill'),
+                prompt: t('The URL of a git repository with Quick Skills'),
                 placeHolder: 'https://github.com/someone/skills',
                 validateInput: (value) =>
                     !value.trim() || sourceKind(value.trim()) === 'git' ? undefined : t('Use an https://, ssh:// or git@ URL.'),
@@ -57,7 +61,7 @@ async function pickSource(): Promise<string | undefined> {
         )?.trim();
     }
     const picked = await vscode.window.showOpenDialog({
-        title: t('Import a skill'),
+        title: t('Import a Quick Skill'),
         openLabel: t('Import'),
         canSelectFiles: choice.from !== 'folder',
         canSelectFolders: choice.from === 'folder',
@@ -92,9 +96,9 @@ function describe(candidate: ImportCandidate, overrides: Map<string, string>): s
         notes.push(candidate.location);
     }
     if (candidate.exists) {
-        notes.push(t('replaces the workspace skill of that name'));
+        notes.push(t('replaces the workspace Quick Skill of that name'));
     } else if (overrides.has(candidate.name)) {
-        notes.push(t('overrides the {0} skill of that name', overrides.get(candidate.name) ?? ''));
+        notes.push(t('overrides the {0} Quick Skill of that name', overrides.get(candidate.name) ?? ''));
     }
     return notes.join(' · ');
 }
@@ -121,14 +125,14 @@ export async function importSkill(model: BrokspaceModel, arg?: unknown): Promise
         try {
             folder = prepare(source, temp);
             scan = await vscode.window.withProgress(
-                { location: vscode.ProgressLocation.Notification, title: t('Looking for skills in {0}…', path.basename(source)) },
+                { location: vscode.ProgressLocation.Notification, title: t('Looking for Quick Skills in {0}…', path.basename(source)) },
                 () => model.brok.skillImportScan(root, folder),
             );
         } catch (error) {
             const text = message(error);
             void vscode.window.showErrorMessage(
                 /unrecognized subcommand|unexpected argument/.test(text)
-                    ? t('Importing skills needs brok 0.20 or newer. Run "brok upgrade" in a terminal.')
+                    ? t('Importing Quick Skills needs brok 0.20 or newer. Run "brok upgrade" in a terminal.')
                     : t('Cannot import from {0}: {1}', path.basename(source), text),
             );
             return;
@@ -137,8 +141,8 @@ export async function importSkill(model: BrokspaceModel, arg?: unknown): Promise
             const why = scan.rejected.map((r) => `${r.location}: ${r.reason}`).join('; ');
             void vscode.window.showErrorMessage(
                 why
-                    ? t('No skill can be imported from {0}: {1}', path.basename(source), why)
-                    : t('No skill found in {0}.', path.basename(source)),
+                    ? t('No Quick Skill can be imported from {0}: {1}', path.basename(source), why)
+                    : t('No Quick Skill found in {0}.', path.basename(source)),
             );
             return;
         }
@@ -156,7 +160,7 @@ export async function importSkill(model: BrokspaceModel, arg?: unknown): Promise
                     picked: !candidate.exists,
                     candidate,
                 })),
-                { title: t('Import a skill'), placeHolder: t('Which skills should be imported?'), canPickMany: true },
+                { title: t('Import a Quick Skill'), placeHolder: t('Which Quick Skills should be imported?'), canPickMany: true },
             );
             chosen = picks?.map((pick) => pick.candidate) ?? [];
         }
@@ -170,13 +174,13 @@ export async function importSkill(model: BrokspaceModel, arg?: unknown): Promise
         const details = [
             ...chosen.map((c) => `${c.name}: ${c.description}`),
             '',
-            t('Skills are instructions for your coding agent. Read them before you rely on them: nothing in them is run on import.'),
+            t('Quick Skills are instructions for your coding agent. Read them before you rely on them: nothing in them is run on import.'),
         ];
         if (replacing.length) {
-            details.push(t('Replaces the workspace skills {0}: their files are deleted.', replacing.join(', ')));
+            details.push(t('Replaces the workspace Quick Skills {0}: their files are deleted.', replacing.join(', ')));
         }
         if (overriding.length) {
-            details.push(t('Overrides the built-in or shard skills {0} in this workspace.', overriding.join(', ')));
+            details.push(t('Overrides the built-in or shard Quick Skills {0} in this workspace.', overriding.join(', ')));
         }
         const action = replacing.length ? t('Replace and Import') : t('Import');
         const answer = await vscode.window.showWarningMessage(
