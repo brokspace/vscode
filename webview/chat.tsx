@@ -8,11 +8,10 @@ import { FOCUSES, LEVELS, type LevelState, levelSummary, levelTitle, MODES } fro
 import { checklist, emptyProgress, isActive, type Progress } from '../src/core/onboarding';
 import type { SkillInfo } from '../src/core/protocol';
 import { cite, formatMs } from '../src/core/text';
-import type { Busy, ChatTurn, ContextChip, ContextSource, McpStatus, SettingsSection, TaskDetail } from '../src/webview-protocol';
+import type { Busy, ChatTurn, ContextChip, ContextSource, SettingsSection, TaskDetail } from '../src/webview-protocol';
 import { codicon, type Host, t } from './host';
 import { LevelPill } from './levelpill';
-import { mcpText } from './mcp';
-import { type MenuItem, PopMenu } from './menu';
+import { PopMenu } from './menu';
 import { ModelPill } from './modelpill';
 import { Onboarding, title as stepTitle } from './onboarding';
 
@@ -28,10 +27,13 @@ const markdown = new MarkdownIt({ html: false, linkify: true, breaks: false });
 export function ChatApp({
     host,
     onOpenSettings,
+    onOpenHistory,
     reveals,
 }: {
     host: Host;
     onOpenSettings?: (section?: SettingsSection) => void;
+    /** Shows the History tab next to the chat (the sidebar); otherwise the sidebar is opened on it. */
+    onOpenHistory?: () => void;
     /** Changes each time the sidebar is asked to show the chat. */
     reveals?: number;
 }): React.ReactElement {
@@ -355,24 +357,6 @@ export function ChatApp({
     };
     const openSettings = (section: SettingsSection = 'overview') =>
         onOpenSettings ? onOpenSettings(section) : host.command('brokspace.settings', section);
-    const command = (name: string) => () => host.command(name);
-    // Asked each time the menu opens: a setting or a file may have changed.
-    const [mcp, setMcp] = React.useState<McpStatus>();
-    const readMcp = () => void host.rpc<McpStatus>('mcpStatus').then(setMcp, () => setMcp(undefined));
-    const tools: MenuItem[] = [
-        { id: 'search', icon: 'search', label: t('Search the workspace'), run: command('brokspace.search') },
-        { id: 'memory', icon: 'book', label: t('Memories'), run: () => openSettings('memory') },
-        { id: 'links', icon: 'link', label: t('Linked workspaces'), run: () => openSettings('links') },
-        { id: 'skills', icon: 'wand', label: t('Quick Skills'), run: command('brokspace.skills.focus') },
-        { id: 'shards', icon: 'package', label: t('Shards'), run: command('brokspace.shards.focus') },
-        { id: 'mcp', icon: 'plug', label: t('Integrations (MCP)'), hint: mcp && mcpText(mcp), run: () => openSettings('agents') },
-        { id: 'overview', icon: 'dashboard', label: t('Overview'), divider: true, run: command('brokspace.overview.focus') },
-        { id: 'doctor', icon: 'pulse', label: t('Check the setup'), run: command('brokspace.doctor') },
-        { id: 'guide', icon: 'checklist', label: t('Getting started'), run: resumeGuide },
-        ...(onOpenSettings
-            ? [{ id: 'editor', icon: 'multiple-windows', label: t('Open chat in the editor'), run: command('brokspace.openChatInEditor') }]
-            : []),
-    ];
     const folder = host.root?.split(/[\\/]/).filter(Boolean).pop();
     const llm = host.state.kind === 'ready' ? (host.state.status.llm?.model ?? undefined) : undefined;
 
@@ -383,27 +367,29 @@ export function ChatApp({
                     {folder ?? 'Brokspace'}
                 </span>
                 <span className="bk-spacer" />
-                <PopMenu
-                    label={t('Tools: search, memories, Quick Skills and more')}
-                    triggerClassName="bk-tools"
-                    trigger={
-                        <>
-                            <span className={codicon('tools')} aria-hidden="true" />
-                            <span className="bk-tools-label">{t('Tools')}</span>
-                            <span className={codicon('chevron-down')} aria-hidden="true" />
-                        </>
-                    }
-                    items={tools}
-                    onOpen={readMcp}
-                    align="right"
-                />
-                <button
-                    type="button"
-                    className={`bk-icon-button ${codicon('add')}`}
-                    title={t('New chat')}
-                    aria-label={t('New chat')}
-                    onClick={() => host.post({ type: 'chat/new' })}
-                />
+                <div className="bk-chat-actions" role="group" aria-label={t('Assistant actions')}>
+                    <button
+                        type="button"
+                        className={`bk-icon-button ${codicon('rocket')}`}
+                        title={t('Getting started')}
+                        aria-label={t('Getting started')}
+                        onClick={resumeGuide}
+                    />
+                    <button
+                        type="button"
+                        className={`bk-icon-button ${codicon('history')}`}
+                        title={t('Session history')}
+                        aria-label={t('Session history')}
+                        onClick={() => (onOpenHistory ? onOpenHistory() : host.command('brokspace.showHistory'))}
+                    />
+                    <button
+                        type="button"
+                        className={`bk-icon-button ${codicon('comment-add')}`}
+                        title={t('New session')}
+                        aria-label={t('New session')}
+                        onClick={() => host.post({ type: 'chat/new' })}
+                    />
+                </div>
             </header>
 
             <main className="bk-chat-log" role="log" aria-label={t('Conversation')} aria-live="off" aria-busy={running}>

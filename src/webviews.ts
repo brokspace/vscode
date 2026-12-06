@@ -287,7 +287,7 @@ export class ChatPanel extends BrokspaceWebview {
     protected running: vscode.CancellationTokenSource | undefined;
 
     constructor(context: vscode.ExtensionContext, model: BrokspaceModel, memory: MemoryStore) {
-        super(context, model, memory, 'chat', t('Brokspace Chat'));
+        super(context, model, memory, 'chat', t('Brokspace Assistant'));
         this.history = readHistory(context.workspaceState.get(HISTORY_KEY));
         this.progress = readProgress(context.workspaceState.get(ONBOARDING_KEY));
         this.progress.acknowledged ||= context.globalState.get(ACKNOWLEDGED_KEY) === true;
@@ -571,6 +571,10 @@ export class ChatPanel extends BrokspaceWebview {
         const listening = view.webview.onDidReceiveMessage((msg: WebviewMessage) => {
             if (msg.type === 'focus') {
                 focused(msg.focused);
+            } else if (msg.type === 'ready' && this.pendingHistory) {
+                // Opened by Show Session History before the view existed: the page starts on Chat.
+                this.pendingHistory = false;
+                void view.webview.postMessage({ type: 'history/reveal' });
             }
         });
         view.onDidDispose(() => {
@@ -583,6 +587,8 @@ export class ChatPanel extends BrokspaceWebview {
     }
 
     private sidebar: vscode.Webview | undefined;
+    /** Set while a sidebar asked to open on History is still loading. */
+    private pendingHistory = false;
 
     /**
      * Opens the chat in the side bar (the Secondary Side Bar from VS Code 1.106,
@@ -600,6 +606,40 @@ export class ChatPanel extends BrokspaceWebview {
             }
         });
         this.sendPrompt(prompt);
+    }
+
+    /** Opens the sidebar on its History tab: the saved sessions of this workspace. */
+    showHistory(): void {
+        const commands = openChatCommands(hasSecondarySidebar(vscode.version));
+        void runFirst(commands, (command) => vscode.commands.executeCommand(command)).then((opened) => {
+            if (!opened) {
+                void this.pickSession();
+            } else if (this.sidebar) {
+                void this.sidebar.postMessage({ type: 'history/reveal' });
+            } else {
+                this.pendingHistory = true;
+            }
+        });
+    }
+
+    /** History for editors with no side bar: a quick pick of the saved sessions, opened in an editor tab. */
+    private async pickSession(): Promise<void> {
+        if (!this.history.length) {
+            void vscode.window.showInformationMessage(t('No saved conversations in this workspace yet.'));
+            return;
+        }
+        const picked = await vscode.window.showQuickPick(
+            this.history.map((session) => ({
+                label: session.title,
+                description: new Date(session.updatedAt).toLocaleString(),
+                id: session.id,
+            })),
+            { placeHolder: t('Open a saved conversation') },
+        );
+        if (picked) {
+            await this.call('openSession', [picked.id]);
+            this.reveal(vscode.ViewColumn.Beside);
+        }
     }
 
     /** Opens the chat in an editor tab next to the code, for a larger canvas. */

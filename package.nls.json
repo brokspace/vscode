@@ -1,6 +1,6 @@
 {
   "description": "Local-first AI code search, chat and memory for your whole workspace. Search by meaning across repositories, get answers from your own LLM with sources, and share context with MCP agents.",
-  "view.chat": "Chat",
+  "view.chat": "Assistant",
   "view.overview": "Overview",
   "view.memory": "Memory",
   "view.links": "Linked Workspaces",
@@ -21,14 +21,14 @@
   "cmd.whatsNew": "What's New",
   "cmd.cancelTask": "Cancel the Running Task",
   "cmd.checkForUpdate": "Check for a Newer Version",
-  "cmd.newChat": "New Chat",
+  "cmd.newChat": "New Session",
   "cmd.stopChat": "Stop the Answer",
   "config.sendWith": "Which key sends a chat message. The other one adds a new line.",
   "config.sendWith.enter": "Enter sends, Shift+Enter adds a line",
   "config.sendWith.ctrlEnter": "Ctrl+Enter (Cmd+Enter on macOS) sends, Enter adds a line",
   "cmd.open": "Open Brokspace",
-  "cmd.openChat": "Open Chat",
-  "cmd.openChatInEditor": "Open Chat in the Editor",
+  "cmd.openChat": "Open the Assistant",
+  "cmd.openChatInEditor": "Open the Assistant in the Editor",
   "cmd.review": "Review Uncommitted Changes",
   "cmd.reviewStaged": "Review Staged Changes",
   "cmd.commitMessage": "Write Commit Message",
@@ -72,5 +72,6 @@
   "config.mcp": "Offer `brok mcp` (Brokspace search and memory) to the editor's AI and agent mode. Skipped when `.vscode/mcp.json` already declares it.",
   "config.saveSessions": "Save each Brokspace chat as a memory, so later chats build on it (also `memory.sessions` in `brok.yml`).",
   "config.statusBar": "Show Brokspace's state and model in the status bar.",
-  "cmd.installBrok": "Download and Install brok"
+  "cmd.installBrok": "Download and Install brok",
+  "cmd.showHistory": "Show Session History"
 }

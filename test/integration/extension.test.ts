@@ -49,7 +49,7 @@ suite('Brokspace for VS Code', () => {
         }
     });
 
-    test('opens the settings page and the chat in editor tabs', async () => {
+    test('opens the settings page and the Assistant in editor tabs', async () => {
         await vscode.commands.executeCommand('brokspace.settings', 'diagnostics');
         await vscode.commands.executeCommand('brokspace.openChatInEditor');
         const labels = () => vscode.window.tabGroups.all.flatMap((group) => group.tabs.map((tab) => tab.label));
@@ -61,7 +61,7 @@ suite('Brokspace for VS Code', () => {
             labels()
                 .filter((label) => /Brokspace/.test(label))
                 .sort(),
-            ['Brokspace Chat', 'Brokspace Settings'],
+            ['Brokspace Assistant', 'Brokspace Settings'],
             labels().join(', '),
         );
     });
