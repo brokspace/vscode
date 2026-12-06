@@ -421,6 +421,8 @@ def sidebar(editor):
     check("Diagnostics is a tab next to Settings", [t.strip() for t in tabs][2:] == ["Settings", "Diagnostics"], tabs)
     nav = frame.locator("#bk-panel-settings .bk-settings-nav").inner_text()
     check("Settings lists neither Diagnostics nor Report a bug", "Diagnostics" not in nav and "Report" not in nav, nav)
+    mounted = frame.locator("#bk-panel-diagnostics .bk-settings").count()
+    print(f"  Diagnostics mounted before it was opened: {bool(mounted)}", flush=True)
     editor.command("Brokspace: Diagnostics")
     selected = lambda id: frame.locator(f"#bk-tab-{id}").get_attribute("aria-selected") == "true"  # noqa: E731
     check("Brokspace: Diagnostics opens the Diagnostics tab", until(lambda: selected("diagnostics"), 10))
@@ -455,6 +457,12 @@ def sidebar_looks(editor, user):
             shot(page, f"sidebar-overview-{tone}-{width}")
             over = frame.evaluate(OVERFLOW)
             check(f"Settings scrolls no sideways at {width}px ({theme})", not over, over)
+            cut = frame.locator("#bk-panel-settings [aria-label=\"Everyday actions\"] button").evaluate_all(
+                "(all) => all.filter((e) => e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.innerText)")
+            check(f"the everyday actions fit at {width}px ({theme})", not cut, cut)
+            frame.locator("#bk-panel-settings [aria-label=\"Everyday actions\"]").scroll_into_view_if_needed()
+            time.sleep(0.3)
+            shot(page, f"sidebar-actions-{tone}-{width}")
             frame.locator("#bk-tab-diagnostics").click()
             time.sleep(2)
             shot(page, f"sidebar-diagnostics-{tone}-{width}")
