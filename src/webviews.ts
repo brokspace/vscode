@@ -571,10 +571,10 @@ export class ChatPanel extends BrokspaceWebview {
         const listening = view.webview.onDidReceiveMessage((msg: WebviewMessage) => {
             if (msg.type === 'focus') {
                 focused(msg.focused);
-            } else if (msg.type === 'ready' && this.pendingHistory) {
-                // Opened by Show Session History before the view existed: the page starts on Chat.
-                this.pendingHistory = false;
-                void view.webview.postMessage({ type: 'history/reveal' });
+            } else if (msg.type === 'ready' && this.pendingSidebar) {
+                // Opened on History, Settings or Diagnostics before the view existed: the page starts on Chat.
+                void view.webview.postMessage(this.pendingSidebar);
+                this.pendingSidebar = undefined;
             }
         });
         view.onDidDispose(() => {
@@ -587,8 +587,33 @@ export class ChatPanel extends BrokspaceWebview {
     }
 
     private sidebar: vscode.Webview | undefined;
-    /** Set while a sidebar asked to open on History is still loading. */
-    private pendingHistory = false;
+    /** What a sidebar still loading shows once it is ready: History, a settings section or Diagnostics. */
+    private pendingSidebar: HostMessage | undefined;
+
+    /** Sends `msg` to the sidebar, now or once it has loaded. */
+    private toSidebar(msg: HostMessage): void {
+        if (this.sidebar) {
+            void this.sidebar.postMessage(msg);
+        } else {
+            this.pendingSidebar = msg;
+        }
+    }
+
+    /**
+     * Opens the sidebar on Settings (or Diagnostics, for `diagnostics` and
+     * `report`) at `section`. An editor with no side bar gets `fallback`,
+     * the settings in an editor tab.
+     */
+    showSettings(section: SettingsSection, options: ShowOptions, fallback: () => void): void {
+        const commands = openChatCommands(hasSecondarySidebar(vscode.version));
+        void runFirst(commands, (command) => vscode.commands.executeCommand(command)).then((opened) => {
+            if (opened) {
+                this.toSidebar({ type: 'show', section, options });
+            } else {
+                fallback();
+            }
+        });
+    }
 
     /**
      * Opens the chat in the side bar (the Secondary Side Bar from VS Code 1.106,
@@ -614,10 +639,8 @@ export class ChatPanel extends BrokspaceWebview {
         void runFirst(commands, (command) => vscode.commands.executeCommand(command)).then((opened) => {
             if (!opened) {
                 void this.pickSession();
-            } else if (this.sidebar) {
-                void this.sidebar.postMessage({ type: 'history/reveal' });
             } else {
-                this.pendingHistory = true;
+                this.toSidebar({ type: 'history/reveal' });
             }
         });
     }

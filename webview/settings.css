@@ -58,6 +58,42 @@
     color: var(--theia-list-activeSelectionForeground, var(--theia-foreground));
 }
 
+/* Diagnostics sits apart from the settings above it. */
+.bk-settings-tab-apart {
+    margin-top: var(--bk-space-3, 12px);
+    position: relative;
+}
+
+.bk-settings-tab-apart::before {
+    content: '';
+    position: absolute;
+    top: calc(-1 * var(--bk-space-2, 8px) + 1px);
+    left: var(--bk-space-3, 12px);
+    right: var(--bk-space-3, 12px);
+    border-top: 1px solid var(--theia-widget-border, var(--theia-panel-border, transparent));
+}
+
+.bk-report {
+    display: flex;
+    flex-direction: column;
+    gap: var(--bk-space-2, 8px);
+    margin-top: var(--bk-space-4, 16px);
+    scroll-margin-top: var(--bk-space-4, 16px);
+}
+
+.bk-settings-subhead {
+    display: flex;
+    align-items: center;
+    gap: var(--bk-space-2, 8px);
+    margin: 0;
+    font-size: calc(var(--theia-ui-font-size1) * 1.25);
+    font-weight: 600;
+}
+
+#bk-link-form {
+    scroll-margin-top: var(--bk-space-4, 16px);
+}
+
 .bk-settings-tab-on .codicon {
     color: var(--bk-accent, var(--theia-focusBorder));
 }
@@ -677,6 +713,20 @@
         flex: none;
     }
 
+    .bk-settings-tab-apart {
+        margin-top: 0;
+        margin-left: var(--bk-space-2, 8px);
+    }
+
+    .bk-settings-tab-apart::before {
+        top: 6px;
+        bottom: 6px;
+        left: calc(-1 * var(--bk-space-1, 4px) - 1px);
+        right: auto;
+        border-top: none;
+        border-left: 1px solid var(--theia-widget-border, var(--theia-panel-border, transparent));
+    }
+
     .bk-settings-main {
         padding: var(--bk-space-4, 16px);
     }
@@ -703,4 +753,13 @@
     .bk-settings-tab span:not(.codicon) {
         display: none;
     }
+}
+
+/* The Diagnostics tab of the side bar: one section, no section tabs. */
+.bk-settings-single {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.bk-settings-nav[hidden] {
+    display: none;
 }

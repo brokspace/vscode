@@ -27,8 +27,8 @@ import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
 import { searchWorkspace } from './search';
 import { readinessLines, stepLabel } from './status';
-import { type Item, kindIcon, LinksTree, MembersTree, MemoryTree, OverviewTree, ShardsTree, SkillsTree } from './views';
-import type { SettingsSection } from './webview-protocol';
+import { type Item, kindIcon, LinksTree, MembersTree, ShardsTree, SkillsTree } from './views';
+import type { SettingsSection, ShowOptions } from './webview-protocol';
 import { ChatPanel, SettingsPanel } from './webviews';
 
 const t = vscode.l10n.t;
@@ -57,8 +57,6 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     const secondary = hasSecondarySidebar(vscode.version);
     void vscode.commands.executeCommand('setContext', NO_SECONDARY_SIDEBAR, !secondary);
     const trees: [string, vscode.TreeDataProvider<unknown>][] = [
-        ['brokspace.overview', new OverviewTree(model)],
-        ['brokspace.memory', new MemoryTree(model, memory)],
         ['brokspace.links', new LinksTree(model)],
         ['brokspace.members', new MembersTree(model)],
         ['brokspace.shards', new ShardsTree(model)],
@@ -174,9 +172,13 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     const offerReport = async (text: string, bug: Partial<BugInput>): Promise<void> => {
         const report = t('Report a Bug');
         if ((await vscode.window.showErrorMessage(text, report)) === report) {
-            settings.show('report', { bug: { repo: 'brok', ...bug } });
+            openSettings('report', { bug: { repo: 'brok', ...bug } });
         }
     };
+
+    /** Settings and Diagnostics live in the side bar; an editor without one opens them in an editor tab. */
+    const openSettings = (section: SettingsSection, options: ShowOptions = {}): void =>
+        chat.showSettings(section, options, () => settings.show(section, options));
 
     const requireReady = (): boolean => {
         if (model.ready) {
@@ -326,7 +328,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     });
 
     // ---------------------------------------------------------------- linked workspaces
-    register('brokspace.addLink', () => requireReady() && settings.show('links', { addLink: true }));
+    register('brokspace.addLink', () => requireReady() && openSettings('links', { addLink: true }));
     register('brokspace.syncLinks', async (arg?: unknown) => {
         const root = model.root;
         if (!root || !requireReady()) {
@@ -376,10 +378,10 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     });
 
     // ---------------------------------------------------------------- settings, diagnostics, reports
-    register('brokspace.settings', (section?: unknown) => settings.show(isSection(section) ? section : 'overview'));
-    register('brokspace.showDiagnostics', () => settings.show('diagnostics'));
+    register('brokspace.settings', (section?: unknown) => openSettings(isSection(section) ? section : 'overview'));
+    register('brokspace.showDiagnostics', () => openSettings('diagnostics'));
     register('brokspace.reportBug', (bug?: unknown) =>
-        settings.show('report', { bug: typeof bug === 'object' && bug ? (bug as Partial<BugInput>) : { repo: 'vscode' } }),
+        openSettings('report', { bug: typeof bug === 'object' && bug ? (bug as Partial<BugInput>) : { repo: 'vscode' } }),
     );
 
     // ---------------------------------------------------------------- service, setup, shards

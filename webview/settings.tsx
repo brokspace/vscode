@@ -29,9 +29,22 @@ const SECTIONS: { id: SettingsSection; icon: string }[] = [
     { id: 'memory', icon: 'library' },
     { id: 'links', icon: 'link' },
     { id: 'agents', icon: 'plug' },
-    { id: 'diagnostics', icon: 'pulse' },
-    { id: 'report', icon: 'bug' },
 ];
+
+/** Its own tab, after the settings: health, metrics and the bug report. */
+const DIAGNOSTICS: { id: SettingsSection; icon: string } = { id: 'diagnostics', icon: 'pulse' };
+
+/**
+ * What one page shows: `all` in the editor tab (the settings, then
+ * Diagnostics apart); in the side bar, `settings` and `diagnostics` are two
+ * tabs of their own.
+ */
+export type SettingsScope = 'all' | 'settings' | 'diagnostics';
+
+/** Diagnostics holds the bug report: `report`, or a bug to fill in, opens it. */
+export function isDiagnostics(section: SettingsSection, options: ShowOptions = {}): boolean {
+    return section === 'diagnostics' || section === 'report' || !!options.bug;
+}
 
 const MEMORY_KINDS: MemoryKind[] = ['note', 'decision', 'fact', 'handoff', 'session'];
 
@@ -41,7 +54,7 @@ const MEMORY_KINDS: MemoryKind[] = ['note', 'decision', 'fact', 'handoff', 'sess
  * and bug reports. Every change goes through `brok config` (validated,
  * written to brok.yml at once); the page asks to restart brok when it runs.
  */
-export class SettingsApp extends React.Component<{ host: Host }> {
+export class SettingsApp extends React.Component<{ host: Host; scope?: SettingsScope; active?: boolean }> {
     protected section: SettingsSection = 'overview';
     protected config: BrokConfig | undefined;
     protected configError: string | undefined;
@@ -73,7 +86,9 @@ export class SettingsApp extends React.Component<{ host: Host }> {
         let wasReady = this.host.state.kind === 'ready';
         this.unsubscribe = this.host.on((msg) => {
             if (msg.type === 'show') {
-                this.showSection(msg.section, msg.options);
+                if (this.accepts(msg.section, msg.options)) {
+                    this.showSection(msg.section, msg.options);
+                }
                 return;
             }
             if (msg.type === 'state' && (this.host.state.kind === 'ready') !== wasReady) {
@@ -93,9 +108,21 @@ export class SettingsApp extends React.Component<{ host: Host }> {
         this.forceUpdate();
     }
 
+    protected get scope(): SettingsScope {
+        return this.props.scope ?? 'all';
+    }
+
+    /** In the side bar, each of the two pages takes only its own sections. */
+    protected accepts(section: SettingsSection, options: ShowOptions = {}): boolean {
+        const diagnostics = isDiagnostics(section, options);
+        return this.scope === 'all' || (this.scope === 'diagnostics') === diagnostics;
+    }
+
     /** Shows a section; `links` with `addLink` opens the form to link a workspace. */
     showSection(section: SettingsSection, options: ShowOptions = {}): void {
-        this.section = section;
+        // The bug report lives in Diagnostics; `report` still opens it there.
+        const report = section === 'report' || !!options.bug;
+        this.section = isDiagnostics(section, options) ? 'diagnostics' : section;
         if (section === 'agents') {
             this.mcp = undefined;
         }
@@ -113,6 +140,19 @@ export class SettingsApp extends React.Component<{ host: Host }> {
             void this.host.rpc('reloadMemories');
         }
         this.update();
+        if (report) {
+            this.reveal('bk-report', 'report-title');
+        } else if (options.addLink) {
+            this.reveal('bk-link-form', 'link-target');
+        }
+    }
+
+    /** Scrolls a form into view once it is drawn and puts the focus in its first field. */
+    protected reveal(id: string, focus: string): void {
+        requestAnimationFrame(() => {
+            document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+            document.querySelector<HTMLElement>(`[data-reveal="${focus}"]`)?.focus({ preventScroll: true });
+        });
     }
 
     protected async loadConfig(): Promise<void> {
@@ -143,14 +183,20 @@ export class SettingsApp extends React.Component<{ host: Host }> {
                 </div>
             );
         }
+        const tabs = this.scope === 'all' ? [...SECTIONS, DIAGNOSTICS] : this.scope === 'settings' ? SECTIONS : [];
+        if (this.scope === 'diagnostics') {
+            this.section = 'diagnostics';
+        } else if (this.scope === 'settings' && this.section === 'diagnostics') {
+            this.section = 'overview';
+        }
         return (
-            <div className="bk-settings">
-                <nav className="bk-settings-nav" aria-label={t('Brokspace Settings')}>
-                    {SECTIONS.map(({ id, icon }) => (
+            <div className={`bk-settings ${tabs.length ? '' : 'bk-settings-single'}`}>
+                <nav className="bk-settings-nav" aria-label={t('Brokspace Settings')} hidden={!tabs.length}>
+                    {tabs.map(({ id, icon }) => (
                         <button
                             type="button"
                             key={id}
-                            className={`bk-settings-tab ${this.section === id ? 'bk-settings-tab-on' : ''}`}
+                            className={`bk-settings-tab ${this.section === id ? 'bk-settings-tab-on' : ''} ${id === DIAGNOSTICS.id ? 'bk-settings-tab-apart' : ''}`}
                             aria-current={this.section === id ? 'page' : undefined}
                             aria-label={sectionTitle(id)}
                             title={sectionTitle(id)}
@@ -202,9 +248,8 @@ export class SettingsApp extends React.Component<{ host: Host }> {
             case 'agents':
                 return this.renderAgents();
             case 'diagnostics':
-                return this.renderDiagnostics();
             case 'report':
-                return this.renderReport();
+                return this.renderDiagnostics();
         }
     }
 
@@ -244,6 +289,18 @@ export class SettingsApp extends React.Component<{ host: Host }> {
                     {tile('library', t('Memories'), status.memory?.enabled === false ? t('Off') : memories.toLocaleString(), 'memory')}
                     {tile('link', t('Linked workspaces'), String(status.links?.length ?? 0), 'links')}
                     {tile('extensions', t('Shards'), String(status.shards?.length ?? 0))}
+                    {status.isolated && tile('shield', t('Isolated workspace'), t('global memories are off'), 'memory')}
+                </div>
+                <div className="bk-buttons" role="group" aria-label={t('Everyday actions')}>
+                    <button type="button" className="theia-button secondary" onClick={() => this.run('brokspace.search')}>
+                        <span className={codicon('search')} aria-hidden="true" /> {t('Search the workspace')}
+                    </button>
+                    <button type="button" className="theia-button secondary" onClick={() => this.run('brokspace.review')}>
+                        <span className={codicon('checklist')} aria-hidden="true" /> {t('Review my changes')}
+                    </button>
+                    <button type="button" className="theia-button secondary" onClick={() => this.run('brokspace.refresh')}>
+                        <span className={codicon('refresh')} aria-hidden="true" /> {t('Refresh')}
+                    </button>
                 </div>
                 <div className="bk-settings-group">
                     <div className="bk-setting">
@@ -738,6 +795,7 @@ export class SettingsApp extends React.Component<{ host: Host }> {
         const busy = this.busy.has('link');
         return (
             <form
+                id="bk-link-form"
                 className="bk-settings-group bk-draft"
                 onSubmit={(e) => {
                     e.preventDefault();
@@ -751,6 +809,7 @@ export class SettingsApp extends React.Component<{ host: Host }> {
                     <span>{t('Folder or git URL')}</span>
                     <div className="bk-draft-row">
                         <input
+                            data-reveal="link-target"
                             className="theia-input bk-grow bk-mono"
                             autoFocus
                             aria-label={t('Folder or git URL')}
@@ -907,6 +966,10 @@ export class SettingsApp extends React.Component<{ host: Host }> {
         if (state.kind !== 'ready') {
             return undefined;
         }
+        // A hidden Diagnostics tab waits to be opened before it runs brok stats and doctor.
+        if (this.props.active === false) {
+            return undefined;
+        }
         if (!this.stats && !this.statsError && !this.busy.has('stats')) {
             this.loadStats();
         }
@@ -949,10 +1012,8 @@ export class SettingsApp extends React.Component<{ host: Host }> {
                     <button type="button" className="theia-button secondary" onClick={() => this.openConfigFile()}>
                         {t('Open brok.yml')}
                     </button>
-                    <button type="button" className="theia-button secondary" onClick={() => this.showSection('report')}>
-                        <span className={codicon('bug')} aria-hidden="true" /> {t('Report a bug')}
-                    </button>
                 </div>
+                {this.renderReport()}
             </>
         );
     }
@@ -1140,7 +1201,15 @@ export class SettingsApp extends React.Component<{ host: Host }> {
             ['vscode', t('Brokspace for VS Code')],
         ];
         return (
-            <>
+            <section id="bk-report" className="bk-report" aria-labelledby="bk-report-heading">
+                <h2 id="bk-report-heading" className="bk-settings-subhead">
+                    <span className={codicon('bug')} aria-hidden="true" /> {t('Report a bug')}
+                </h2>
+                <p className="bk-settings-note">
+                    {t(
+                        'Tell us what went wrong: the report comes with the diagnostics we need, secrets masked, and opens as a GitHub issue you review before sending.',
+                    )}
+                </p>
                 <form
                     className="bk-settings-group bk-draft"
                     onSubmit={(e) => {
@@ -1165,6 +1234,7 @@ export class SettingsApp extends React.Component<{ host: Host }> {
                     <label className="bk-field">
                         <span>{t('What went wrong, in one line')}</span>
                         <input
+                            data-reveal="report-title"
                             className="theia-input"
                             value={draft.title}
                             placeholder={t('Review hangs on large diffs')}
@@ -1239,7 +1309,7 @@ export class SettingsApp extends React.Component<{ host: Host }> {
                         </details>
                     </section>
                 )}
-            </>
+            </section>
         );
     }
 
@@ -1610,7 +1680,7 @@ export class SettingsApp extends React.Component<{ host: Host }> {
     /** Builds the report (`brok bug --json`), with `bug` filled into the form first. */
     async prepareReport(bug?: Partial<BugInput>): Promise<void> {
         if (bug) {
-            this.showSection('report', { bug });
+            this.showSection('diagnostics', { bug });
         }
         if (!this.bug.title.trim()) {
             this.update();

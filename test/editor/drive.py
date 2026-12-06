@@ -374,7 +374,7 @@ def header(editor):
                            ("Coding agents", "MCP server in this editor")):
         editor.settings(section)
         check(f"Settings > {section} opens", until(lambda: words in editor.text(), 10), editor.text()[:200])
-    for name in ("Quick Skills", "Shards", "Overview"):
+    for name in ("Quick Skills", "Shards", "Linked Workspaces"):
         editor.view(name)
         pane = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=name)
         check(f"{name} opens from the palette", until(lambda: pane.count(), 10))
@@ -406,6 +406,66 @@ def header(editor):
         tab.first.locator(".tab-actions .action-label").first.click()
     check("the editor tab closes", until(lambda: not tab.count(), 10))
     editor.open_chat()
+
+
+def sidebar(editor):
+    """No Overview or Memory views; Link a Workspace opens its form; Diagnostics is a tab with the bug report (#159)."""
+    page = editor.page
+    frame = editor.open_chat()
+    headers = page.locator(".pane-header:visible").all_inner_texts()
+    check("the Overview and Memory views are gone",
+          not any(re.search(r"\b(Overview|Memory)\b", h, re.I) for h in headers), headers)
+    tabs = frame.locator(".bk-workspace-tab").all_inner_texts()
+    check("Diagnostics is a tab next to Settings", [t.strip() for t in tabs][2:] == ["Settings", "Diagnostics"], tabs)
+    nav = frame.locator("#bk-panel-settings .bk-settings-nav").inner_text()
+    check("Settings lists neither Diagnostics nor Report a bug", "Diagnostics" not in nav and "Report" not in nav, nav)
+    editor.command("Brokspace: Diagnostics")
+    selected = lambda id: frame.locator(f"#bk-tab-{id}").get_attribute("aria-selected") == "true"  # noqa: E731
+    check("Brokspace: Diagnostics opens the Diagnostics tab", until(lambda: selected("diagnostics"), 10))
+    report = frame.locator("#bk-panel-diagnostics #bk-report")
+    check("the bug report is inside Diagnostics", until(lambda: report.is_visible(), 10))
+    editor.command("Brokspace: Report a Bug")
+    focused = lambda: frame.evaluate("document.activeElement && document.activeElement.dataset.reveal")  # noqa: E731
+    check("Report a Bug opens Diagnostics on the form", until(lambda: selected("diagnostics") and focused() == "report-title", 10),
+          focused())
+    editor.command("Brokspace: Link a Workspace")
+    form = frame.locator("#bk-panel-settings #bk-link-form")
+    check("Link a Workspace opens the form in Linked workspaces",
+          until(lambda: selected("settings") and form.is_visible() and focused() == "link-target", 10), focused())
+    frame.locator("#bk-panel-settings").get_by_role("button", name="Cancel").click()
+    check("no Link a Workspace editor tab opened", not any("Settings" in tab for tab in editor.editor_tabs()), editor.editor_tabs())
+
+
+def sidebar_looks(editor, user):
+    """Screenshots of Settings > Overview and Diagnostics: narrow and wide, dark and light (#159)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    for theme in ("Default Dark Modern", "Default Light Modern"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        tone = "light" if "Light" in theme else "dark"
+        for width in (170, 520):
+            editor.resize(width)
+            frame = editor.settings("Overview")
+            time.sleep(1)
+            shot(page, f"sidebar-overview-{tone}-{width}")
+            over = frame.evaluate(OVERFLOW)
+            check(f"Settings scrolls no sideways at {width}px ({theme})", not over, over)
+            frame.locator("#bk-tab-diagnostics").click()
+            time.sleep(2)
+            shot(page, f"sidebar-diagnostics-{tone}-{width}")
+            frame.locator("#bk-panel-diagnostics #bk-report").scroll_into_view_if_needed()
+            time.sleep(0.5)
+            shot(page, f"sidebar-report-{tone}-{width}")
+            over = frame.evaluate(OVERFLOW)
+            check(f"Diagnostics scrolls no sideways at {width}px ({theme})", not over, over)
+            clipped = frame.locator(".bk-workspace-tab").evaluate_all(
+                "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 10 || r.right > innerWidth; }).length")
+            check(f"no side bar tab is clipped at {width}px ({theme})", clipped == 0, clipped)
+    settings.write_text(json.dumps(base))
+    editor.resize(320)
 
 
 def header_looks(editor, user):
@@ -704,6 +764,8 @@ def main():
                 levels(Editor(page), ws, env)
                 import_skill(Editor(page), ws)
                 link_draft(Editor(page))
+                sidebar(Editor(page))
+                sidebar_looks(Editor(page), user)
                 quick_skills(Editor(page), user)
                 header_looks(Editor(page), user)
             except Exception as error:

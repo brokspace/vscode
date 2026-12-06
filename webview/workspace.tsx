@@ -6,9 +6,11 @@ import { AssistantIcon } from './assistanticon';
 import { ChatApp } from './chat';
 import { HistoryApp } from './history';
 import { codicon, type Host, t } from './host';
-import { SettingsApp } from './settings';
+import { isDiagnostics, SettingsApp } from './settings';
 
-type View = 'chat' | 'history' | 'settings';
+type View = 'chat' | 'history' | 'settings' | 'diagnostics';
+
+const ORDER: View[] = ['chat', 'history', 'settings', 'diagnostics'];
 
 /** The tab takes the focus: what had it is hidden with its panel. */
 function focusTab(id: View): void {
@@ -23,6 +25,7 @@ function focusTab(id: View): void {
 export function WorkspaceApp({ host }: { host: Host }): React.ReactElement {
     const [view, setView] = React.useState<View>('chat');
     const settings = React.useRef<SettingsApp>(null);
+    const diagnostics = React.useRef<SettingsApp>(null);
     // Counts the times the chat was asked for, so that it takes the focus each time.
     const [reveals, setReveals] = React.useState(0);
     const showChat = React.useCallback(() => {
@@ -40,6 +43,11 @@ export function WorkspaceApp({ host }: { host: Host }): React.ReactElement {
                     showChat();
                 } else if (msg.type === 'history/reveal') {
                     showHistory();
+                } else if (msg.type === 'show') {
+                    // The page of the tab shows the section itself; this only picks the tab.
+                    const next = isDiagnostics(msg.section, msg.options) ? 'diagnostics' : 'settings';
+                    setView(next);
+                    focusTab(next);
                 }
             }),
         [host, showChat, showHistory],
@@ -48,19 +56,20 @@ export function WorkspaceApp({ host }: { host: Host }): React.ReactElement {
         { id: 'chat', label: t('Assistant'), icon: 'assistant' },
         { id: 'history', label: t('History'), icon: 'history' },
         { id: 'settings', label: t('Settings'), icon: 'settings-gear' },
+        { id: 'diagnostics', label: t('Diagnostics'), icon: 'pulse' },
     ];
 
     const openSettings = React.useCallback((section: SettingsSection = 'overview') => {
-        setView('settings');
-        settings.current?.showSection(section);
-        focusTab('settings');
+        const next = isDiagnostics(section) ? 'diagnostics' : 'settings';
+        setView(next);
+        (next === 'diagnostics' ? diagnostics : settings).current?.showSection(section);
+        focusTab(next);
     }, []);
 
     const onKeyDown = (event: React.KeyboardEvent) => {
         if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-            const order: View[] = ['chat', 'history', 'settings'];
-            const step = event.key === 'ArrowRight' ? 1 : order.length - 1;
-            const next = order[(order.indexOf(view) + step) % order.length] as View;
+            const step = event.key === 'ArrowRight' ? 1 : ORDER.length - 1;
+            const next = ORDER[(ORDER.indexOf(view) + step) % ORDER.length] as View;
             setView(next);
             focusTab(next);
             event.preventDefault();
@@ -79,6 +88,7 @@ export function WorkspaceApp({ host }: { host: Host }): React.ReactElement {
                         aria-selected={view === id}
                         aria-controls={`bk-panel-${id}`}
                         tabIndex={view === id ? 0 : -1}
+                        title={label}
                         className={`bk-workspace-tab ${view === id ? 'bk-workspace-tab-on' : ''}`}
                         onClick={() => setView(id)}
                     >
@@ -112,7 +122,16 @@ export function WorkspaceApp({ host }: { host: Host }): React.ReactElement {
                 className="bk-workspace-panel bk-workspace-settings"
                 hidden={view !== 'settings'}
             >
-                <SettingsApp host={host} ref={settings} />
+                <SettingsApp host={host} ref={settings} scope="settings" />
+            </section>
+            <section
+                id="bk-panel-diagnostics"
+                role="tabpanel"
+                aria-labelledby="bk-tab-diagnostics"
+                className="bk-workspace-panel bk-workspace-settings"
+                hidden={view !== 'diagnostics'}
+            >
+                <SettingsApp host={host} ref={diagnostics} scope="diagnostics" active={view === 'diagnostics'} />
             </section>
         </div>
     );

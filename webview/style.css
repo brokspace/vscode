@@ -900,7 +900,8 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
     container-type: inline-size;
 }
 
-@container (max-width: 300px) {
+/* Four tabs with their names need about 380px. */
+@container (max-width: 380px) {
     .bk-workspace-tab {
         padding: var(--bk-space-1);
         font-size: 0;
@@ -908,6 +909,9 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
     .bk-workspace-tab .codicon {
         font-size: var(--bk-icon);
     }
+}
+
+@container (max-width: 300px) {
     .bk-guide-body {
         margin-left: 0;
     }

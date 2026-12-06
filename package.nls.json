@@ -1,8 +1,6 @@
 {
   "description": "Local-first AI code search, chat and memory for your whole workspace. Search by meaning across repositories, get answers from your own LLM with sources, and share context with MCP agents.",
   "view.chat": "Assistant",
-  "view.overview": "Overview",
-  "view.memory": "Memory",
   "view.links": "Linked Workspaces",
   "view.members": "Meta Workspace",
   "view.shards": "Shards",
@@ -12,7 +10,6 @@
   "welcome.outdated": "This extension needs a newer brok. Run `brok upgrade` in a terminal, then check again.\n[Check Again](command:brokspace.refresh)",
   "welcome.setup": "Set up Brokspace here: it indexes this folder for search, finds your local LLM and connects your coding agents. The search model is downloaded once (about 140 MB).\n[Set Up Workspace](command:brokspace.setup)",
   "welcome.error": "Brokspace could not read this workspace.\n[Run Doctor](command:brokspace.doctor)\n[Report a Bug](command:brokspace.reportBug)",
-  "welcome.memory": "Nothing remembered yet. Decisions, facts and your chats with Brokspace show up here, and in every answer.\n[Remember Something](command:brokspace.remember)",
   "welcome.links": "Working on a service that calls another one? Link it: questions and searches then know both, and their memories.\n[Link a Workspace](command:brokspace.addLink)",
   "welcome.shards": "Shards are small programs and Quick Skill packs that react to your workspace.\n[Install a Shard](command:brokspace.installShard)",
   "cmd.search": "Search the Workspace",
