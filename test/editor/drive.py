@@ -7,9 +7,10 @@ Assistant header shortcuts (brokspace/vscode#158), layout at narrow widths (brok
 (the full flow with a brok that has `brok level`, the older collaboration modes
 with brok 0.21.0, and the upgrade hint with an older brok), and the Quick Skills
 name in every place the editor shows it (brokspace/vscode#157), the
-Assistant using the full width it is given (brokspace/vscode#160), and the one
+Assistant using the full width it is given (brokspace/vscode#160), the one
 message box for searching and asking with its single History tab
-(brokspace/vscode#161).
+(brokspace/vscode#161), and Settings > AI Models with a stand-in agent CLI
+(brokspace/vscode#150).
 
     drive.py <.vsix> <VS Code folder> <brok> <brok-agent>
 
@@ -1178,6 +1179,275 @@ def code_agents(editor, ws, user):
     editor.resize(320)
 
 
+def give_settings_the_bar(page):
+    """Collapses the other Brokspace views so a screenshot of Settings shows more than a few lines."""
+    for name in ("Quick Skills", "Shards", "Linked Workspaces"):
+        pane = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=name)
+        if pane.count():
+            pane.first.click()
+    time.sleep(1)
+
+
+def ai_models(editor, ws, user):
+    """Settings > AI Models: CLI-based and API-based models, Check Connection, default and fallback (#150).
+
+    With a brok that has `brok llm` and `brok setup llm --detect` (brok#441, brok#442) this adds stand-in
+    agent CLIs and drives the whole page; with an older brok it checks the page falls back to plain fields.
+    The machine's own CLIs are not on the PATH of this run, so the result does not depend on them.
+    """
+    page = editor.page
+    root = ws.parent
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    config = ws / ".brokspace/brok.yml"
+    original = config.read_text()
+    probe = subprocess.run([str(root / "bin" / "brok"), "llm", "check", "--json"], cwd=ws, capture_output=True)
+    detect = subprocess.run([str(root / "bin" / "brok"), "setup", "llm", "--detect", "--json"], cwd=ws, capture_output=True)
+    modern = probe.returncode == 0 and detect.returncode == 0
+    # More models than the picker shows without a filter, one that does not answer, and an API model named
+    # like an agent CLI that is on the PATH (Add must not replace it).
+    head = re.search(r"^( *)providers:[ \t]*\n", original, re.M)
+    assert head, original
+    pad = head.group(1) + "  "
+    extra = "".join(f"{pad}{name}:\n{pad}  base_url: http://127.0.0.1:9/v1\n{pad}  model: {model}\n"
+                    for name, model in (("broken", "nothing"), ("spare-a", "a"), ("spare-b", "b"), ("gemini", "x")))
+    config.write_text(original[:head.end()] + extra + original[head.end():])
+    if not page.locator(".editor-instance .monaco-editor .view-lines").count():
+        page.keyboard.press("Control+p")
+        page.keyboard.type("main.py")
+        time.sleep(1)
+        page.keyboard.press("Enter")
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    editor.resize(520)
+    frame = editor.settings("AI Models")
+    for words in ("Default model", "CLI-based models", "API-based models", "Detected agent CLIs", "Check Connection"):
+        check(f"AI Models shows {words}", until(lambda: words in editor.text(), 20), editor.text()[:300])
+    give_settings_the_bar(page)
+    if not modern:
+        ai_models_older_brok(editor, frame, config, original, settings, base)
+        return
+    ai_models_full(editor, frame, root, ws, config, original, settings, base)
+
+
+def ai_models_older_brok(editor, frame, config, original, settings, base):
+    """Released brok may predate `brok llm` (brok#442): the page keeps working with plain fields."""
+    page = editor.page
+    check("the detection says it needs a newer brok, not clap's usage text",
+          until(lambda: "needs a newer brok" in editor.text(), 20), editor.text()[:600])
+    model = frame.locator('[data-provider="ollama"] input[id="bk-llm.providers.ollama.model"]')
+    check("a model is a plain field when brok cannot list models", until(lambda: model.count() == 1, 20))
+    check("and there is no model list to pick from", frame.locator('[data-provider="ollama"] select[id$=".model"]').count() == 0)
+    model.fill("typed-model")
+    model.press("Enter")
+    check("a typed model name is saved", until(lambda: "model: typed-model" in config.read_text(), 20), config.read_text())
+    frame.get_by_role("button", name="Check Connection").click()
+    check("Check Connection reports what an older brok says instead of failing silently",
+          until(lambda: frame.locator('.bk-warn[role="alert"]').count() >= 1, 20), editor.text()[:400])
+    frame.locator('select[id="bk-llm.fallback"]').scroll_into_view_if_needed()
+    check("the fallback lists models on this machine only",
+          "spare-a" in [o.get_attribute("value") for o in frame.locator('select[id="bk-llm.fallback"] option').all()])
+    shot(page, "ai-models-older-brok")
+    config.write_text(original)
+    settings.write_text(json.dumps(base))
+    editor.resize(320)
+
+
+def ai_models_full(editor, frame, root, ws, config, original, settings, base):
+    page = editor.page
+    asked, login = root / "claude-asked.txt", root / "codex-login.txt"
+    detected = frame.locator('[data-cli="claude"]')
+    check("the stand-in Claude Code CLI is detected with its version",
+          until(lambda: detected.count() and "9.9.9" in detected.inner_text(), 30), editor.text()[:600])
+    check("only the CLIs on this run's PATH are detected", frame.locator('[data-cli="codex"]').count() == 0)
+    check("a CLI says where its questions go", "retrieved code" in detected.inner_text(), detected.inner_text())
+    check("the buttons of a CLI say which one",
+          detected.get_by_role("button", name="Add Claude Code", exact=True).count() == 1
+          and detected.get_by_role("button", name="Add Claude Code as default", exact=True).count() == 1)
+    gemini = frame.locator('[data-cli="gemini"]')
+    check("an API model named like a CLI is not replaced by Add",
+          until(lambda: gemini.count() and gemini.get_by_role("button", name="Add Gemini CLI", exact=True).is_disabled(), 20)
+          and "already exists" in gemini.inner_text(), gemini.inner_text() if gemini.count() else "")
+    shot(page, "ai-models-detected")
+
+    # Installed elsewhere: the user picks an executable that is not on PATH.
+    frame.get_by_role("button", name="Installed elsewhere? Choose its executable…").click()
+    picker = page.locator(".quick-input-widget")
+    box = picker.locator(".quick-input-box input").first
+    until(lambda: picker.is_visible(), 10)
+    time.sleep(1)
+    box.fill(str(root / "elsewhere" / "codex"))
+    time.sleep(1)
+    box.press("Enter")
+    elsewhere = frame.locator('[data-cli="codex"]')
+    check("the executable the user chose is detected", until(lambda: elsewhere.count() and "7.7.7" in elsewhere.inner_text(), 30),
+          editor.text()[:600])
+    elsewhere.get_by_role("button", name="Add Codex", exact=True).click()
+    check("Add pins a CLI the user chose to its path",
+          until(lambda: f"path: {root / 'elsewhere' / 'codex'}" in config.read_text(), 30), config.read_text())
+    check("Add keeps the default", re.search(r"^ *default: ollama$", config.read_text(), re.M) is not None, config.read_text())
+    codex = frame.locator('[data-provider="codex"]')
+    check("the configured CLI keeps its version and login state after a reload",
+          until(lambda: codex.count() and "Not logged in" in codex.inner_text(), 30), codex.inner_text() if codex.count() else "")
+    codex.get_by_role("button", name="Log in to codex", exact=True).click()
+    check("Log in runs the CLI from its configured path, not from PATH",
+          until(lambda: login.exists() and str(root / "elsewhere" / "codex") in login.read_text() and "login" in login.read_text(), 30),
+          login.read_text() if login.exists() else "no marker")
+    codex.get_by_role("button", name="Log in to codex", exact=True).click()
+    time.sleep(1)
+    check("a second click reuses the terminal", page.locator(".terminal-tabs-entry", has_text="codex login").count() <= 1)
+
+    # Add as default: `brok setup llm --cli` leaves the model empty, and the rest of the editor must still see a model.
+    frame = editor.chat()
+    detected = frame.locator('[data-cli="claude"]')
+    detected.get_by_role("button", name="Add Claude Code as default", exact=True).click()
+    check("Add as default writes a kind: cli provider that is the default",
+          until(lambda: "kind: cli" in config.read_text() and re.search(r"^ *default: claude$", config.read_text(), re.M), 30),
+          config.read_text())
+    check("a CLI found on PATH is not pinned to a path", f"path: {root / 'bin' / 'claude'}" not in config.read_text(), config.read_text())
+    row = frame.locator('[data-provider="claude"]')
+    check("the CLI is listed under CLI-based models", until(lambda: row.count(), 20))
+    check("the CLI row offers its own login", row.get_by_role("button", name="Log in to claude", exact=True).count() == 1)
+    check("the status bar names the CLI as the model", until(lambda: page.locator(".statusbar", has_text="Brokspace · claude").count(), 30),
+          page.locator(".statusbar").inner_text()[:300])
+    editor.settings("Overview")
+    tile = editor.chat().locator(".bk-tile", has_text="AI Models")
+    check("the Overview tile names the CLI, not 'None: local answers'",
+          until(lambda: tile.count() and "claude" in tile.inner_text() and "CLI" in tile.inner_text() and "None" not in tile.inner_text(), 20),
+          tile.inner_text() if tile.count() else "")
+    chat = editor.open_chat()
+    pill = chat.locator('[aria-label^="Model: "]')
+    check("the model pill names the CLI instead of offering to connect an LLM",
+          until(lambda: pill.count() == 1 and "claude" in pill.inner_text() and "Connect LLM" not in chat.locator("body").inner_text(), 20),
+          chat.locator("body").inner_text()[-300:])
+    # Opened from the page itself: a real mouse click on this pill does not open the menu in VS Code 1.94 under xvfb
+    # (the level pill beside it does), which is a quirk of the test driver and not of the menu.
+    editor.chat().evaluate("document.querySelector('[aria-label^=\"Model: \"]').click()")
+    items = lambda: editor.chat().locator('[role="menu"] [role^="menuitem"]').all_inner_texts()  # noqa: E731
+    check("its menu lists the CLI by name, not an empty model",
+          until(lambda: any(text.startswith("claude") and "CLI" in text for text in items()), 15), items())
+    shot(page, "ai-models-pill-menu")
+    editor.chat().evaluate("document.querySelector('[aria-label^=\"Model: \"]').click()")
+    editor.box().fill("who checks the session?")
+    editor.box().press("Enter")
+    check("a question reaches the stand-in CLI and its answer is shown",
+          until(lambda: "Stand-in Claude says hello." in editor.text(), 60), editor.text()[-300:])
+    check("the CLI was given the question", asked.exists() and "who checks the session?" in asked.read_text(),
+          asked.read_text()[:300] if asked.exists() else "no prompt")
+    check("it was not answered from the index alone", "No LLM is set up" not in editor.text())
+    shot(page, "ai-models-cli-answer")
+
+    frame = editor.settings("AI Models")
+    row = frame.locator('[data-provider="claude"]')
+    # The model: a list with every choice reachable, and a way to type another name.
+    select = row.locator('select[id="bk-llm.providers.claude.model"]')
+    check("a CLI's model is picked from a list", until(lambda: select.count() == 1, 20), row.inner_text())
+    options = lambda: [o.get_attribute("value") for o in select.locator("option").all()]  # noqa: E731
+    check("the list offers the suggestions and a custom name", {"", "sonnet", "opus", "haiku"} <= set(options()) and len(options()) == 5, options())
+    select.select_option("opus")
+    check("picking a model saves it", until(lambda: re.search(r"claude:\n(?:.*\n)*? *model: opus", config.read_text()) is not None, 20), config.read_text())
+    select = frame.locator('[data-provider="claude"] select[id="bk-llm.providers.claude.model"]')
+    check("with a model set, the whole list is still there to pick from",
+          until(lambda: select.count() == 1 and {"", "sonnet", "opus", "haiku"} <= set(options()), 20), options())
+    select.select_option("sonnet")
+    check("another can be picked", until(lambda: re.search(r"claude:\n(?:.*\n)*? *model: sonnet", config.read_text()) is not None, 20))
+    select.select_option(label="Custom…")
+    typed = frame.locator('[data-provider="claude"] [data-custom-model]')
+    check("Custom… shows a field for any other name", until(lambda: typed.count() == 1, 10))
+    typed.fill("claude-fancy-1")
+    typed.press("Enter")
+    check("a typed model name is saved", until(lambda: "model: claude-fancy-1" in config.read_text(), 20), config.read_text())
+    select = frame.locator('[data-provider="claude"] select[id="bk-llm.providers.claude.model"]')
+    check("a typed name is listed and selected afterwards",
+          until(lambda: select.count() == 1 and select.input_value() == "claude-fancy-1", 20))
+    select.select_option(label="its own default")
+    check("its own default clears the model", until(lambda: re.search(r"claude:\n(?:.*\n)*? *model: ''|model: \"\"", config.read_text()) is not None, 20),
+          config.read_text())
+    ollama = frame.locator('[data-provider="ollama"] select[id="bk-llm.providers.ollama.model"]')
+    check("an API model list holds what the server reports",
+          until(lambda: ollama.count() == 1 and "qwen2.5-coder:7b" in [o.get_attribute("value") for o in ollama.locator("option").all()], 20))
+
+    frame.get_by_role("button", name="Check Connection").click()
+    check("Check Connection reports the API model",
+          until(lambda: "Connected" in (frame.locator('[data-provider="ollama"] .bk-check').first.inner_text() if frame.locator('[data-provider="ollama"] .bk-check').count() else ""), 30),
+          editor.text()[:600])
+    cli = frame.locator('[data-provider="claude"] .bk-check')
+    check("Check Connection reports the CLI without starting it",
+          until(lambda: cli.count() and "login not verified" in cli.inner_text(), 30))
+    failed = frame.locator('[data-provider="broken"] .bk-check')
+    check("Check Connection shows a model that does not answer as Failed",
+          until(lambda: failed.count() and "Failed" in failed.inner_text(), 30), editor.text()[:600])
+    check("the end of the check is announced once", until(lambda: frame.locator('[role="status"]', has_text="models failed").count() == 1, 10))
+    frame.locator('[data-provider="broken"]').scroll_into_view_if_needed()
+    shot(page, "ai-models-failed")
+    frame.locator('[data-provider="claude"] select[id="bk-llm.providers.claude.model"]').select_option("haiku")
+    check("a change to a model clears the earlier check", until(lambda: frame.locator(".bk-check").count() == 0, 20))
+
+    # Default, fallback and roles.
+    default = frame.locator('select[id="bk-llm.default"]')
+    default.scroll_into_view_if_needed()
+    shot(page, "ai-models-checked")
+    default.select_option("ollama")
+    check("the default picker saves", until(lambda: re.search(r"^ *default: ollama$", config.read_text(), re.M) is not None, 20), config.read_text())
+    fallback = frame.locator('select[id="bk-llm.fallback"]')
+    values = [o.get_attribute("value") for o in fallback.locator("option").all()]
+    check("an agent CLI is never offered as the fallback", "claude" not in values and "codex" not in values, values)
+    check("a model on this machine is", "broken" in values, values)
+    fallback.select_option("broken")
+    check("the fallback saves", until(lambda: re.search(r"^ *fallback: broken$", config.read_text(), re.M) is not None, 20), config.read_text())
+    planner = frame.locator('select[id="bk-llm.roles.planner"]')
+    frame.locator("details.bk-preview summary").first.click()
+    planner.select_option("claude")
+    check("a role saves", until(lambda: re.search(r"^ *planner: claude$", config.read_text(), re.M) is not None, 20), config.read_text())
+    broken = frame.locator('[data-provider="broken"]')
+    broken.get_by_role("button", name="Remove broken").click()
+    check("removing a model that the fallback names says why it fails",
+          until(lambda: broken.count() and "fallback" in broken.locator(".bk-error").first.inner_text(), 20),
+          broken.inner_text() if broken.count() else "removed")
+    fallback.select_option("")
+    check("the fallback is cleared", until(lambda: "fallback: broken" not in config.read_text(), 20))
+    # The filter, shown once there are more than five models.
+    flt = frame.locator('input[aria-label="Filter models"]')
+    check("the default picker has a filter with many models", flt.count() == 1)
+    flt.fill("codex")
+    check("the filter narrows the picker to the match (and the default)",
+          until(lambda: 0 < len(frame.locator('select[id="bk-llm.default"] option').all()) <= 2, 10),
+          frame.locator('select[id="bk-llm.default"] option').all_inner_texts())
+    flt.fill("")
+    frame.locator('select[id="bk-llm.default"]').select_option("claude")
+    check("the default can be the CLI", until(lambda: re.search(r"^ *default: claude$", config.read_text(), re.M) is not None, 20))
+    frame.locator('select[id="bk-llm.default"]').select_option("ollama")
+    check("and back", until(lambda: re.search(r"^ *default: ollama$", config.read_text(), re.M) is not None, 20))
+    labels = frame.evaluate("""() => [...document.querySelectorAll('label[for]')]
+        .filter((l) => !document.getElementById(l.htmlFor)).map((l) => l.htmlFor)""")
+    check("every label of the page points at a field", not labels, labels)
+
+    for theme in ("Default Dark Modern", "Default Light Modern"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        for width in (170, 520):
+            editor.resize(width)
+            frame = editor.chat()
+            frame.locator(".bk-settings-main, body").first.evaluate("(e) => e.scrollTo(0, 0)")
+            time.sleep(1)
+            over = frame.evaluate(OVERFLOW)
+            wide = frame.evaluate("document.documentElement.scrollWidth > innerWidth + 1")
+            culprits = frame.evaluate("""() => { const p = document.querySelector('.bk-workspace-settings');
+                const edge = p ? p.getBoundingClientRect().left + p.clientWidth : innerWidth;
+                return [...document.querySelectorAll('.bk-workspace-settings *')]
+                .filter((e) => e.getBoundingClientRect().right > edge + 1).slice(-6)
+                .map((e) => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`); }""")
+            check(f"AI Models fits at {width}px ({theme})", not over and not wide and not culprits, (over, wide, culprits))
+            name = f"ai-models-{'light' if 'Light' in theme else 'dark'}-{width}"
+            shot(page, name)
+            frame.locator('[data-provider="claude"]').first.scroll_into_view_if_needed()
+            shot(page, f"{name}-cli")
+            frame.locator('[data-cli], .bk-row-cli').first.scroll_into_view_if_needed()
+            shot(page, f"{name}-detected")
+    config.write_text(original)
+    settings.write_text(json.dumps(base))
+    editor.resize(320)
+
+
 def main():
     print(f"VS Code {VERSION} ({'Secondary Side Bar' if SECONDARY else 'Activity Bar'})", flush=True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
@@ -1193,9 +1463,27 @@ def main():
     # Anything that would open a browser does nothing.
     (root / "bin/xdg-open").write_text("#!/bin/sh\n")
     (root / "bin/xdg-open").chmod(0o755)
+    # Stand-in agent CLIs. Claude Code answers --version and, like `claude -p`, an answer to the prompt on stdin.
+    (root / "bin/claude").write_text(
+        '#!/bin/sh\n[ "$1" = --version ] && { echo "9.9.9 (Claude Code)"; exit 0; }\n'
+        f'cat > "{root}/claude-asked.txt"\necho "Stand-in Claude says hello."\n')
+    (root / "bin/gemini").write_text('#!/bin/sh\n[ "$1" = --version ] && echo "8.8.8 (Gemini CLI)"\nexit 0\n')
+    # Codex is installed elsewhere, off the PATH. `codex login status` says it is not logged in, and
+    # `codex login` leaves a note of the program and arguments that ran.
+    (root / "elsewhere").mkdir()
+    (root / "elsewhere/codex").write_text(
+        '#!/bin/sh\n[ "$1" = --version ] && { echo "codex-cli 7.7.7"; exit 0; }\n'
+        '[ "$1" = login ] && [ "$2" = status ] && exit 1\n'
+        f'[ "$1" = login ] && {{ echo "$0 $*" > "{root}/codex-login.txt"; sleep 1; exit 0; }}\nexit 0\n')
+    for name in ("claude", "gemini"):
+        (root / "bin" / name).chmod(0o755)
+    (root / "elsewhere/codex").chmod(0o755)
     env = {key: value for key, value in os.environ.items() if not key.startswith("VSCODE_")}
+    # The machine's own agent CLIs are not on the PATH of this run: what is detected must not depend on them.
+    clean = [d for d in os.environ["PATH"].split(os.pathsep)
+             if not any(os.access(os.path.join(d, n), os.X_OK) for n in ("claude", "codex", "gemini", "qwen"))]
     env.update(HOME=str(root / "home"), BROKSPACE_HOME=str(root / "state"),
-               PATH=f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}")
+               PATH=os.pathsep.join([str(root / "bin"), *clean]))
     (root / "home").mkdir()
     editor_process = None
     ws = None
@@ -1248,6 +1536,7 @@ def main():
                     "code_agents": lambda editor: code_agents(editor, ws, user),
                     "layout": lambda editor: assistant_layout(editor, user),
                     "unified": lambda editor: unified_assistant(editor, ws, user),
+                    "ai_models": lambda editor: ai_models(editor, ws, user),
                 }
                 only = [name for name in os.environ.get("BROKSPACE_ONLY", "").split(",") if name]
                 for name, phase in phases.items():

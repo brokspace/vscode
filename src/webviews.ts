@@ -15,6 +15,7 @@ import { Latest } from './core/latest';
 import { hasSecondarySidebar, localCommand, openChatCommands, runFirst } from './core/layout';
 import { type Collaboration, type Flavor, levelLabel, parseLevelCommand } from './core/levels';
 import { declaredInWorkspace, mcpStatus } from './core/mcp';
+import { isAgentCli, knownCliPath, llmName, loginCommand } from './core/models';
 import { emptyProgress, type Progress, readProgress } from './core/onboarding';
 import type { BugInput, LinkInput } from './core/protocol';
 import { markInterrupted, readHistory, remove, rename, type StoredSession, titleFrom, upsert, writeHistory } from './core/sessions';
@@ -36,6 +37,10 @@ import type {
 } from './webview-protocol';
 
 const t = vscode.l10n.t;
+/** Agent CLI executables the user picked in the file dialog: the only ones a webview may name. */
+const chosenClis = new Set<string>();
+/** One login terminal per provider: a second click shows it instead of opening another. */
+const loginTerminals = new Map<string, vscode.Terminal>();
 /** Results a search in the Assistant lists (the quick pick it replaced showed 20). */
 const SEARCH_LIMIT = 20;
 
@@ -222,6 +227,72 @@ abstract class BrokspaceWebview implements vscode.Disposable {
                     openLabel: t('Choose'),
                 });
                 return picked?.[0] ? destinationValue(root, picked[0].fsPath) : undefined;
+            }
+            case 'llmModels':
+                needsRoot();
+                return brok.llmModels(root);
+            case 'llmCheck':
+                needsRoot();
+                return brok.llmCheck(root);
+            case 'detectClis': {
+                needsRoot();
+                const location = params[0] as string | undefined;
+                if (location && !knownCliPath(location, chosenClis, await brok.config(root))) {
+                    throw new Error(t('Choose the executable with the file picker.'));
+                }
+                return brok.detectClis(root, location);
+            }
+            case 'addCli': {
+                needsRoot();
+                const [command, location, makeDefault, model] = params as [string, string | undefined, boolean, string | undefined];
+                if (!isAgentCli(command)) {
+                    throw new Error(t('{0} is not an agent CLI brok knows.', String(command)));
+                }
+                if (location && !knownCliPath(location, chosenClis, await brok.config(root))) {
+                    throw new Error(t('Choose the executable with the file picker.'));
+                }
+                return brok.addCli(root, command, location, makeDefault === true, typeof model === 'string' ? model.trim() : '');
+            }
+            case 'chooseCli': {
+                const picked = await vscode.window.showOpenDialog({
+                    canSelectFolders: false,
+                    canSelectFiles: true,
+                    openLabel: t('Choose'),
+                });
+                const location = picked?.[0]?.fsPath;
+                if (location) {
+                    chosenClis.add(location);
+                }
+                return location;
+            }
+            case 'cliLogin': {
+                // The CLI's own login flow, in a terminal: brok and the extension never see the credentials.
+                // The webview names a configured provider; what runs comes from the configuration and a fixed table.
+                needsRoot();
+                const login = loginCommand(await brok.config(root), String(params[0]));
+                if (!login) {
+                    throw new Error(t('{0} is not an agent CLI provider.', String(params[0])));
+                }
+                const open = loginTerminals.get(login.provider);
+                if (open && open.exitStatus === undefined) {
+                    open.show();
+                    return undefined;
+                }
+                const located = login.pinned
+                    ? ((await brok.detectClis(root, login.program)).find((d) =>
+                          path.normalize(d.path).startsWith(path.normalize(login.program)),
+                      )?.path ?? login.program)
+                    : login.program;
+                // No shell is involved: nothing is parsed or quoted. A Windows npm shim is a .cmd file, which cmd.exe starts.
+                const shim = process.platform === 'win32' && !/\.exe$/i.test(located);
+                const terminal = vscode.window.createTerminal({
+                    name: t('{0} login', login.provider),
+                    shellPath: shim ? (process.env.ComSpec ?? 'cmd.exe') : located,
+                    shellArgs: shim ? ['/d', '/c', located, ...login.args] : login.args,
+                });
+                loginTerminals.set(login.provider, terminal);
+                terminal.show();
+                return undefined;
             }
             case 'config':
                 return brok.config(root);
@@ -942,7 +1013,7 @@ export class ChatPanel extends BrokspaceWebview {
                 { role: 'assistant' as const, content: turn.answer },
             ]);
         const request = parseRequest(text, history);
-        const llm = !!this.model.ready?.status.llm?.model;
+        const llm = !!llmName(this.model.ready?.status.llm);
         // A slash command is what it says; anything else goes where the route (or, on auto, the words) say.
         const routed = isCommand(text) ? undefined : route === 'auto' ? chooseRoute(text, llm) : route;
         const local: LocalCommand | undefined =

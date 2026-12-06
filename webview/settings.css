@@ -222,7 +222,8 @@
 }
 
 .bk-saved {
-    color: var(--theia-testing-iconPassed, #3FB950);
+    /* charts.green keeps its contrast in light themes, where testing.iconPassed is a pale green */
+    color: var(--vscode-charts-green, #388A34);
     font-size: var(--theia-ui-font-size0);
 }
 
@@ -817,6 +818,8 @@
         font-size: calc(var(--theia-ui-font-size1) * 1.25);
         overflow-wrap: anywhere;
     }
+}
+
 /* Coding Agents: lists of servers and export results, the export progress. */
 .bk-rows {
     list-style: none;
@@ -905,4 +908,57 @@
 .bk-settings-group .theia-button {
     max-width: 100%;
     white-space: normal;
+}
+
+/* AI Models: the two kinds of models, the default picker and the check */
+.bk-settings-subtitle {
+    margin: var(--bk-space-4, 16px) 0 var(--bk-space-1, 4px);
+    font-size: var(--theia-ui-font-size2, 1.1em);
+    font-weight: 600;
+}
+
+.bk-model-picker {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--bk-space-1, 4px);
+    min-width: 0;
+}
+
+.bk-model-picker .theia-select,
+.bk-model-picker .theia-input {
+    max-width: 100%;
+}
+
+.bk-check {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    /* a pill, but not a circle when the text wraps in a narrow side bar */
+    border-radius: 10px;
+}
+
+/* A path is long: let it take a line and the buttons the next one. */
+.bk-row-cli .bk-row-main {
+    flex-basis: 100%;
+    gap: var(--bk-space-1, 4px);
+}
+
+.bk-group-head .bk-check {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.bk-check-failed {
+    color: var(--theia-errorForeground);
+}
+
+.bk-wrap {
+    overflow-wrap: anywhere;
+}
+
+.bk-cli-model {
+    width: 100%;
+    max-width: 100%;
+    text-overflow: ellipsis;
 }

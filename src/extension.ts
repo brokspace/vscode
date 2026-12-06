@@ -7,6 +7,7 @@ import { assetName, installBrok, lacksAgent, networkCause } from './core/install
 import { memoryScopes } from './core/isolation';
 import { containerCommand, hasSecondarySidebar, NO_SECONDARY_SIDEBAR, viewId } from './core/layout';
 import { declaredInWorkspace } from './core/mcp';
+import { llmName } from './core/models';
 import { type TaskDetail, tidy, withLine } from './core/progress';
 import {
     type BrokInfo,
@@ -915,7 +916,8 @@ function statusBar(model: BrokspaceModel): vscode.Disposable {
                 const broken = searchBroken(readiness);
                 const percent = embeddedPercent(readiness);
                 const icon = broken ? 'warning' : running ? 'pulse' : 'circle-slash';
-                const llm = state.status.llm?.model ? ` · ${state.status.llm.model}` : '';
+                const named = llmName(state.status.llm);
+                const llm = named ? ` · ${named}` : '';
                 const progress = percent === undefined ? '' : ` · ${t('{0}% embedded', percent)}`;
                 item.text = `$(${icon}) Brokspace${llm}${progress}`;
                 if (broken) {

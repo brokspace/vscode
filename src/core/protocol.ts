@@ -36,7 +36,7 @@ export interface BrokStatus {
     daemon?: { running: boolean };
     backends?: string[];
     embeddings?: { enabled: boolean; model: string; dimensions: number };
-    llm?: { provider: string; model?: string | null; base_url?: string | null };
+    llm?: StatusLlm;
     index?: IndexPartition[];
     shards?: ShardInfo[];
     links?: LinkStatus[];
@@ -300,18 +300,64 @@ export interface BrokConfig {
     embeddings: { enabled: boolean; model: string; variant: string; dimensions: number; device: string; batch_size: number };
     search: { limit: number; cold_weight: number; link_weight: number };
     memory: { enabled: boolean; sessions: boolean; global: boolean };
-    llm: { default: string; providers: Record<string, LlmProvider>; roles?: Record<string, string> };
+    llm: { default: string; providers: Record<string, LlmProvider>; fallback?: string; roles?: Record<string, string> };
     /** `skills.export`: Quick Skill folder per code agent (brok#444). */
     skills?: { export?: Record<string, string> };
     [section: string]: unknown;
 }
 
+/** `llm` of `brok status --json`: `model` is empty for an agent CLI on its own default, null when no model resolves. */
+export interface StatusLlm {
+    provider: string;
+    model?: string | null;
+    base_url?: string | null;
+}
+
 export interface LlmProvider {
+    /** `cli`: an agent CLI brok starts (brok#441); absent: an OpenAI-compatible API. */
+    kind?: 'openai' | 'cli';
     base_url: string;
     model: string;
     api_key_env?: string;
     temperature?: number;
     max_tokens?: number;
+    /** `kind: cli`: `claude`, `codex`, `gemini` or `qwen`. */
+    command?: string;
+    /** `kind: cli`: absolute path of the executable when it is not on PATH. */
+    path?: string;
+}
+
+/** A line of `brok llm models --json` (brok#442). */
+export interface LlmCatalog {
+    id: string;
+    kind: 'api' | 'cli';
+    default: boolean;
+    model: string;
+    source: 'reported' | 'suggested';
+    models: string[];
+    error?: string;
+}
+
+/** A line of `brok llm check --json` (brok#442). */
+export interface LlmCheck {
+    id: string;
+    kind: 'api' | 'cli';
+    ok: boolean;
+    latency_ms?: number;
+    error?: string;
+    /** For an agent CLI: `login not verified`. */
+    note?: string;
+}
+
+/** An agent CLI on this machine (`brok setup llm --detect --json`, brok#441). */
+export interface DetectedCli {
+    id: string;
+    name: string;
+    path: string;
+    version?: string;
+    models?: string[];
+    login: 'ok' | 'needed' | 'unknown';
+    login_command: string;
 }
 
 export interface CommandResult {

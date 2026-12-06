@@ -15,6 +15,20 @@ import {
     validAgentId,
 } from '../src/core/agents';
 import { memoryScopes } from '../src/core/isolation';
+import {
+    checkState,
+    checksById,
+    fallbackChoices,
+    filterProviders,
+    isLocal,
+    LLM_ROLES,
+    type LlmRole,
+    llmName,
+    modelChoices,
+    providerKind,
+    recommendedDefault,
+    sortedProviders,
+} from '../src/core/models';
 import type {
     AgentDisabled,
     AgentEnabled,
@@ -24,16 +38,20 @@ import type {
     BugInput,
     BugRepo,
     BugReport,
+    DetectedCli,
     DoctorCheck,
     ExportSummary,
     LinkInput,
     LinkStatus,
+    LlmCatalog,
+    LlmCheck,
     LlmProvider,
     McpServers,
     Memory,
     MemoryKind,
     MemoryScope,
     StatsSummary,
+    StatusLlm,
 } from '../src/core/protocol';
 import { firstLine, formatMs, rename, retarget } from '../src/core/text';
 import {
@@ -89,6 +107,27 @@ export class SettingsApp extends React.Component<{
     protected showDraft = false;
     protected linkDraft: LinkDraft = emptyLink();
 
+    protected models: {
+        loaded: boolean;
+        loading: boolean;
+        catalogs?: LlmCatalog[];
+        /** Agent CLIs on PATH. */
+        detected?: DetectedCli[];
+        /** Agent CLIs at a path: the ones providers name and the ones picked in the file dialog. */
+        elsewhere: DetectedCli[];
+        /** Paths picked in the file dialog during this visit: these are passed to `--path` on Add. */
+        chosen: Set<string>;
+        detectError?: string;
+        checks?: Map<string, LlmCheck>;
+        checking: boolean;
+        checkError?: string;
+        filter: string;
+        /** Model fields where a name is being typed instead of picked. */
+        custom: Set<string>;
+        /** The model picked for a detected CLI before it is added. */
+        pick: Map<string, string>;
+    } = freshModels();
+
     protected stats: StatsSummary | undefined;
     protected statsError: string | undefined;
     protected statsDays = 7;
@@ -130,6 +169,13 @@ export class SettingsApp extends React.Component<{
         }
     }
 
+    override componentDidUpdate(): void {
+        // Model lists and detected CLIs are asked once per visit of AI Models, never while drawing.
+        if (this.section === 'model' && this.config && this.host.state.kind === 'ready' && !this.models.loaded && !this.models.loading) {
+            void this.loadModels();
+        }
+    }
+
     override componentWillUnmount(): void {
         this.unsubscribe?.();
     }
@@ -155,6 +201,9 @@ export class SettingsApp extends React.Component<{
             return;
         }
         this.section = isDiagnostics(section, options) ? 'diagnostics' : section;
+        if (section === 'model') {
+            this.models = freshModels();
+        }
         if (section === 'agents') {
             this.mcp = undefined;
             this.agents = undefined;
@@ -316,12 +365,7 @@ export class SettingsApp extends React.Component<{
             <>
                 <div className="bk-tiles">
                     {tile(running ? 'pass-filled' : 'circle-large-outline', t('Service'), running ? t('Running') : t('Stopped'))}
-                    {tile(
-                        'hubot',
-                        t('AI model'),
-                        status.llm?.model ? `${status.llm.model} · ${status.llm.provider}` : t('None: local answers'),
-                        'model',
-                    )}
+                    {tile('hubot', t('AI Models'), this.modelTile(status.llm), 'model')}
                     {tile('database', t('Index'), t('{0} files · {1}', files.toLocaleString(), hybrid ? t('hybrid') : t('text')), 'search')}
                     {tile('library', t('Memories'), status.memory?.enabled === false ? t('Off') : memories.toLocaleString(), 'memory')}
                     {tile('link', t('Linked workspaces'), String(status.links?.length ?? 0), 'links')}
@@ -380,51 +424,290 @@ export class SettingsApp extends React.Component<{
         );
     }
 
+    /** The Overview tile: the model that answers, and "CLI" when the question goes to an agent CLI. */
+    protected modelTile(llm: StatusLlm | undefined): string {
+        const name = llmName(llm);
+        if (!llm || !name) {
+            return t('None: local answers');
+        }
+        const entry = this.config?.llm.providers[llm.provider];
+        const parts = [
+            name,
+            ...(name === llm.provider ? [] : [llm.provider]),
+            ...(entry && providerKind(entry) === 'cli' ? [t('CLI')] : []),
+        ];
+        return parts.join(' · ');
+    }
+
     protected renderModel(): React.ReactNode {
         const config = this.config;
         if (!config) {
             return this.loadingConfig();
         }
-        // The default first, then the others by name.
-        const providers = Object.entries(config.llm.providers).sort(
-            ([a], [b]) => Number(b === config.llm.default) - Number(a === config.llm.default) || a.localeCompare(b),
-        );
+        const providers = sortedProviders(config);
+        const cli = providers.filter(([, p]) => providerKind(p) === 'cli');
+        const api = providers.filter(([, p]) => providerKind(p) === 'api');
+        const recommended = recommendedDefault(config.llm.providers);
+        const shown = filterProviders(providers, this.models.filter);
+        const fallbacks = fallbackChoices(config);
+        const roles = config.llm.roles ?? {};
         return (
             <>
-                <div className="bk-settings-group">
+                <section className="bk-settings-group" aria-label={t('Default model')}>
+                    <div className="bk-setting">
+                        <div className="bk-setting-text">
+                            <label className="bk-setting-label" htmlFor="bk-llm.default">
+                                {t('Default model')}
+                            </label>
+                            <div className="bk-setting-description">
+                                {recommended
+                                    ? t(
+                                          'Every question, review and Quick Skill goes through brok to this model. Recommended: {0}, on this machine.',
+                                          recommended,
+                                      )
+                                    : t('Every question, review and Quick Skill goes through brok to this model.')}
+                            </div>
+                            {this.feedbackLine('llm.default')}
+                        </div>
+                        <div className="bk-setting-control bk-model-picker">
+                            {providers.length > 5 && (
+                                <input
+                                    className="theia-input bk-text"
+                                    type="search"
+                                    aria-label={t('Filter models')}
+                                    placeholder={t('Filter models')}
+                                    value={this.models.filter}
+                                    onChange={(e) => {
+                                        this.models.filter = e.currentTarget.value;
+                                        this.update();
+                                    }}
+                                />
+                            )}
+                            <select
+                                id="bk-llm.default"
+                                className="theia-select"
+                                value={config.llm.default}
+                                disabled={this.busy.has('llm.default')}
+                                onChange={(e) => this.save('llm.default', e.currentTarget.value)}
+                            >
+                                {!shown.some(([n]) => n === config.llm.default) && (
+                                    <option value={config.llm.default}>{config.llm.default}</option>
+                                )}
+                                {shown.map(([name, p]) => (
+                                    <option key={name} value={name}>
+                                        {`${name} · ${p.model || t('its own default')} · ${providerKind(p) === 'cli' ? t('CLI') : t('API')}`}
+                                    </option>
+                                ))}
+                            </select>
+                            {recommended && recommended !== config.llm.default && (
+                                <button type="button" className="bk-link-button" onClick={() => this.save('llm.default', recommended)}>
+                                    {t('Use {0}', recommended)}
+                                </button>
+                            )}
+                        </div>
+                    </div>
                     {this.select(
-                        'llm.default',
-                        config.llm.default,
-                        providers.map(([name, p]) => [name, `${name} · ${p.model}`]),
-                        t('Default model'),
-                        t('Every question, review and Quick Skill goes through brok to this provider.'),
+                        'llm.fallback',
+                        config.llm.fallback ?? '',
+                        withCurrent(
+                            [['', t('None')], ...fallbacks.map((n): [string, string] => [n, n])],
+                            config.llm.fallback,
+                            t('{0} (not allowed here)', config.llm.fallback ?? ''),
+                        ),
+                        t('Fallback'),
+                        t('Answers when the default is out of quota or rate limited. Only models on this machine are listed.'),
+                        (value) => (value ? this.save('llm.fallback', value) : this.unset('llm.fallback')),
                     )}
+                    <details className="bk-preview">
+                        <summary>{t('Roles')}</summary>
+                        {LLM_ROLES.map((role) =>
+                            this.select(
+                                `llm.roles.${role}`,
+                                roles[role] ?? '',
+                                withCurrent(
+                                    [['', t('Same as the default')], ...providers.map(([n]): [string, string] => [n, n])],
+                                    roles[role],
+                                    t('{0} (not configured)', roles[role] ?? ''),
+                                ),
+                                roleLabel(role),
+                                t('Used by review and panel workflows.'),
+                                (value) => (value ? this.save(`llm.roles.${role}`, value) : this.unset(`llm.roles.${role}`)),
+                            ),
+                        )}
+                    </details>
+                </section>
+
+                <div className="bk-buttons">
+                    <button
+                        type="button"
+                        className="theia-button main"
+                        disabled={this.models.checking}
+                        aria-busy={this.models.checking}
+                        onClick={() => void this.checkConnections()}
+                    >
+                        <span className={codicon(this.models.checking ? 'loading' : 'plug')} aria-hidden="true" />{' '}
+                        {this.models.checking ? t('Checking…') : t('Check Connection')}
+                    </button>
                 </div>
-                {providers.map(([name, provider]) => this.renderProvider(name, provider, name === config.llm.default))}
+                {this.models.checkError && (
+                    <div className="bk-warn" role="alert">
+                        {this.models.checkError}
+                    </div>
+                )}
+                {/* One announcement for the whole check; the badges of each model are plain text. */}
+                <div className="bk-sr-only" role="status" aria-live="polite">
+                    {this.checkSummary()}
+                </div>
+
+                <h2 className="bk-settings-subtitle">{t('CLI-based models')}</h2>
                 <p className="bk-settings-note">
                     {t(
-                        'Providers are OpenAI-compatible endpoints: Ollama, LM Studio or a hosted API. API keys stay in environment variables; brok.yml only names the variable.',
+                        'Agent CLIs you already use and are logged in to. brok runs them for you; each CLI handles its own login, and brok never reads its credentials. Unlike a model on this machine, a CLI sends your questions and the code brok retrieves to its own provider.',
+                    )}
+                </p>
+                {cli.map(([name, provider]) => this.renderProvider(name, provider, name === config.llm.default))}
+                {this.renderDetected(config)}
+
+                <h2 className="bk-settings-subtitle">{t('API-based models')}</h2>
+                {api.map(([name, provider]) => this.renderProvider(name, provider, name === config.llm.default))}
+                <p className="bk-settings-note">
+                    {t(
+                        'OpenAI-compatible endpoints: Ollama, LM Studio or a hosted API. API keys stay in environment variables; brok.yml only names the variable.',
                     )}
                 </p>
                 <div className="bk-buttons">
                     <button type="button" className="theia-button secondary" onClick={() => this.addProvider()}>
-                        <span className={codicon('add')} aria-hidden="true" /> {t('Add provider')}
-                    </button>
-                    <button type="button" className="theia-button secondary" onClick={() => this.run('brokspace.doctor')}>
-                        {t('Check the connection')}
+                        <span className={codicon('add')} aria-hidden="true" /> {t('Add API provider')}
                     </button>
                 </div>
             </>
         );
     }
 
+    protected renderDetected(config: BrokConfig): React.ReactNode {
+        const configured = new Set(
+            Object.values(config.llm.providers)
+                .filter((p) => providerKind(p) === 'cli')
+                .map((p) => p.command),
+        );
+        const fresh = this.freshClis().filter((d) => !configured.has(d.id));
+        return (
+            <section className="bk-settings-group" aria-label={t('Detected agent CLIs')}>
+                <div className="bk-group-head">
+                    <span className="bk-group-title">{t('Detected agent CLIs')}</span>
+                    <span className="bk-spacer" />
+                    {this.iconButton('refresh', t('Detect again'), () => void this.detectClis())}
+                </div>
+                {this.models.detected === undefined ? (
+                    <div className="bk-muted">{this.models.detectError ?? t('Looking for agent CLIs…')}</div>
+                ) : fresh.length === 0 ? (
+                    <div className="bk-muted">
+                        {this.models.detected.length || this.models.elsewhere.length
+                            ? t('Every detected CLI is configured.')
+                            : t('No agent CLI found on PATH.')}
+                    </div>
+                ) : (
+                    <ul className="bk-rows">
+                        {fresh.map((cli) => {
+                            const busy = this.busy.has(`cli:${cli.id}`);
+                            // `brok setup llm --cli` names the provider after the CLI: it would replace an API provider of that name.
+                            const clash = config.llm.providers[cli.id] !== undefined;
+                            const picked = this.models.pick.get(cli.id) ?? '';
+                            return (
+                                <li key={cli.id} className="bk-row bk-row-cli" data-cli={cli.id}>
+                                    <span className="bk-row-main">
+                                        <span className="bk-row-title">
+                                            {cli.name} {cli.version && <span className="bk-badge">{cli.version}</span>}
+                                        </span>
+                                        <span className="bk-setting-description bk-mono bk-wrap" title={cli.path}>
+                                            {cli.path}
+                                        </span>
+                                        <span className="bk-setting-description">
+                                            {clash
+                                                ? t('A model named {0} already exists: remove or rename it first.', cli.id)
+                                                : t('Adding it lets brok send questions and retrieved code to this CLI and its provider.')}
+                                        </span>
+                                        {cli.models && cli.models.length > 0 && (
+                                            <select
+                                                className="theia-select bk-cli-model"
+                                                aria-label={t('Model for {0}', cli.name)}
+                                                value={picked}
+                                                onChange={(e) => {
+                                                    this.models.pick.set(cli.id, e.currentTarget.value);
+                                                    this.update();
+                                                }}
+                                            >
+                                                <option value="">{t('its own default')}</option>
+                                                {cli.models.map((m) => (
+                                                    <option key={m} value={m}>
+                                                        {m}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        )}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        className="theia-button secondary"
+                                        aria-label={t('Add {0}', cli.name)}
+                                        disabled={busy || clash}
+                                        onClick={() => void this.addCli(cli, false)}
+                                    >
+                                        {t('Add')}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="theia-button secondary"
+                                        aria-label={t('Add {0} as default', cli.name)}
+                                        disabled={busy || clash}
+                                        onClick={() => void this.addCli(cli, true)}
+                                    >
+                                        {t('Add as default')}
+                                    </button>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                )}
+                {this.feedbackLine('cli')}
+                <div className="bk-buttons">
+                    <button type="button" className="bk-link-button" onClick={() => void this.findCli()}>
+                        {t('Installed elsewhere? Choose its executable…')}
+                    </button>
+                </div>
+            </section>
+        );
+    }
+
+    /** What to offer for Add: each CLI once, the one picked in the file dialog before the one on PATH. */
+    protected freshClis(): DetectedCli[] {
+        const chosen = this.models.elsewhere.filter((d) => [...this.models.chosen].some((p) => insidePath(d.path, p)));
+        const ids = new Set(chosen.map((d) => d.id));
+        return [...chosen, ...(this.models.detected ?? []).filter((d) => !ids.has(d.id))];
+    }
+
+    /** The detected CLI a configured provider runs: at its `path`, or else the one on PATH. */
+    protected detectedFor(provider: LlmProvider): DetectedCli | undefined {
+        if (provider.path) {
+            const where = provider.path;
+            return this.models.elsewhere.find((d) => d.id === provider.command && insidePath(d.path, where));
+        }
+        return this.models.detected?.find((d) => d.id === provider.command);
+    }
+
     protected renderProvider(name: string, provider: LlmProvider, isDefault: boolean): React.ReactNode {
         const key = `llm.providers.${name}`;
+        const cli = providerKind(provider) === 'cli';
+        const catalog = this.models.catalogs?.find((c) => c.id === name);
+        const detected = cli ? this.detectedFor(provider) : undefined;
+        const executable = provider.path ?? detected?.path ?? provider.command;
         return (
-            <section key={name} className="bk-settings-group" aria-label={name}>
+            <section key={name} className="bk-settings-group" aria-label={name} data-provider={name}>
                 <div className="bk-group-head">
                     <span className="bk-group-title">{name}</span>
                     {isDefault && <span className="bk-badge bk-badge-accent">{t('default')}</span>}
+                    {isLocal(provider) && <span className="bk-badge">{t('local')}</span>}
+                    {this.renderCheck(name)}
                     <span className="bk-spacer" />
                     {!isDefault && (
                         <>
@@ -435,17 +718,214 @@ export class SettingsApp extends React.Component<{
                         </>
                     )}
                 </div>
-                {this.text(`${key}.model`, provider.model, t('Model'), '', 'qwen2.5-coder:7b')}
-                {this.text(`${key}.base_url`, provider.base_url, t('Base URL'), '', 'http://localhost:11434/v1')}
-                {this.text(
-                    `${key}.api_key_env`,
-                    provider.api_key_env ?? '',
-                    t('API key variable'),
-                    t('Name of the environment variable that holds the key (never the key itself).'),
-                    'OPENAI_API_KEY',
-                    true,
+                {/* brok refuses to remove a model a fallback or role still names: say why. */}
+                {this.feedbackLine(key)}
+                {this.models.checks?.get(name)?.error && (
+                    <div className="bk-warn bk-wrap" role="alert">
+                        {this.models.checks.get(name)?.error}
+                    </div>
+                )}
+                {this.modelField(
+                    `${key}.model`,
+                    provider.model,
+                    modelChoices(catalog, provider.model),
+                    catalog,
+                    cli,
+                    this.models.checks?.get(name)?.error,
+                )}
+                {cli ? (
+                    <>
+                        {this.row(
+                            `${key}.path`,
+                            t('Executable'),
+                            '',
+                            <span className="bk-mono bk-wrap" title={executable}>
+                                {executable}
+                            </span>,
+                            false,
+                        )}
+                        {this.row(
+                            `${key}.login`,
+                            t('Login'),
+                            detected?.login === 'ok'
+                                ? t('Logged in, as the CLI reports.')
+                                : detected?.login === 'needed'
+                                  ? t('Not logged in: run its login in a terminal.')
+                                  : t('The CLI handles its own login. The first answer tells whether it is logged in.'),
+                            <button
+                                type="button"
+                                id={`bk-${key}.login`}
+                                className="theia-button secondary"
+                                aria-label={t('Log in to {0}', name)}
+                                // The host builds the command from this provider's configuration: no command text is sent.
+                                onClick={() =>
+                                    void this.host.rpc('cliLogin', name).catch((error) => this.host.notify('error', message(error)))
+                                }
+                            >
+                                {t('Log in…')}
+                            </button>,
+                        )}
+                    </>
+                ) : (
+                    <>
+                        {this.text(`${key}.base_url`, provider.base_url, t('Base URL'), '', 'http://localhost:11434/v1')}
+                        {this.text(
+                            `${key}.api_key_env`,
+                            provider.api_key_env ?? '',
+                            t('API key variable'),
+                            t('Name of the environment variable that holds the key (never the key itself).'),
+                            'OPENAI_API_KEY',
+                            true,
+                        )}
+                    </>
                 )}
             </section>
+        );
+    }
+
+    /**
+     * The model of a provider: a list of what it reports (or brok suggests) with a Custom option for any other
+     * name. With no list (an older brok, or a server that does not answer) it is a plain field.
+     */
+    protected modelField(
+        key: string,
+        value: string,
+        choices: string[],
+        catalog: LlmCatalog | undefined,
+        cli: boolean,
+        shown?: string,
+    ): React.ReactNode {
+        const listed = (catalog?.models.length ?? 0) > 0;
+        const typing = !listed || this.models.custom.has(key);
+        const commit = (input: HTMLInputElement) => {
+            const next = input.value.trim();
+            this.models.custom.delete(key);
+            if (next !== value && (next || cli)) {
+                this.save(key, next);
+            } else {
+                this.update();
+            }
+        };
+        // The same error is already shown above, in the warning of a model that failed its check.
+        const description =
+            catalog?.error && catalog.error !== shown
+                ? catalog.error
+                : listed
+                  ? catalog?.source === 'reported'
+                      ? catalog.models.length === 1
+                          ? t('1 model available. Pick it, or choose Custom… to type a name.')
+                          : t('{0} models available. Pick one, or choose Custom… to type a name.', catalog.models.length)
+                      : cli
+                        ? t('Suggestions; choose Custom… for another name. Its own default keeps the CLI default.')
+                        : t('Suggestions; choose Custom… to type another name.')
+                  : this.models.loading
+                    ? t('Loading the model list…')
+                    : cli
+                      ? t('Empty keeps the CLI default.')
+                      : t('Type the model name.');
+        const hint = `bk-${key}-desc`;
+        return this.row(
+            key,
+            t('Model'),
+            description,
+            <div className="bk-model-picker">
+                {listed && (
+                    <select
+                        id={`bk-${key}`}
+                        className="theia-select"
+                        aria-describedby={hint}
+                        value={this.models.custom.has(key) ? CUSTOM_MODEL : value}
+                        disabled={this.busy.has(key)}
+                        onChange={(e) => {
+                            const next = e.currentTarget.value;
+                            if (next === CUSTOM_MODEL) {
+                                this.models.custom.add(key);
+                                this.update();
+                                requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-custom-model="${key}"]`)?.focus());
+                            } else {
+                                this.models.custom.delete(key);
+                                if (next === value) {
+                                    this.update();
+                                } else {
+                                    this.save(key, next);
+                                }
+                            }
+                        }}
+                    >
+                        {cli && <option value="">{t('its own default')}</option>}
+                        {choices.map((m) => (
+                            <option key={m} value={m}>
+                                {m}
+                            </option>
+                        ))}
+                        <option value={CUSTOM_MODEL}>{t('Custom…')}</option>
+                    </select>
+                )}
+                {typing &&
+                    (listed ? (
+                        <input
+                            data-custom-model={key}
+                            key={`${key}:${value}`}
+                            className="theia-input bk-text"
+                            aria-describedby={hint}
+                            aria-label={t('Model name')}
+                            defaultValue={value}
+                            placeholder={cli ? t('its own default') : 'qwen2.5-coder:7b'}
+                            spellCheck={false}
+                            onBlur={(e) => commit(e.currentTarget)}
+                            onKeyDown={(e) => e.key === 'Enter' && commit(e.currentTarget)}
+                        />
+                    ) : (
+                        <input
+                            id={`bk-${key}`}
+                            key={`${key}:${value}`}
+                            className="theia-input bk-text"
+                            aria-describedby={hint}
+                            defaultValue={value}
+                            placeholder={cli ? t('its own default') : 'qwen2.5-coder:7b'}
+                            spellCheck={false}
+                            onBlur={(e) => commit(e.currentTarget)}
+                            onKeyDown={(e) => e.key === 'Enter' && commit(e.currentTarget)}
+                        />
+                    ))}
+            </div>,
+        );
+    }
+
+    /** What a screen reader hears when Check Connection ends. */
+    protected checkSummary(): string {
+        if (this.models.checking) {
+            return t('Checking…');
+        }
+        const checks = this.models.checks;
+        if (!checks) {
+            return '';
+        }
+        const failed = [...checks.values()].filter((c) => checkState(c) === 'failed').length;
+        return t('Check finished. {0} of {1} models failed.', failed, checks.size);
+    }
+
+    protected renderCheck(name: string): React.ReactNode {
+        const check = this.models.checks?.get(name);
+        if (!check) {
+            return this.models.checking ? <span className="bk-badge">{t('Checking…')}</span> : undefined;
+        }
+        const state = checkState(check);
+        const text =
+            state === 'ok'
+                ? check.latency_ms !== undefined
+                    ? t('Connected · {0}', formatMs(check.latency_ms))
+                    : t('Connected')
+                : state === 'unverified'
+                  ? t('Found · login not verified')
+                  : t('Failed');
+        return (
+            <span
+                className={`bk-badge bk-check bk-check-${state} ${state === 'ok' ? 'bk-badge-accent' : ''}`}
+                title={check.error ?? check.note ?? text}
+            >
+                <span className={codicon(state === 'ok' ? 'pass' : state === 'unverified' ? 'info' : 'error')} aria-hidden="true" /> {text}
+            </span>
         );
     }
 
@@ -1896,15 +2376,24 @@ export class SettingsApp extends React.Component<{
 
     // ------------------------------------------------------------------ controls
 
-    protected row(key: string, label: string, description: string, control: React.ReactNode): React.ReactNode {
+    protected row(key: string, label: string, description: string, control: React.ReactNode, labelsControl = true): React.ReactNode {
         const feedback = this.feedback.get(key);
         return (
             <div className="bk-setting" key={key}>
                 <div className="bk-setting-text">
-                    <label className="bk-setting-label" htmlFor={`bk-${key}`}>
-                        {label}
-                    </label>
-                    {description && <div className="bk-setting-description">{description}</div>}
+                    {labelsControl ? (
+                        <label className="bk-setting-label" htmlFor={`bk-${key}`}>
+                            {label}
+                        </label>
+                    ) : (
+                        // The control is text, not a field: a label would point at nothing.
+                        <span className="bk-setting-label">{label}</span>
+                    )}
+                    {description && (
+                        <div className="bk-setting-description" id={`bk-${key}-desc`}>
+                            {description}
+                        </div>
+                    )}
                     {feedback && <div className={feedback.ok ? 'bk-saved' : 'bk-error'}>{feedback.text}</div>}
                 </div>
                 <div className="bk-setting-control">{control}</div>
@@ -2019,7 +2508,14 @@ export class SettingsApp extends React.Component<{
         );
     }
 
-    protected select(key: string, value: string, options: [string, string][], label: string, description: string): React.ReactNode {
+    protected select(
+        key: string,
+        value: string,
+        options: [string, string][],
+        label: string,
+        description: string,
+        onChange: (value: string) => void = (next) => void this.save(key, next),
+    ): React.ReactNode {
         return this.row(
             key,
             label,
@@ -2029,7 +2525,7 @@ export class SettingsApp extends React.Component<{
                 className="theia-select"
                 value={value}
                 disabled={this.busy.has(key)}
-                onChange={(e) => this.save(key, e.currentTarget.value)}
+                onChange={(e) => onChange(e.currentTarget.value)}
             >
                 {options.map(([id, text]) => (
                     <option key={id} value={id}>
@@ -2038,6 +2534,11 @@ export class SettingsApp extends React.Component<{
                 ))}
             </select>,
         );
+    }
+
+    protected feedbackLine(key: string): React.ReactNode {
+        const feedback = this.feedback.get(key);
+        return feedback && <div className={feedback.ok ? 'bk-saved' : 'bk-error'}>{feedback.text}</div>;
     }
 
     protected iconButton(icon: string, title: string, onClick: () => void): React.ReactNode {
@@ -2097,6 +2598,11 @@ export class SettingsApp extends React.Component<{
         } finally {
             this.busy.delete(key);
             await this.loadConfig();
+            if (key.startsWith('llm.')) {
+                // A model, its address or the default changed: an earlier check and model list no longer describe it.
+                this.models.checks = undefined;
+                void this.refreshCatalogs();
+            }
             void this.host.rpc('refresh');
             if (focused) {
                 this.focusIfLost(focused);
@@ -2221,9 +2727,121 @@ export class SettingsApp extends React.Component<{
         }
     }
 
+    /** Model lists and detected agent CLIs: asked once per visit of the section. */
+    protected async loadModels(): Promise<void> {
+        this.models.loading = true;
+        void this.detectClis();
+        await this.refreshCatalogs();
+        this.models.loading = false;
+        this.models.loaded = true;
+        this.update();
+    }
+
+    /** What each configured model reports as its models; asked again after any change to a model. */
+    protected async refreshCatalogs(): Promise<void> {
+        try {
+            this.models.catalogs = await this.host.rpc<LlmCatalog[]>('llmModels');
+        } catch {
+            // The fields keep working as plain text.
+            this.models.catalogs = [];
+        }
+        this.update();
+    }
+
+    /**
+     * Agent CLIs on PATH, then the ones at the path of each configured provider (a CLI that is not on PATH
+     * would have no version or login state otherwise). With `path`, only the one at that path.
+     */
+    protected async detectClis(path?: string): Promise<void> {
+        this.models.detectError = undefined;
+        if (!path) {
+            this.models.detected = undefined;
+        }
+        this.update();
+        try {
+            if (path) {
+                const found = await this.host.rpc<DetectedCli[]>('detectClis', path);
+                this.addElsewhere(path, found);
+                if (!found.some((d) => insidePath(d.path, path))) {
+                    this.feedback.set('cli', { ok: false, text: t('{0} is not an agent CLI brok knows.', path) });
+                }
+            } else {
+                this.models.detected = await this.host.rpc<DetectedCli[]>('detectClis');
+                const pinned = new Set(
+                    Object.values(this.config?.llm.providers ?? {})
+                        .map((p) => (providerKind(p) === 'cli' ? p.path : undefined))
+                        .filter((p): p is string => !!p),
+                );
+                for (const where of pinned) {
+                    this.addElsewhere(where, await this.host.rpc<DetectedCli[]>('detectClis', where));
+                }
+            }
+        } catch (error) {
+            if (!path) {
+                this.models.detected = undefined;
+            }
+            this.models.detectError = detectFailure(error);
+        }
+        this.update();
+    }
+
+    /** Remembers the CLIs found at `path` (the detection also lists the ones on PATH: those are not repeated). */
+    protected addElsewhere(path: string, found: DetectedCli[]): void {
+        const here = found.filter((d) => insidePath(d.path, path));
+        this.models.elsewhere = [...this.models.elsewhere.filter((d) => !here.some((h) => h.path === d.path)), ...here];
+    }
+
+    protected async findCli(): Promise<void> {
+        const path = await this.host.rpc<string | undefined>('chooseCli');
+        if (path) {
+            this.feedback.delete('cli');
+            this.models.chosen.add(path);
+            await this.detectClis(path);
+        }
+    }
+
+    protected async addCli(cli: DetectedCli, makeDefault: boolean): Promise<void> {
+        const key = `cli:${cli.id}`;
+        this.busy.add(key);
+        this.update();
+        // A CLI found on PATH is left to PATH, so an upgrade or a new Node version does not break it; one the user picked is pinned.
+        const pinned = [...this.models.chosen].some((p) => insidePath(cli.path, p));
+        try {
+            await this.host.rpc('addCli', cli.id, pinned ? cli.path : undefined, makeDefault, this.models.pick.get(cli.id) ?? '');
+            this.feedback.set('cli', { ok: true, text: t('Added {0}.', cli.name) });
+            this.needsRestart = true;
+        } catch (error) {
+            this.feedback.set('cli', { ok: false, text: message(error) });
+        } finally {
+            this.busy.delete(key);
+            this.models.checks = undefined;
+            this.models.loaded = false;
+            await this.loadConfig();
+            void this.host.rpc('refresh');
+        }
+    }
+
+    /** Check Connection: every configured model at once, each with its own status. */
+    protected async checkConnections(): Promise<void> {
+        this.models.checking = true;
+        this.models.checks = undefined;
+        this.models.checkError = undefined;
+        this.update();
+        try {
+            this.models.checks = checksById(await this.host.rpc<LlmCheck[]>('llmCheck'));
+        } catch (error) {
+            this.models.checkError = message(error);
+        }
+        this.models.checking = false;
+        this.update();
+    }
+
     protected async addProvider(): Promise<void> {
         await this.host.command('brokspace.addProvider');
         await this.loadConfig();
+        // A new model has no list yet, and an old result may not be about what is configured now.
+        this.models.checks = undefined;
+        await this.refreshCatalogs();
     }
 
     protected async loadStats(): Promise<void> {
@@ -2293,12 +2911,25 @@ export class SettingsApp extends React.Component<{
     }
 }
 
+export function roleLabel(role: LlmRole): string {
+    switch (role) {
+        case 'primary':
+            return t('Primary');
+        case 'planner':
+            return t('Planner');
+        case 'reviewer':
+            return t('Reviewer');
+        case 'synthesizer':
+            return t('Synthesizer');
+    }
+}
+
 export function sectionTitle(section: SettingsSection): string {
     switch (section) {
         case 'overview':
             return t('Overview');
         case 'model':
-            return t('AI model');
+            return t('AI Models');
         case 'search':
             return t('Search and index');
         case 'memory':
@@ -2401,6 +3032,41 @@ type LinkDraft = LinkInput & { open: boolean; named: boolean };
 
 function emptyLink(): LinkDraft {
     return { name: '', target: '', branch: '', description: '', memory: true, open: false, named: false };
+}
+
+function freshModels(): SettingsApp['models'] {
+    return {
+        loaded: false,
+        loading: false,
+        checking: false,
+        filter: '',
+        elsewhere: [],
+        chosen: new Set(),
+        custom: new Set(),
+        pick: new Map(),
+    };
+}
+
+/** The value of the model field's "Custom…" option: not a model name. */
+const CUSTOM_MODEL = '__custom__';
+
+/** `path` is the executable `dir`, or a file inside it (brok accepts a folder for `--path`). */
+function insidePath(path: string, dir: string): boolean {
+    const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '');
+    return norm(path) === norm(dir) || norm(path).startsWith(`${norm(dir)}/`);
+}
+
+/** Options for a select, plus the configured value when it is not among them, so the page never shows another one. */
+function withCurrent(options: [string, string][], value: string | undefined, label: string): [string, string][] {
+    return value && !options.some(([id]) => id === value) ? [...options, [value, label]] : options;
+}
+
+/** An older brok has no `brok setup llm --detect`: say so instead of clap's usage text. */
+function detectFailure(error: unknown): string {
+    const text = message(error);
+    return /unexpected argument|unrecognized subcommand|unknown option/.test(text)
+        ? t('Detecting agent CLIs needs a newer brok, with `brok setup llm --detect`.')
+        : text;
 }
 
 function message(error: unknown): string {

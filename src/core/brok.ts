@@ -19,10 +19,13 @@ import type {
     BugInput,
     BugReport,
     CommandResult,
+    DetectedCli,
     DoctorCheck,
     ExportEvent,
     ExportSummary,
     LinkInput,
+    LlmCatalog,
+    LlmCheck,
     McpServers,
     Memory,
     MemoryInput,
@@ -289,6 +292,47 @@ export class Brok {
             clearTimeout(timer);
             this.answers.delete(id);
         });
+    }
+
+    /** `brok llm models --json`: each provider's models, reported or suggested (brok#442). */
+    llmModels(root: string): Promise<LlmCatalog[]> {
+        return this.json<LlmCatalog[]>(root, ['llm', 'models', '--json']);
+    }
+
+    /** `brok llm check --json`: whether each provider answers; agent CLIs are found, never started. */
+    llmCheck(root: string): Promise<LlmCheck[]> {
+        return this.json<LlmCheck[]>(root, ['llm', 'check', '--json']);
+    }
+
+    /** Agent CLIs on PATH, plus the one at `path`; asks each only for its version and login state. */
+    detectClis(root: string, path?: string): Promise<DetectedCli[]> {
+        return this.json<DetectedCli[]>(root, ['setup', 'llm', '--detect', '--json', ...(path ? [`--path=${path}`] : [])]);
+    }
+
+    /**
+     * Adds an agent CLI as a provider through `brok setup llm --cli`, which
+     * records the user's approval and makes it the default. With
+     * `makeDefault` false the previous default is put back; if that fails the
+     * CLI is already added, and the error says so. `path` only for a CLI that
+     * is not on PATH, `model` empty for the CLI's own default.
+     */
+    async addCli(root: string, command: string, path: string | undefined, makeDefault: boolean, model = ''): Promise<void> {
+        const previous = makeDefault ? undefined : (await this.config(root)).llm.default;
+        await this.exec(root, [
+            'setup',
+            'llm',
+            `--cli=${command}`,
+            ...(path ? [`--path=${path}`] : []),
+            ...(model ? [`--model=${model}`] : []),
+        ]);
+        if (previous && previous !== command) {
+            try {
+                await this.setConfig(root, 'llm.default', previous);
+            } catch (error) {
+                const reason = error instanceof Error ? error.message : String(error);
+                throw new Error(`Added ${command}, but it is now the default model and \`${previous}\` could not be put back: ${reason}`);
+            }
+        }
     }
 
     /** `value` is YAML; JSON is YAML too, and keeps strings strings. */
