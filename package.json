@@ -299,6 +299,12 @@
         "icon": "$(history)"
       },
       {
+        "command": "brokspace.showShardHub",
+        "title": "%cmd.showShardHub%",
+        "category": "Brokspace",
+        "icon": "$(extensions)"
+      },
+      {
         "command": "brokspace.openChatInEditor",
         "title": "%cmd.openChatInEditor%",
         "category": "Brokspace",

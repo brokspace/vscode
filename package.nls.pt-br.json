@@ -70,5 +70,6 @@
   "config.saveSessions": "Salvar cada chat do Brokspace como uma memória, para os próximos partirem dele (também `memory.sessions` no `brok.yml`).",
   "config.statusBar": "Mostrar o estado e o modelo do Brokspace na barra de status.",
   "cmd.installBrok": "Baixar e Instalar o brok",
-  "cmd.showHistory": "Mostrar o Histórico de Sessões"
+  "cmd.showHistory": "Mostrar o Histórico de Sessões",
+  "cmd.showShardHub": "Mostrar o Shard Hub"
 }

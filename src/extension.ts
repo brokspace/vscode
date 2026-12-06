@@ -20,6 +20,7 @@ import {
 } from './core/protocol';
 import { embeddedPercent, type NextStep, nextStep, searchBroken } from './core/readiness';
 import { AGENT_PLAN_ARGS, parseAgentPlan, setupArgs } from './core/setup';
+import { canRemove } from './core/shards';
 import { lastLines } from './core/text';
 import { checkDue, latestExtensionRelease, newerRelease } from './core/updates';
 import { announcement } from './core/whatsnew';
@@ -151,13 +152,15 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         return false;
     };
 
-    const runQuiet = async (args: string[], success: string): Promise<void> => {
+    /** Runs brok and shows the outcome in a notification; whether it worked. */
+    const runQuiet = async (args: string[], success: string): Promise<boolean> => {
         const root = model.root;
         if (!root) {
-            return;
+            return false;
         }
         const result = await model.brok.run(root, args);
-        if (result.code === 0) {
+        const ok = result.code === 0;
+        if (ok) {
             void vscode.window.showInformationMessage(success);
         } else {
             const out = (result.stderr || result.stdout).trim();
@@ -168,6 +171,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             });
         }
         await model.refresh();
+        return ok;
     };
 
     const offerReport = async (text: string, bug: Partial<BugInput>): Promise<void> => {
@@ -471,11 +475,15 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         }
     });
     register('brokspace.importSkill', (arg?: unknown) => requireReady() && importSkill(model, arg));
-    register('brokspace.installShard', async () => {
-        const source = await vscode.window.showInputBox({
-            prompt: t('Install a shard: a git URL or a local folder. Its permissions are listed in the output.'),
-            placeHolder: 'https://github.com/someone/some-shard',
-        });
+    // From the Shard Hub tab the source comes as the argument (a folder it already showed the permissions of).
+    register('brokspace.installShard', async (arg?: unknown): Promise<boolean> => {
+        const source =
+            typeof arg === 'string' && arg.trim()
+                ? arg.trim()
+                : await vscode.window.showInputBox({
+                      prompt: t('Install a shard: a git URL or a local folder. Its permissions are listed in the output.'),
+                      placeHolder: 'https://github.com/someone/some-shard',
+                  });
         const install = t('Install');
         if (
             source &&
@@ -485,24 +493,27 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
                 install,
             )) === install
         ) {
-            await runInOutput(
+            return runInOutput(
                 t('Installing {0}', source),
                 ['shard', 'install', '--yes', source],
                 t('Shard installed. Restart Brokspace to start it.'),
             );
         }
+        return false;
     });
-    register('brokspace.removeShard', async (arg?: unknown) => {
-        let name = (arg as Item | undefined)?.shard?.name;
+    register('brokspace.removeShard', async (arg?: unknown): Promise<boolean> => {
+        let name = typeof arg === 'string' ? arg : (arg as Item | undefined)?.shard?.name;
         if (!name) {
-            const shards = (model.ready?.status.shards ?? []).filter((shard) => shard.source !== 'builtin');
+            const shards = (model.ready?.status.shards ?? []).filter(canRemove);
             name = (await vscode.window.showQuickPick(shards.map((shard) => ({ label: shard.name, description: shard.version }))))?.label;
         }
         const remove = t('Remove');
         if (name && (await vscode.window.showWarningMessage(t('Remove the shard {0}?', name), { modal: true }, remove)) === remove) {
-            await runQuiet(['shard', 'remove', name], t('Removed {0}.', name));
+            return runQuiet(['shard', 'remove', name], t('Removed {0}.', name));
         }
+        return false;
     });
+    register('brokspace.showShardHub', () => chat.showShardHub());
     register('brokspace.addProvider', async () => {
         const root = model.root;
         if (!root || !requireReady()) {
