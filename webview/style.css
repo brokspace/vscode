@@ -1075,14 +1075,14 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
     color: var(--vscode-foreground);
 }
 
-/* A `/mode` for this conversation only stands out from the stored mode. */
-.bk-mode-override {
+/* A `/level` for this conversation only stands out from the stored level. */
+.bk-level-override {
     border-color: var(--vscode-focusBorder);
     color: var(--vscode-foreground);
 }
 
-/* The mode menu opens over the whole bar, so a narrow side bar does not cut it off. */
-.bk-composer-bar .bk-nav:has(> .bk-mode-pill) {
+/* The level menu opens over the whole bar, so a narrow side bar does not cut it off. */
+.bk-composer-bar .bk-nav:has(> .bk-level-pill) {
     position: static;
 }
 
@@ -1093,8 +1093,8 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
     min-width: 0;
 }
 
-/* The mode is a word or two: the model's name gives way first, and a long focus is cut at half the bar. */
-.bk-composer-bar .bk-nav:has(> .bk-mode-pill) {
+/* The level is a word or two: the model's name gives way first, and a long focus is cut at half the bar. */
+.bk-composer-bar .bk-nav:has(> .bk-level-pill) {
     flex: 0 0 auto;
     max-width: 45%;
 }

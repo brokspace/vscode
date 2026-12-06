@@ -54,7 +54,7 @@
   "cmd.importSkill": "Import Skill…",
   "cmd.exportSkills": "Export Skills to Coding Agents",
   "cmd.exportHandover": "Export Handover Document",
-  "cmd.chooseMode": "Choose Collaboration Mode…",
+  "cmd.chooseLevel": "Choose Level…",
   "cmd.installShard": "Install Shard…",
   "cmd.removeShard": "Remove Shard…",
   "cmd.addProvider": "Add LLM Provider…",

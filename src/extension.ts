@@ -226,7 +226,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             chat.show(question || undefined);
         }
     });
-    register('brokspace.chooseMode', () => chat.chooseMode());
+    register('brokspace.chooseLevel', () => chat.chooseLevel());
     register('brokspace.review', () => requireReady() && chat.show('/review'));
     register('brokspace.reviewStaged', () => requireReady() && chat.show('/review staged'));
     register('brokspace.runSkill', async (arg?: unknown) => {
