@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-06
+
 ### Added
 
 - A Brokspace icon at the top right of every open file, and **Brokspace: Open Brokspace**, open the chat in the Secondary Side Bar (in the Activity Bar before VS Code 1.106), even when that bar is hidden ([#118](https://github.com/brokspace/vscode/issues/118)). The status bar item opens the chat the same way. An editor that has neither shows the chat in an editor tab instead of failing.
