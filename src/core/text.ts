@@ -122,6 +122,19 @@ export function suggestName(target: string): string {
         .slice(0, 64);
 }
 
+/**
+ * A link draft with a new target. The name follows `suggestName(target)` until
+ * the user types a name of their own (`named`); after that it is kept.
+ */
+export function retarget<T extends { target: string; name: string; named?: boolean }>(draft: T, target: string): T {
+    return { ...draft, target, name: draft.named ? draft.name : suggestName(target) };
+}
+
+/** A link draft with a name the user typed. Clearing it goes back to the suggestion. */
+export function rename<T extends { target: string; name: string; named?: boolean }>(draft: T, name: string): T {
+    return { ...draft, name, named: name !== '' };
+}
+
 /** Whether a link target is a git URL rather than a folder. */
 export function isGitUrl(target: string): boolean {
     return /:\/\/|^git@|\.git$/.test(target.trim());

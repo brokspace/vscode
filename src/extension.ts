@@ -22,6 +22,7 @@ import { AGENT_PLAN_ARGS, parseAgentPlan, setupArgs } from './core/setup';
 import { lastLines } from './core/text';
 import { checkDue, latestExtensionRelease, newerRelease } from './core/updates';
 import { announcement } from './core/whatsnew';
+import { importSkill } from './import-skill';
 import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
 import { searchWorkspace } from './search';
@@ -195,6 +196,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             webviewOptions: { retainContextWhenHidden: true },
         }),
     );
+    register('brokspace.open', () => chat.show());
     register('brokspace.openChat', () => chat.show());
     register('brokspace.openChatInEditor', () => chat.showInEditor());
     register('brokspace.newChat', () => {
@@ -224,6 +226,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             chat.show(question || undefined);
         }
     });
+    register('brokspace.chooseLevel', () => chat.chooseLevel());
     register('brokspace.review', () => requireReady() && chat.show('/review'));
     register('brokspace.reviewStaged', () => requireReady() && chat.show('/review staged'));
     register('brokspace.runSkill', async (arg?: unknown) => {
@@ -459,6 +462,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             void vscode.window.showErrorMessage(t('Brokspace could not write the handover document: {0}', message(error)));
         }
     });
+    register('brokspace.importSkill', (arg?: unknown) => requireReady() && importSkill(model, arg));
     register('brokspace.installShard', async () => {
         const source = await vscode.window.showInputBox({
             prompt: t('Install a shard: a git URL or a local folder. Its permissions are listed in the output.'),
@@ -896,7 +900,7 @@ function statusBar(model: BrokspaceModel): vscode.Disposable {
             return;
         }
         item.backgroundColor = undefined;
-        item.command = containerCommand(hasSecondarySidebar(vscode.version));
+        item.command = 'brokspace.open';
         switch (state.kind) {
             case 'ready': {
                 const running = state.status.daemon?.running;

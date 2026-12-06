@@ -29,7 +29,7 @@ _Searching by meaning with `Ctrl+Alt+F`, in the brok repository itself, with tex
 | **Isolated workspaces**          | With brok 0.15 or newer, a workspace kept apart with `brok isolate` is shown as such, offers no global memories, and asks before linking another folder.                                                                                                                                                                                                                                                     |
 | **Local fallback**               | With `llm.fallback` set (brok 0.17 and brok-agent 0.6 or newer), a question a hosted model refuses for quota or rate limits is answered by your [local model](https://brokspace.org/docs/local-llm), and the chat says so.                                                                                                                                                                                   |
 | **Review and commit messages**   | Review the working tree or the staged changes; write the commit message from the Source Control title bar.                                                                                                                                                                                                                                                                                                   |
-| **Skills and shards**            | Run skills, install and remove shards, export skills to your agents.                                                                                                                                                                                                                                                                                                                                         |
+| **Skills and shards**            | Run skills, import your own (**Brokspace: Import Skill…**: a folder, a `.zip`, a `SKILL.md` or a git URL, into `.brokspace/skills/`; needs brok 0.20), install and remove shards, export skills to your agents.                                                                                                                                                                                              |
 | **MCP**                          | Registers brok's MCP server, so Copilot agent mode and other MCP clients get Brokspace search and memory.                                                                                                                                                                                                                                                                                                    |
 | **Settings** (`Ctrl+Alt+,`)      | Model and providers, memory, linked workspaces, metrics, diagnostics and bug reports, in one page.                                                                                                                                                                                                                                                                                                           |
 
@@ -39,15 +39,18 @@ Both use the same brok, index and memories, but they are not the same surface.
 
 |                        | Brokspace chat (sidebar or editor tab)                                                        | `@brokspace` in Copilot Chat                          |
 | ---------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Where                  | The Brokspace activity-bar icon, or **Open Chat in the Editor**                               | The editor's own chat view, where it has the Chat API |
+| Where                  | The Brokspace icon on any open file, or **Open Chat in the Editor**                           | The editor's own chat view, where it has the Chat API |
 | Needs                  | Only this extension and brok                                                                  | An editor with the Chat API (VS Code, not every fork) |
 | Context                | Attach the active file, the selection, picked files or errors, shown as chips before you send | What the editor's chat gives it                       |
 | History                | A History tab per workspace: search, resume, rename, delete                                   | The editor chat's own history                         |
 | Activity               | The steps taken under each answer                                                             | The editor's own display                              |
 | Settings and first run | In the same sidebar, with a getting-started checklist                                         | Open the Brokspace sidebar                            |
 | Commands               | `/review`, `/review staged`, `/skill`, `/search`, `/remember`                                 | The same commands                                     |
+| Level                  | A menu next to the model, and `/level` for one conversation (brok 0.22 and newer)             | The stored level (`brok level`)                       |
 
 The sidebar chat is the full experience; the participant is a convenient way in when you already live in Copilot Chat.
+
+**Level.** brok can give the agent one of three levels of autonomy: **Level 1 Guided** (small steps, explains, asks often, waits for your approval before changes), **Level 2 Copilot** (agrees a plan first, then pauses at checkpoints) and **Level 3 Autonomous** (goes end to end within the agreed scope and reports at the end), or the **Default**, with no level, where the agent works as it normally would. A level changes how the agent collaborates, not which model answers or what it is allowed to do (see [levels](https://github.com/brokspace/brok/blob/main/docs/levels.md)). The menu next to the model shows the level in effect and stores another one for this workspace on this machine; **Brokspace: Choose Level…** can also add an optional focus (such as `security`) and set your default for every workspace. `/level copilot` (or `/level 2`, `/level autonomous security`) changes it for the current conversation only, `/level default` goes back, and a new chat starts from the stored level; `/mode` works as an alias. With brok 0.21, which has the older collaboration modes instead, the same menu and `/level` drive those modes and say that upgrading brings levels. With a brok older than 0.21 the menu is hidden and `/level` says which brok to install.
 
 ## What stays local and what is sent
 
@@ -157,8 +160,10 @@ not show these requests yet. Run `brok trust` in a terminal in the workspace, th
 
 In VS Code 1.106 or newer, Brokspace is in the **Secondary Side Bar**, on the right by default, so the Explorer
 stays on the left. Show or hide that bar with **View: Toggle Secondary Side Bar Visibility** (`Ctrl+Alt+B`, on macOS
-`Cmd+Alt+B`), or run **Brokspace: Open Chat**. In VS Code 1.94 to 1.105, and in editors built on those, it has an
-icon in the Activity Bar instead. You can drag the views elsewhere.
+`Cmd+Alt+B`), click the Brokspace icon at the top right of any open file, or run **Brokspace: Open Brokspace**. In
+VS Code 1.94 to 1.105, and in editors built on those, it has an icon in the Activity Bar instead, and the same button
+opens it there. An editor that can show neither opens the chat in an editor tab. To hide the button, right-click it
+and choose **Hide**. You can drag the views elsewhere.
 
 ![VS Code with the Explorer on the left, a Python file in the middle and the Brokspace chat in the Secondary Side Bar on the right](docs/images/workbench-dark.png)
 

@@ -4,7 +4,15 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
-import { containerCommand, hasSecondarySidebar, localCommand, NO_SECONDARY_SIDEBAR, viewId } from '../../src/core/layout';
+import {
+    containerCommand,
+    hasSecondarySidebar,
+    localCommand,
+    NO_SECONDARY_SIDEBAR,
+    openChatCommands,
+    runFirst,
+    viewId,
+} from '../../src/core/layout';
 
 interface View {
     id: string;
@@ -13,7 +21,7 @@ interface View {
 }
 
 const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../package.json'), 'utf8'));
-const { viewsContainers, views, viewsWelcome, menus, keybindings } = manifest.contributes;
+const { viewsContainers, views, viewsWelcome, menus, keybindings, commands } = manifest.contributes;
 const rest = ({ id: _id, when: _when, ...other }: View) => other;
 const condition = (when: string | undefined) => (when ?? '').split(' && ').slice(1).join(' && ');
 
@@ -97,5 +105,43 @@ describe('where the views are', () => {
             assert.match(older, /fallback/, command);
         }
         assert.equal(localCommand('brokspace.doctor', false), 'brokspace.doctor');
+    });
+
+    it('has a Brokspace button on every editor that opens the side bar', () => {
+        const open = commands.find((c: { command: string }) => c.command === 'brokspace.open');
+        for (const theme of ['light', 'dark']) {
+            const icon = path.join(__dirname, '../../..', open.icon[theme]);
+            // Editors draw these as images, where `currentColor` would be black on a dark theme.
+            assert.doesNotMatch(fs.readFileSync(icon, 'utf8'), /currentColor/, icon);
+        }
+        assert.deepEqual(
+            menus['editor/title'].map((item: { command: string; group: string }) => [item.command, item.group.split('@')[0]]),
+            [['brokspace.open', 'navigation']],
+        );
+    });
+
+    it('opens the chat, then its container, and says when neither exists', async () => {
+        assert.deepEqual(openChatCommands(true), ['brokspace.chat.focus', 'workbench.view.extension.brokspace']);
+        assert.deepEqual(openChatCommands(false), ['brokspace.chat.fallback.focus', 'workbench.view.extension.brokspace-fallback']);
+        const tried: string[] = [];
+        const editor = (known: string[]) => async (command: string) => {
+            tried.push(command);
+            if (!known.includes(command)) {
+                throw new Error(`command '${command}' not found`);
+            }
+        };
+        assert.equal(await runFirst(openChatCommands(true), editor(['brokspace.chat.focus'])), 'brokspace.chat.focus');
+        assert.equal(
+            await runFirst(openChatCommands(true), editor(['workbench.view.extension.brokspace'])),
+            'workbench.view.extension.brokspace',
+        );
+        assert.equal(await runFirst(openChatCommands(true), editor([])), undefined);
+        assert.equal(
+            await runFirst(['a'], () => {
+                throw new Error('thrown, not rejected');
+            }),
+            undefined,
+        );
+        assert.equal(tried.length, 5);
     });
 });

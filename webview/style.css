@@ -1017,6 +1017,7 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
 }
 
 .bk-composer-bar {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--bk-space-1);
@@ -1074,11 +1075,28 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
     color: var(--vscode-foreground);
 }
 
+/* A `/level` for this conversation only stands out from the stored level. */
+.bk-level-override {
+    border-color: var(--vscode-focusBorder);
+    color: var(--vscode-foreground);
+}
+
+/* The level menu opens over the whole bar, so a narrow side bar does not cut it off. */
+.bk-composer-bar .bk-nav:has(> .bk-level-pill) {
+    position: static;
+}
+
 /* The bottom row: context on the left, then the model, which gives way first, and Send or Stop. */
 .bk-composer-bar .bk-nav:has(.bk-pill),
 .bk-composer-bar > .bk-pill {
     flex: 0 1 auto;
     min-width: 0;
+}
+
+/* The level is a word or two: the model's name gives way first, and a long focus is cut at half the bar. */
+.bk-composer-bar .bk-nav:has(> .bk-level-pill) {
+    flex: 0 0 auto;
+    max-width: 45%;
 }
 
 .bk-composer-bar > .bk-nav:first-child {

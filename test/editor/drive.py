@@ -3,7 +3,9 @@
 """
 Drives the packaged extension in a real VS Code, for what unit and integration
 tests cannot see: where the views are, shortcuts pressed inside a webview, the
-Tools menu, and layout at narrow widths (brokspace/vscode#134).
+Tools menu, layout at narrow widths (brokspace/vscode#134) and the level menu
+(the full flow with a brok that has `brok level`, the older collaboration modes
+with brok 0.21.0, and the upgrade hint with an older brok).
 
     drive.py <.vsix> <VS Code folder> <brok> <brok-agent>
 
@@ -15,6 +17,7 @@ log are left in out/editor.
 import json
 import os
 import pathlib
+import re
 import shutil
 import signal
 import socket
@@ -23,12 +26,15 @@ import sys
 import tempfile
 import threading
 import time
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from playwright.sync_api import sync_playwright
 
 VSIX, CODE, BROK, AGENT = (pathlib.Path(arg).resolve() for arg in sys.argv[1:5])
 OUT = pathlib.Path(__file__).resolve().parents[2] / "out" / "editor"
+# Screenshots go to out/editor, or to BROKSPACE_SHOTS when set.
+SHOTS = pathlib.Path(os.environ.get("BROKSPACE_SHOTS") or OUT)
 VERSION = json.loads((CODE / "resources/app/package.json").read_text())["version"]
 # Compared as numbers: as text, "1.94.0" is after "1.106".
 SECONDARY = tuple(int(part) for part in VERSION.split(".")[:2]) >= (1, 106)
@@ -45,6 +51,8 @@ OVERFLOW = """() => [...document.querySelectorAll('*')].filter((e) => {
 }).map((e) => `${e.className} ${e.scrollWidth}>${e.clientWidth}`)"""
 
 failures = []
+# What the stand-in model was asked: the collaboration policy rides on the request.
+requests = []
 
 
 def check(name, ok, detail=""):
@@ -74,7 +82,7 @@ class Model(BaseHTTPRequestHandler):
         self.reply(json.dumps({"data": [{"id": "qwen2.5-coder:7b"}]}), "application/json")
 
     def do_POST(self):
-        self.rfile.read(int(self.headers["content-length"]))
+        requests.append(self.rfile.read(int(self.headers["content-length"])).decode("utf-8", "replace"))
         chunk = json.dumps({"choices": [{"delta": {"content": ANSWER}}]})
         self.reply(f"data: {chunk}\n\ndata: [DONE]\n\n", "text/event-stream")
 
@@ -99,6 +107,8 @@ def workspace(root, env, model_port):
     (ws / "src").mkdir(parents=True)
     (ws / "src/main.py").write_text("from auth import check_session\n")
     (ws / "src/auth.py").write_text("def check_session(request):\n    return True\n")
+    # A shard manifest with a name the schema refuses (brokspace/vscode#152).
+    (ws / "shard.json").write_text('{\n  "name": "Bad Name",\n  "version": "0.1.0"\n}\n')
     git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid"]
     for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "init"]):
         subprocess.run(git + args, cwd=ws, env=env, check=True)
@@ -195,8 +205,54 @@ class Editor:
         return self.page.locator(".tabs-container .tab .label-name").all_inner_texts()
 
 
+def shot(page, name):
+    """A screenshot in out/editor, to look at after a run."""
+    page.screenshot(path=str(SHOTS / f"{VERSION}-{name}.png"))
+
+
+def editor_button(editor):
+    """The Brokspace button on an editor opens the side bar it is in, even when that bar is hidden."""
+    page = editor.page
+    here = SIDE_BAR
+    page.keyboard.press("Control+p")
+    page.keyboard.type("main.py")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    button = page.locator('.editor-actions .action-label[aria-label^="Open Brokspace"]')
+    check("an editor has the Brokspace button", until(lambda: button.count() and button.first.is_visible(), 15))
+    if editor.width(here):
+        page.keyboard.press(HIDE)
+        until(lambda: editor.width(here) == 0, 10)
+    shot(page, "editor-button")
+    button.first.click()
+    check("the Brokspace button opens the side bar with the chat",
+          until(lambda: editor.width(here) > 0 and editor.chat() is not None, 15), editor.width(here))
+    shot(page, "editor-button-opened")
+
+
+def shard_schema(editor):
+    """shard.json is checked against the bundled shard manifest schema (brokspace/vscode#152)."""
+    page = editor.page
+    page.keyboard.press("Control+p")
+    page.keyboard.type("shard.json")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    squiggle = page.locator(".monaco-editor .squiggly-warning, .monaco-editor .squiggly-error")
+    check("a wrong shard.json name is underlined", until(lambda: squiggle.count(), 20))
+    page.keyboard.press("Control+Shift+m")
+    problems = page.locator(".markers-panel")
+    check("the problem names the schema pattern",
+          until(lambda: problems.count() and "pattern" in problems.first.inner_text(), 15),
+          problems.first.inner_text() if problems.count() else "")
+    shot(page, "shard-schema")
+    page.keyboard.press("Control+Shift+m")
+    page.keyboard.press("Control+w")
+
+
 def checks(editor):
     page = editor.page
+    shard_schema(editor)
+    editor_button(editor)
     editor.open_chat()
     editor.open_chat()
     check("Open Chat twice shows one chat", len(editor.frames()) == 1, len(editor.frames()))
@@ -279,12 +335,193 @@ def checks(editor):
           [frame.locator("body").inner_text()[:80] for frame in editor.frames()])
 
 
+def levels(editor, ws, env):
+    """The level: the menu next to the model, /level for one conversation, and the command.
+
+    With a brok that has `brok level` (0.22, or a staging build that still
+    prints 0.21.0), the levels; with the released brok 0.21.0, its older
+    collaboration modes through the same menu; with an older brok, nothing.
+    """
+    page = editor.page
+
+    def run(command):
+        result = subprocess.run(["brok", command, "current", "--json"], cwd=ws, env=env, capture_output=True, text=True)
+        try:
+            return json.loads(result.stdout) if result.returncode == 0 else None
+        except ValueError:
+            return None
+
+    has_levels = (run("level") or {}).get("level", "missing") != "missing"
+    has_modes = not has_levels and (run("mode") or {}).get("mode", "missing") != "missing"
+    stored = (lambda: run("level")) if has_levels else (lambda: run("mode"))  # noqa: E731
+
+    frame = editor.open_chat()
+    frame.locator(".bk-workspace-tab").nth(0).click()
+    page.keyboard.press("Control+Alt+n")
+    time.sleep(1)
+    pill = frame.locator(".bk-level-pill")
+    pill_text = lambda: "".join(pill.locator(".bk-pill-text").all_inner_texts())  # noqa: E731
+    picker = page.locator(".quick-input-widget")
+    radios = frame.get_by_role("menuitemradio")
+    names = lambda: [text.split("\n")[0].strip() for text in radios.all_inner_texts()]  # noqa: E731
+
+    def say(text, expect):
+        editor.box().fill(text)
+        editor.box().press("Enter")
+        return until(lambda: expect in editor.text(), 20)
+
+    if not has_levels and not has_modes:
+        time.sleep(3)
+        check("without brok level, the chat shows no level menu", pill.count() == 0, pill.count())
+        check("without brok level, /level says which brok to get", say("/level copilot", "Levels need brok"),
+              editor.text()[-300:])
+        shot(page, "level-upgrade-hint")
+        return
+
+    check("the level menu sits next to the model", until(lambda: pill.count() and pill.first.is_visible(), 20))
+    check("the default (no level) is in effect at first",
+          until(lambda: pill_text() == "" and pill.get_attribute("title").startswith("Default level"), 10), pill_text())
+
+    if has_modes:
+        check("with brok 0.21 the menu says the brok is older", "older brok" in (pill.get_attribute("title") or ""),
+              pill.get_attribute("title"))
+        pill.click()
+        check("the menu lists the default and brok 0.21's modes",
+              until(lambda: names() == ["Default", "junior", "pleno", "senior", "specialist"], 10), names())
+        check("the menu hints that upgrading brings levels",
+              frame.locator(".bk-nav-menu", has_text="upgrade for levels").count() > 0)
+        shot(page, "mode-older-brok-menu")
+        frame.get_by_role("menuitemradio", name=re.compile("^senior")).click()
+        check("choosing senior stores it with brok mode",
+              until(lambda: (stored() or {}).get("mode") == "senior", 15), stored())
+        check("/level copilot maps to pleno on the older brok",
+              say("/level copilot", "Level for this conversation: pleno"), editor.text()[-300:])
+        check("/level on the older brok names the upgrade", "Upgrade to brok 0.22.0" in editor.text(), editor.text()[-300:])
+        asked = len(requests)
+        check("a question is answered", say("how are sessions checked?", "Sessions are checked"))
+        policy = " ".join(requests[asked:])
+        check("the question carries the pleno mode policy", "Collaboration mode: pleno" in policy, policy[:300])
+        shot(page, "mode-older-brok-override")
+        check("/mode default goes back", say("/mode default", "Back to the stored level"))
+        subprocess.run(["brok", "mode", "clear"], cwd=ws, env=env, capture_output=True)
+        return
+
+    pill.click()
+    check("the menu lists Default and the three levels",
+          until(lambda: names() == ["Default", "Level 1 Guided", "Level 2 Copilot", "Level 3 Autonomous"], 10), names())
+    check("each level has a short description",
+          "Checkpoints" in frame.locator(".bk-nav-menu").inner_text(), frame.locator(".bk-nav-menu").inner_text()[:300])
+    menu = frame.locator(".bk-nav-menu")
+    left, right, view = menu.evaluate("(e) => { const r = e.getBoundingClientRect(); return [r.left, r.right, innerWidth]; }")
+    check("the menu fits in the side bar", left >= 0 and right <= view + 1, (left, right, view))
+    shot(page, "level-menu")
+    frame.get_by_role("menuitemradio", name=re.compile("^Level 2 Copilot")).click()
+    check("choosing Level 2 Copilot stores it for this workspace",
+          until(lambda: stored() == {"level": "copilot", "number": 2, "focus": None, "source": "workspace"}, 15), stored())
+    check("the menu shows Level 2 Copilot", until(lambda: pill_text() == "Level 2 Copilot", 10), pill_text())
+
+    editor.command("Brokspace: Choose Level")
+    check("the command lists the levels with descriptions",
+          until(lambda: picker.is_visible() and "Level 3 Autonomous" in picker.inner_text() and "Full-scale" in picker.inner_text(), 15))
+    shot(page, "level-command")
+    picker.locator(".monaco-list-row", has_text="Level 3 Autonomous").first.click()
+    check("any level offers an optional focus", until(lambda: "No focus" in picker.inner_text(), 15))
+    picker.locator(".monaco-list-row", has_text="security").first.click()
+    until(lambda: "This workspace" in picker.inner_text(), 10)
+    picker.locator(".monaco-list-row", has_text="This workspace").first.click()
+    check("the level and its focus are stored",
+          until(lambda: stored() == {"level": "autonomous", "number": 3, "focus": "security", "source": "workspace"}, 15), stored())
+    check("the menu shows the focus", until(lambda: pill_text() == "Level 3 Autonomous · security", 10), pill_text())
+
+    editor.box().fill("/level ")
+    slash = frame.locator(".bk-slash-item")
+    check("/level offers the levels", until(lambda: slash.count() >= 4 and "/level guided" in slash.first.inner_text(), 10),
+          slash.all_inner_texts() if slash.count() else [])
+    shot(page, "level-slash")
+    check("/level 1 changes the level of this conversation", say("/level 1", "Level for this conversation: Level 1 Guided"),
+          editor.text()[-300:])
+    check("the menu shows the level of this conversation",
+          until(lambda: pill_text() == "Level 1 Guided" and "bk-level-override" in (pill.get_attribute("class") or ""), 10),
+          pill_text())
+    check("the stored level is left alone", stored()["level"] == "autonomous", stored())
+    asked = len(requests)
+    check("a question at Level 1 is answered", say("how are sessions checked?", "Sessions are checked"))
+    policy = " ".join(requests[asked:])
+    check("the question carries the guided policy, not the stored one",
+          "Level: guided" in policy and "Level: autonomous" not in policy, policy[:300])
+    shot(page, "level-override")
+    check("/mode still works as an alias", say("/mode default", "Back to the stored level"))
+    check("the menu shows the stored level again", until(lambda: pill_text() == "Level 3 Autonomous · security", 10), pill_text())
+
+    pill.click()
+    frame.get_by_role("menuitemradio", name=re.compile("^Default")).click()
+    check("Default removes the workspace level",
+          until(lambda: stored() == {"level": None, "number": None, "focus": None, "source": None}, 15), stored())
+    check("the menu shows the default again", until(lambda: pill_text() == "", 10), pill_text())
+    shot(page, "level-default")
+
+
+def link_draft(editor):
+    """Link a Workspace: the name follows a target typed key by key, and a name the user typed is kept (#146)."""
+    editor.tool("Linked workspaces")
+    frame = editor.chat()
+    frame.locator("#bk-link-new").click()
+    target = frame.get_by_label("Folder or git URL")
+    name = frame.get_by_label("Name", exact=True)
+    target.press_sequentially("../larkspur-api", delay=40)
+    check("the link name follows a target typed one character at a time",
+          until(lambda: name.input_value() == "larkspur-api", 5), name.input_value())
+    shot(editor.page, "link-draft")
+    name.fill("api")
+    target.press("End")
+    target.press_sequentially("-v2", delay=40)
+    check("a link name the user typed is kept", until(lambda: target.input_value() == "../larkspur-api-v2", 5)
+          and name.input_value() == "api", (target.input_value(), name.input_value()))
+    frame.get_by_role("button", name="Cancel").click()
+
+
+def import_skill(editor, ws):
+    """Brokspace: Import Skill from a .zip, through the editor's own dialogs (simple ones, which a test can type in)."""
+    page = editor.page
+    archive = ws.parent / "skills.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("release-notes/SKILL.md", "---\nname: release-notes\ndescription: Writes release notes.\n---\n\nRead CHANGELOG.md.\n")
+        z.writestr("release-notes/CHECKLIST.md", "- [ ] dates\n")
+    editor.command("Brokspace: Import Skill")
+    picker = page.locator(".quick-input-widget")
+    picker.locator(".monaco-list-row", has_text="Zip archive").first.click()
+    # The simple file dialog: a path typed in the quick input.
+    until(lambda: picker.is_visible() and "Zip archive" not in picker.inner_text(), 10)
+    time.sleep(1)
+    box = picker.locator(".quick-input-box input").first
+    box.fill(str(archive))
+    time.sleep(1)
+    shot(page, "import-dialog")
+    box.press("Enter")
+    dialog = page.locator(".monaco-dialog-box")
+    check("Import Skill asks before it writes anything",
+          until(lambda: dialog.is_visible() and "release-notes" in dialog.inner_text(), 30),
+          dialog.inner_text() if dialog.count() else "")
+    check("nothing is written before the answer", not (ws / ".brokspace/skills/release-notes").exists())
+    shot(page, "import-confirm")
+    dialog.get_by_role("button", name="Import").click()
+    toast = page.locator(".notifications-toasts", has_text="Imported release-notes")
+    check("Import Skill says the skill was imported", until(lambda: toast.count() and toast.first.is_visible(), 30))
+    check("the skill is in the workspace with its files",
+          (ws / ".brokspace/skills/release-notes/CHECKLIST.md").is_file())
+    shot(page, "import-done")
+    toast.get_by_role("button", name="Reveal").click()
+    check("Reveal opens the imported SKILL.md", until(lambda: "SKILL.md" in editor.editor_tabs(), 15), editor.editor_tabs())
+    shot(page, "import-revealed")
+
+
 def main():
     print(f"VS Code {VERSION} ({'Secondary Side Bar' if SECONDARY else 'Activity Bar'})", flush=True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     root = pathlib.Path(tempfile.mkdtemp(prefix="bk-editor-"))
     OUT.mkdir(parents=True, exist_ok=True)
+    SHOTS.mkdir(parents=True, exist_ok=True)
     (root / "bin").mkdir()
     shutil.copy(BROK, root / "bin/brok")
     shutil.copy(AGENT, root / "bin/brok-agent")
@@ -312,6 +549,7 @@ def main():
             "security.workspace.trust.enabled": False,
             "update.mode": "none",
             "window.dialogStyle": "custom",
+            "files.simpleDialog.enable": True,
             "workbench.startupEditor": "none",
         }))
         folders = [f"--user-data-dir={user}", f"--extensions-dir={root / 'extensions'}"]
@@ -336,6 +574,9 @@ def main():
                 check("the extension is ready",
                       until(lambda: page.locator(".statusbar", has_text="Brokspace ·").count(), 60))
                 checks(Editor(page))
+                levels(Editor(page), ws, env)
+                import_skill(Editor(page), ws)
+                link_draft(Editor(page))
             except Exception as error:
                 check("the run finished", False, error)
             if failures:

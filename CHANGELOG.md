@@ -6,8 +6,19 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-06
+
+### Added
+
+- `shard.json` files are checked against the shard manifest schema from brok-sdk, bundled with the extension so it works offline: wrong fields are underlined and listed in Problems, with completions and hover text from the schema ([#152](https://github.com/brokspace/vscode/issues/152)). `brok.yml` follows once brok publishes its schema.
+- A Brokspace icon at the top right of every open file, and **Brokspace: Open Brokspace**, open the chat in the Secondary Side Bar (in the Activity Bar before VS Code 1.106), even when that bar is hidden ([#118](https://github.com/brokspace/vscode/issues/118)). The status bar item opens the chat the same way. An editor that has neither shows the chat in an editor tab instead of failing.
+- **Brokspace: Import Skill…**, in the Command Palette and on the Skills view, imports your own Agent Skills from a folder, a `.zip`, a single `SKILL.md` or a git URL into this workspace's `.brokspace/skills/`, through `brok skill import` (brok 0.20 or newer). It lists what it found, asks before replacing a workspace skill or overriding a built-in one, and offers **Reveal** when done. Archives with paths leaving the folder, links, encryption or more than 20 MB are refused, and nothing in a skill is run.
+
+- Levels in the chat ([#153](https://github.com/brokspace/vscode/issues/153)), for brok 0.22 and newer (`brok level`, brokspace/brok#428). A menu next to the model shows the level in effect (Default, Level 1 Guided, Level 2 Copilot or Level 3 Autonomous, each with a short description, and an optional focus) and stores another for this workspace; **Brokspace: Choose Level…** also sets your default for every workspace. `/level <level> [focus]` changes it for the current conversation only, passed to `brok ask` and `brok skill run` as `--level`/`--focus`, and `/level default` goes back; `/mode` is an alias. With brok 0.21, which shipped the older collaboration modes, the same menu drives `brok mode`, labelled as the older brok with a hint that upgrading brings levels. A build of brok that still reports 0.21 is asked once whether it has levels. With an older brok the menu is hidden and `/level` names the brok to install.
+
 ### Fixed
 
+- In **Settings → Linked workspaces**, the name of a workspace being linked follows the folder or git URL as you type it, instead of stopping at its first character. A name you type yourself is kept ([#146](https://github.com/brokspace/vscode/issues/146)).
 - History no longer scrolls sideways in a very narrow side bar when saving conversations is off ([#134](https://github.com/brokspace/vscode/issues/134)).
 
 ### Changed

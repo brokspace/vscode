@@ -17,7 +17,7 @@ import type {
     MemoryScope,
     StatsSummary,
 } from '../src/core/protocol';
-import { firstLine, formatMs, suggestName } from '../src/core/text';
+import { firstLine, formatMs, rename, retarget } from '../src/core/text';
 import type { McpStatus, SettingsSection, ShowOptions } from '../src/webview-protocol';
 import { codicon, type Host, t } from './host';
 import { mcpText } from './mcp';
@@ -54,7 +54,7 @@ export class SettingsApp extends React.Component<{ host: Host }> {
     protected memoryScope: MemoryScope | 'all' = 'all';
     protected draft: { title: string; body: string; kind: MemoryKind; scope: MemoryScope; tags: string } = emptyDraft();
     protected showDraft = false;
-    protected linkDraft: LinkInput & { open: boolean } = emptyLink();
+    protected linkDraft: LinkDraft = emptyLink();
 
     protected stats: StatsSummary | undefined;
     protected statsError: string | undefined;
@@ -757,8 +757,8 @@ export class SettingsApp extends React.Component<{ host: Host }> {
                             placeholder="../checkout · https://github.com/acme/checkout.git"
                             value={draft.target}
                             onChange={(e) => {
-                                const target = e.currentTarget.value;
-                                set({ target, name: draft.name || suggestName(target) });
+                                this.linkDraft = retarget(draft, e.currentTarget.value);
+                                this.update();
                             }}
                         />
                         <button type="button" className="theia-button secondary" onClick={() => this.chooseFolder()}>
@@ -773,7 +773,10 @@ export class SettingsApp extends React.Component<{ host: Host }> {
                             className="theia-input"
                             placeholder="checkout"
                             value={draft.name}
-                            onChange={(e) => set({ name: e.currentTarget.value })}
+                            onChange={(e) => {
+                                this.linkDraft = rename(draft, e.currentTarget.value);
+                                this.update();
+                            }}
                         />
                     </label>
                     {isGit && (
@@ -1499,14 +1502,14 @@ export class SettingsApp extends React.Component<{ host: Host }> {
     protected async chooseFolder(): Promise<void> {
         const target = await this.host.rpc<string | undefined>('chooseFolder');
         if (target) {
-            this.linkDraft = { ...this.linkDraft, target, name: this.linkDraft.name || suggestName(target) };
+            this.linkDraft = retarget(this.linkDraft, target);
             this.update();
         }
     }
 
     protected async addLink(): Promise<void> {
         const root = this.host.root;
-        const { open: _open, ...link } = this.linkDraft;
+        const { open: _open, named: _named, ...link } = this.linkDraft;
         if (!root) {
             return;
         }
@@ -1740,8 +1743,11 @@ function emptyDraft(): { title: string; body: string; kind: MemoryKind; scope: M
     return { title: '', body: '', kind: 'note', scope: 'private', tags: '' };
 }
 
-function emptyLink(): LinkInput & { open: boolean } {
-    return { name: '', target: '', branch: '', description: '', memory: true, open: false };
+/** The Link a Workspace form. `named` is set once the user types a name, so it stops following the target. */
+type LinkDraft = LinkInput & { open: boolean; named: boolean };
+
+function emptyLink(): LinkDraft {
+    return { name: '', target: '', branch: '', description: '', memory: true, open: false, named: false };
 }
 
 function message(error: unknown): string {

@@ -7,7 +7,7 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!node_modules", "!dist", "!out", "!.vscode-test", "!l10n", "!webview/settings.css"]
+    "includes": ["**", "!node_modules", "!dist", "!out", "!.vscode-test", "!l10n", "!webview/settings.css", "!schemas"]
   },
   "formatter": {
     "enabled": true,

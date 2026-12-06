@@ -7,6 +7,7 @@
  */
 
 import type { ActivityStep } from './core/activity';
+import type { LevelState } from './core/levels';
 import type { Progress, StepId } from './core/onboarding';
 import type { TaskDetail } from './core/progress';
 import type { BrokInfo, BrokStatus, BugInput, Memory, SourceRef } from './core/protocol';
@@ -69,7 +70,7 @@ export type ContextSource = 'file' | 'selection' | 'pick' | 'diagnostics' | 'tab
 export interface ChatTurn {
     id: string;
     question: string;
-    kind: 'ask' | 'review' | 'skill' | 'search' | 'remember';
+    kind: 'ask' | 'review' | 'skill' | 'search' | 'remember' | 'level';
     answer: string;
     sources: SourceRef[];
     /** `provider/model` that answered. */
@@ -102,6 +103,8 @@ export type HostMessage =
     | { type: 'chat/chunk'; id: string; text: string }
     | { type: 'chat/steps'; id: string; steps: ActivityStep[] }
     | { type: 'chat/done'; turn: ChatTurn }
+    /** Levels: what brok supports, the stored level and this conversation's `/level`. */
+    | { type: 'level/state'; level: LevelState }
     | { type: 'onboarding/state'; progress: Progress; mcpEnabled: boolean; busy?: Busy; task?: TaskDetail };
 
 export type WebviewMessage =

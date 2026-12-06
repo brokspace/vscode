@@ -5,6 +5,8 @@
  * the one contract between Brokspace and editors, scripts and CI.
  */
 
+import type { Collaboration } from './levels';
+
 /** Oldest brok with the JSON output the extension relies on (doctor, stats and bug reports). */
 export const MINIMUM_BROK_VERSION = '0.4.0';
 /** The first brok major this extension has not been written for; a download never goes there. */
@@ -221,9 +223,9 @@ export interface ConversationTurn {
 
 /** What to stream an answer for. */
 export type AnswerRequest =
-    | { kind: 'ask'; prompt: string; history?: ConversationTurn[] }
+    | { kind: 'ask'; prompt: string; history?: ConversationTurn[]; collaboration?: Collaboration }
     | { kind: 'review'; staged?: boolean; base?: string }
-    | { kind: 'skill'; name: string; input: string };
+    | { kind: 'skill'; name: string; input: string; collaboration?: Collaboration };
 
 export interface AnswerDone {
     provider?: string;

@@ -5,6 +5,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
+import { type Collaboration, type Flavor, type LevelCurrent, type LevelList, levelArgs, parseLevelCurrent, parseLevelList } from './levels';
 import type {
     AnswerDone,
     AnswerRequest,
@@ -26,6 +27,7 @@ import type {
     SkillInfo,
     StatsSummary,
 } from './protocol';
+import { type ImportScan, importArgs } from './skills';
 
 const EXE = process.platform === 'win32' ? 'brok.exe' : 'brok';
 /** Output larger than this is cut (search results with whole chunks can be big). */
@@ -122,6 +124,46 @@ export class Brok {
 
     skills(root: string): Promise<SkillInfo[]> {
         return this.json<SkillInfo[]>(root, ['skill', 'list', '--json']);
+    }
+
+    /** What `source` (a folder or a git URL) holds that `brok skill import` can import. Needs brok 0.20. */
+    skillImportScan(root: string, source: string, signal?: AbortSignal): Promise<ImportScan> {
+        return this.json<ImportScan>(root, importArgs(source), signal);
+    }
+
+    /**
+     * The level in effect (`brok level`, brok 0.22 and newer), or with `modes`
+     * the collaboration mode of brok 0.21 (`brok mode`); rejects with a brok
+     * that has neither.
+     */
+    async levelCurrent(root: string, flavor: Flavor = 'levels'): Promise<LevelCurrent> {
+        const { stdout } = await this.exec(root, [flavor === 'levels' ? 'level' : 'mode', 'current', '--json']);
+        const current = parseLevelCurrent(stdout, flavor === 'levels' ? 'level' : 'mode');
+        if (!current) {
+            throw new Error(`brok ${flavor === 'levels' ? 'level' : 'mode'} current printed nothing usable`);
+        }
+        return current;
+    }
+
+    async levelList(root: string, flavor: Flavor = 'levels'): Promise<LevelList> {
+        const { stdout } = await this.exec(root, [flavor === 'levels' ? 'level' : 'mode', 'list', '--json']);
+        const list = parseLevelList(stdout, flavor);
+        if (!list) {
+            throw new Error(`brok ${flavor === 'levels' ? 'level' : 'mode'} list printed nothing usable`);
+        }
+        return list;
+    }
+
+    /** Stores the level for this workspace on this machine, or with `user` as the default; `undefined` clears it. */
+    async setLevel(root: string, flavor: Flavor, collaboration: Omit<Collaboration, 'flavor'> | undefined, user = false): Promise<void> {
+        const command = flavor === 'levels' ? 'level' : 'mode';
+        const scope = user ? ['--user'] : [];
+        if (!collaboration) {
+            await this.exec(root, [command, 'clear', ...scope]);
+            return;
+        }
+        const focus = collaboration.focus ? [`--focus=${collaboration.focus}`] : [];
+        await this.exec(root, [command, 'set', ...focus, ...scope, '--', collaboration.level]);
     }
 
     async shardInfo(root: string, name: string): Promise<ShardDetails> {
@@ -248,7 +290,7 @@ export class Brok {
         const args = ((): string[] => {
             switch (request.kind) {
                 case 'ask': {
-                    const base = ['ask', '--json'];
+                    const base = ['ask', '--json', ...levelArgs(request.collaboration)];
                     if (request.history?.length) {
                         historyFile = path.join(os.tmpdir(), `brokspace-history-${process.pid}-${id.replace(/\W/g, '')}.json`);
                         fs.writeFileSync(historyFile, JSON.stringify(request.history));
@@ -259,7 +301,15 @@ export class Brok {
                 case 'review':
                     return ['review', '--json', ...(request.staged ? ['--staged'] : []), ...(request.base ? ['--base', request.base] : [])];
                 case 'skill':
-                    return ['skill', 'run', '--json', request.name, '--', ...(request.input ? [request.input] : [])];
+                    return [
+                        'skill',
+                        'run',
+                        '--json',
+                        ...levelArgs(request.collaboration),
+                        request.name,
+                        '--',
+                        ...(request.input ? [request.input] : []),
+                    ];
             }
         })();
 

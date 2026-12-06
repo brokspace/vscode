@@ -4,11 +4,13 @@ import MarkdownIt from 'markdown-it';
 import * as React from 'react';
 import { type ActivityStep, duration } from '../src/core/activity';
 import { CONTEXT_WORD, matchSlash, type SlashEntry, type SuggestionNote, stepHistory, suggestionNote } from '../src/core/composer';
+import { FOCUSES, LEVELS, type LevelState, levelSummary, levelTitle, MODES } from '../src/core/levels';
 import { checklist, emptyProgress, isActive, type Progress } from '../src/core/onboarding';
 import type { SkillInfo } from '../src/core/protocol';
 import { cite, formatMs } from '../src/core/text';
 import type { Busy, ChatTurn, ContextChip, ContextSource, McpStatus, SettingsSection, TaskDetail } from '../src/webview-protocol';
 import { codicon, type Host, t } from './host';
+import { LevelPill } from './levelpill';
 import { mcpText } from './mcp';
 import { type MenuItem, PopMenu } from './menu';
 import { ModelPill } from './modelpill';
@@ -50,6 +52,8 @@ export function ChatApp({
     // `undefined` until they arrive; `skillsFailed` when brok could not list them.
     const [skills, setSkills] = React.useState<SkillInfo[] | undefined>();
     const [skillsFailed, setSkillsFailed] = React.useState(false);
+    // `undefined` until the extension has asked brok.
+    const [level, setLevel] = React.useState<LevelState | undefined>();
     const [pick, setPick] = React.useState(0);
     const [menuClosed, setMenuClosed] = React.useState(false);
     // Walking back through the prompts of this conversation: `recall` is the position (prompts.length = the draft being written).
@@ -75,6 +79,9 @@ export function ChatApp({
                         break;
                     case 'chat/state':
                         setTurns(msg.turns);
+                        break;
+                    case 'level/state':
+                        setLevel(msg.level);
                         break;
                     case 'chat/turn':
                         setAnnouncement(t('Brokspace is answering'));
@@ -152,7 +159,48 @@ export function ChatApp({
         { insert: '/search ', args: true, label: '/search <words>', description: t('Find code in the index, without the LLM') },
         { insert: '/remember ', args: true, label: '/remember <text>', description: t('Save a note to Brokspace memory') },
         { insert: '/skill ', args: true, label: '/skill <name> <task>', description: t('Run a skill on your LLM') },
+        ...(level && level.support !== 'none'
+            ? [
+                  {
+                      insert: '/level ',
+                      args: true,
+                      label: '/level <level> [focus]',
+                      description: t('Work at another level for this conversation'),
+                  },
+              ]
+            : []),
     ];
+    // After `/level `: the levels (or brok 0.21's modes) and `default`; after a level and a space, the focuses.
+    const levelDraft = draft.toLowerCase();
+    const flavor = level?.support;
+    const names: readonly string[] = flavor === 'levels' ? LEVELS : MODES;
+    const focusFor = /^\/level (\S+) /.exec(levelDraft)?.[1];
+    const levelEntries =
+        !flavor || flavor === 'none'
+            ? []
+            : focusFor && (flavor === 'levels' ? names.includes(focusFor) : focusFor === 'specialist')
+              ? FOCUSES.map((focus) => ({
+                    insert: `/level ${focusFor} ${focus}`,
+                    args: false,
+                    label: `/level ${focusFor} ${focus}`,
+                    description: t('A closer look at {0}', focus),
+                }))
+              : levelDraft.startsWith('/level ')
+                ? [
+                      ...names.map((name) => ({
+                          insert: name === 'specialist' ? '/level specialist ' : `/level ${name}`,
+                          args: name === 'specialist',
+                          label: `/level ${name}`,
+                          description: flavor === 'levels' ? `${levelTitle(name, t)}: ${levelSummary(name, t)}` : levelSummary(name, t),
+                      })),
+                      {
+                          insert: '/level default',
+                          args: false,
+                          label: '/level default',
+                          description: t('Back to the stored level'),
+                      },
+                  ]
+                : [];
     const skillEntries = draft.toLowerCase().startsWith('/skill ')
         ? (skills ?? [])
               .filter((skill) => skill.user_invoked)
@@ -200,7 +248,7 @@ export function ChatApp({
           ? sources
                 .filter(([, label]) => label.startsWith(`@${at[2]?.toLowerCase() ?? ''}`))
                 .map(([source, label, description, icon]) => ({ key: label, label, description, icon, run: () => attachNow(source) }))
-          : matchSlash(skillEntries.length ? skillEntries : commands, draft).map((entry) => ({
+          : matchSlash(skillEntries.length ? skillEntries : levelEntries.length ? levelEntries : commands, draft).map((entry) => ({
                 key: entry.insert,
                 label: (entry as (typeof commands)[number]).label,
                 description: (entry as (typeof commands)[number]).description,
@@ -530,6 +578,7 @@ export function ChatApp({
                             up
                         />
                         <span className="bk-spacer" />
+                        <LevelPill host={host} state={level} busy={running} onThisChat={(text) => suggest(text)} />
                         <ModelPill
                             host={host}
                             model={llm}

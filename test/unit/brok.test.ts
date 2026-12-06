@@ -50,6 +50,29 @@ describe('brok CLI contract', { skip: !executable && 'set BROK_TEST_PATH to run'
         assert.ok((status.index ?? []).some((p) => p.files > 0));
     });
 
+    it('shows, sets and clears the level (brok with brok level)', async (t) => {
+        const current = await brok.levelCurrent(user).catch(() => undefined);
+        if (!current) {
+            t.skip('this brok has no brok level');
+            return;
+        }
+        assert.deepEqual(current, {});
+        const list = await brok.levelList(user);
+        assert.deepEqual(
+            list.levels.map((level) => level.name),
+            ['guided', 'copilot', 'autonomous'],
+        );
+        assert.ok(list.focuses.includes('security'));
+        await brok.setLevel(user, 'levels', { level: 'autonomous', focus: 'security' });
+        assert.deepEqual(await brok.levelCurrent(user), { level: 'autonomous', number: 3, focus: 'security', source: 'workspace' });
+        assert.ok((await brok.levelList(user)).levels.find((level) => level.name === 'autonomous')?.current);
+        await brok.setLevel(user, 'levels', { level: 'copilot' }, true);
+        await brok.setLevel(user, 'levels', undefined);
+        assert.deepEqual(await brok.levelCurrent(user), { level: 'copilot', number: 2, focus: undefined, source: 'user' });
+        await brok.setLevel(user, 'levels', undefined, true);
+        assert.deepEqual(await brok.levelCurrent(user), {});
+    });
+
     it('reads and changes brok.yml', async () => {
         await brok.setConfig(user, 'search.limit', 12);
         assert.equal((await brok.config(user)).search.limit, 12);
