@@ -31,4 +31,25 @@ describe('Quick Skills terminology', () => {
             assert.deepEqual(bad, []);
         });
     }
+    it('source strings outside the bundles only say Quick Skill', () => {
+        const files: string[] = [];
+        const walk = (dir: string): void => {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) walk(full);
+                else if (/\.(ts|tsx|js|html)$/.test(entry.name)) files.push(full);
+            }
+        };
+        for (const dir of ['src', 'webview']) walk(path.join(root, dir));
+        // A capitalized "Skill" inside a string literal is prose a user may see.
+        const literal = /(['"`])(?:(?!\1).)*(?<!Quick )\bSkills?\b/;
+        const bad = files.flatMap((file) =>
+            fs
+                .readFileSync(file, 'utf8')
+                .split('\n')
+                .filter((line) => literal.test(prose(line)))
+                .map((line) => `${path.relative(root, file)}: ${line.trim()}`),
+        );
+        assert.deepEqual(bad, []);
+    });
 });
