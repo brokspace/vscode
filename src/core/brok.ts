@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
-import { type Collaboration, type ModeCurrent, type ModeList, modeArgs, parseModeCurrent, parseModeList } from './modes';
+import { type Collaboration, type Flavor, type LevelCurrent, type LevelList, levelArgs, parseLevelCurrent, parseLevelList } from './levels';
 import type {
     AnswerDone,
     AnswerRequest,
@@ -131,34 +131,39 @@ export class Brok {
         return this.json<ImportScan>(root, importArgs(source), signal);
     }
 
-    /** The collaboration mode in effect (`brok mode`, brok 0.21 and newer); rejects with an older brok. */
-    async modeCurrent(root: string): Promise<ModeCurrent> {
-        const { stdout } = await this.exec(root, ['mode', 'current', '--json']);
-        const current = parseModeCurrent(stdout);
+    /**
+     * The level in effect (`brok level`, brok 0.22 and newer), or with `modes`
+     * the collaboration mode of brok 0.21 (`brok mode`); rejects with a brok
+     * that has neither.
+     */
+    async levelCurrent(root: string, flavor: Flavor = 'levels'): Promise<LevelCurrent> {
+        const { stdout } = await this.exec(root, [flavor === 'levels' ? 'level' : 'mode', 'current', '--json']);
+        const current = parseLevelCurrent(stdout, flavor === 'levels' ? 'level' : 'mode');
         if (!current) {
-            throw new Error('brok mode current printed no mode');
+            throw new Error(`brok ${flavor === 'levels' ? 'level' : 'mode'} current printed nothing usable`);
         }
         return current;
     }
 
-    async modeList(root: string): Promise<ModeList> {
-        const { stdout } = await this.exec(root, ['mode', 'list', '--json']);
-        const list = parseModeList(stdout);
+    async levelList(root: string, flavor: Flavor = 'levels'): Promise<LevelList> {
+        const { stdout } = await this.exec(root, [flavor === 'levels' ? 'level' : 'mode', 'list', '--json']);
+        const list = parseLevelList(stdout, flavor);
         if (!list) {
-            throw new Error('brok mode list printed no modes');
+            throw new Error(`brok ${flavor === 'levels' ? 'level' : 'mode'} list printed nothing usable`);
         }
         return list;
     }
 
-    /** Stores the mode for this workspace on this machine, or with `user` as the default; `undefined` clears it. */
-    async setMode(root: string, collaboration: Collaboration | undefined, user = false): Promise<void> {
+    /** Stores the level for this workspace on this machine, or with `user` as the default; `undefined` clears it. */
+    async setLevel(root: string, flavor: Flavor, collaboration: Omit<Collaboration, 'flavor'> | undefined, user = false): Promise<void> {
+        const command = flavor === 'levels' ? 'level' : 'mode';
         const scope = user ? ['--user'] : [];
         if (!collaboration) {
-            await this.exec(root, ['mode', 'clear', ...scope]);
+            await this.exec(root, [command, 'clear', ...scope]);
             return;
         }
         const focus = collaboration.focus ? [`--focus=${collaboration.focus}`] : [];
-        await this.exec(root, ['mode', 'set', ...focus, ...scope, '--', collaboration.mode]);
+        await this.exec(root, [command, 'set', ...focus, ...scope, '--', collaboration.level]);
     }
 
     async shardInfo(root: string, name: string): Promise<ShardDetails> {
@@ -285,7 +290,7 @@ export class Brok {
         const args = ((): string[] => {
             switch (request.kind) {
                 case 'ask': {
-                    const base = ['ask', '--json', ...modeArgs(request.collaboration)];
+                    const base = ['ask', '--json', ...levelArgs(request.collaboration)];
                     if (request.history?.length) {
                         historyFile = path.join(os.tmpdir(), `brokspace-history-${process.pid}-${id.replace(/\W/g, '')}.json`);
                         fs.writeFileSync(historyFile, JSON.stringify(request.history));
@@ -300,7 +305,7 @@ export class Brok {
                         'skill',
                         'run',
                         '--json',
-                        ...modeArgs(request.collaboration),
+                        ...levelArgs(request.collaboration),
                         request.name,
                         '--',
                         ...(request.input ? [request.input] : []),
