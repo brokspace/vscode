@@ -4,14 +4,10 @@ import * as vscode from 'vscode';
 import { message } from './core/brok';
 import { memberCondition, relationshipsOf } from './core/members';
 import type { LinkStatus, MemberStatus, Memory, Relationship, ShardDetails, ShardInfo, SkillInfo } from './core/protocol';
-import { age, firstLine } from './core/text';
-import type { MemoryStore } from './memory';
+import { age } from './core/text';
 import type { BrokspaceModel } from './model';
 
 const t = vscode.l10n.t;
-
-/** Shown in the Memory view; the settings page lists them all. */
-const MEMORIES_SHOWN = 50;
 
 /** A tree node; inline buttons get the node, so it carries what they act on. */
 export type Item = vscode.TreeItem & {
@@ -59,74 +55,6 @@ abstract class Tree implements vscode.TreeDataProvider<Item> {
     protected abstract roots(): Item[] | Promise<Item[]>;
 }
 
-/** Service, model, index, memory and links at a glance, and the everyday actions. */
-export class OverviewTree extends Tree {
-    protected roots(): Item[] {
-        const ready = this.model.ready;
-        if (!ready) {
-            return [];
-        }
-        const { status } = ready;
-        const running = !!status.daemon?.running;
-        const files = (status.index ?? []).reduce((sum, p) => sum + p.files, 0);
-        const hybrid = (status.index ?? []).some((p) => p.semantic);
-        const counts = status.memory?.counts;
-        const memories = counts ? counts.private + counts.shared + counts.global : 0;
-        return [
-            item(running ? t('Running') : t('Stopped'), {
-                iconPath: new vscode.ThemeIcon(running ? 'pass-filled' : 'circle-large-outline'),
-                description: running ? t('follows your edits') : t('start for live indexing'),
-                command: command(running ? 'brokspace.stop' : 'brokspace.start', running ? t('Stop') : t('Start')),
-                tooltip: running ? t('Brokspace is running. Click to stop it.') : t('Brokspace is stopped. Click to start it.'),
-            }),
-            item(status.llm?.model ?? t('No LLM: answers from the index'), {
-                iconPath: new vscode.ThemeIcon('hubot'),
-                description: status.llm?.model ? status.llm.provider : undefined,
-                tooltip: status.llm?.base_url ?? undefined,
-                command: command('brokspace.settings', t('Settings'), 'model'),
-            }),
-            item(t('{0} files', files.toLocaleString()), {
-                iconPath: new vscode.ThemeIcon('database'),
-                description: hybrid ? t('search by meaning and words') : t('search by words'),
-                command: command('brokspace.settings', t('Settings'), 'search'),
-            }),
-            item(t('{0} memories', memories.toLocaleString()), {
-                iconPath: new vscode.ThemeIcon('library'),
-                description: status.memory?.enabled === false ? t('off') : undefined,
-                command: command('brokspace.settings', t('Settings'), 'memory'),
-            }),
-            ...(status.isolated
-                ? [
-                      item(t('Isolated workspace'), {
-                          iconPath: new vscode.ThemeIcon('shield'),
-                          description: t('global memories are off'),
-                          tooltip: t('Global memories and your Obsidian vault are neither read nor written here.'),
-                          command: command('brokspace.settings', t('Settings'), 'memory'),
-                      }),
-                  ]
-                : []),
-            item(t('{0} linked workspaces', (status.links?.length ?? 0).toLocaleString()), {
-                iconPath: new vscode.ThemeIcon('link'),
-                command: command('brokspace.settings', t('Settings'), 'links'),
-            }),
-            item(t('Search the workspace'), {
-                iconPath: new vscode.ThemeIcon('search'),
-                command: command('brokspace.search', t('Search')),
-                description: 'Ctrl+Alt+F',
-            }),
-            item(t('Ask Brokspace'), { iconPath: new vscode.ThemeIcon('comment-discussion'), command: command('brokspace.ask', t('Ask')) }),
-            item(t('Review my changes'), {
-                iconPath: new vscode.ThemeIcon('checklist'),
-                command: command('brokspace.review', t('Review')),
-            }),
-            item(t('Diagnostics'), {
-                iconPath: new vscode.ThemeIcon('pulse'),
-                command: command('brokspace.showDiagnostics', t('Diagnostics')),
-            }),
-        ];
-    }
-}
-
 export function kindIcon(kind: string): string {
     switch (kind) {
         case 'decision':
@@ -159,49 +87,6 @@ export function ageLabel(iso: string): string {
 }
 
 /** The latest memories: open, forget, remember. */
-export class MemoryTree extends Tree {
-    constructor(
-        model: BrokspaceModel,
-        protected readonly memory: MemoryStore,
-    ) {
-        super(model);
-        memory.onDidChange(() => this.onDidChangeEmitter.fire());
-    }
-
-    protected async roots(): Promise<Item[]> {
-        if (!this.memory.enabled) {
-            return [item(t('Memory is off in this workspace'), { command: command('brokspace.settings', t('Settings'), 'memory') })];
-        }
-        await this.memory.ensureLoaded();
-        if (this.memory.error) {
-            return [item(this.memory.error, { iconPath: new vscode.ThemeIcon('error') })];
-        }
-        const memories = this.memory.memories;
-        const items = memories.slice(0, MEMORIES_SHOWN).map((memory) => memoryItem(memory));
-        if (memories.length > MEMORIES_SHOWN) {
-            items.push(
-                item(t('{0} more…', memories.length - MEMORIES_SHOWN), { command: command('brokspace.settings', t('Settings'), 'memory') }),
-            );
-        }
-        return items;
-    }
-}
-
-function memoryItem(memory: Memory): Item {
-    const tooltip = new vscode.MarkdownString(`**${memory.title}**\n\n`);
-    tooltip.appendText(`${memory.kind} · ${memory.scope} · ${memory.updated.slice(0, 10)}\n\n`);
-    tooltip.appendText(firstLine(memory.body));
-    return item(memory.title, {
-        id: `${memory.scope}:${memory.id}`,
-        iconPath: new vscode.ThemeIcon(kindIcon(memory.kind)),
-        description: ageLabel(memory.updated),
-        tooltip,
-        contextValue: 'memory',
-        resourceUri: vscode.Uri.file(memory.path),
-        command: command('brokspace.openMemory', t('Open'), memory),
-        memory,
-    });
-}
 
 /** Workspaces this one depends on. */
 export class LinksTree extends Tree {

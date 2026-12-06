@@ -150,13 +150,7 @@ export class BrokspaceModel implements vscode.Disposable {
     protected setContext(): void {
         const state = this._state;
         const status = state.kind === 'ready' ? state.status : undefined;
-        const counts = status?.memory?.counts;
         void vscode.commands.executeCommand('setContext', 'brokspace.state', state.kind);
-        void vscode.commands.executeCommand(
-            'setContext',
-            'brokspace.memoryCount',
-            counts ? counts.private + counts.shared + counts.global : 0,
-        );
         void vscode.commands.executeCommand('setContext', 'brokspace.linkCount', status?.links?.length ?? 0);
         void vscode.commands.executeCommand('setContext', 'brokspace.memberCount', status?.members?.length ?? 0);
         void vscode.commands.executeCommand('setContext', 'brokspace.shardCount', status?.shards?.length ?? 0);

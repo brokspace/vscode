@@ -94,20 +94,6 @@
           "when": "!brokspace.noSecondarySidebar"
         },
         {
-          "id": "brokspace.overview",
-          "name": "%view.overview%",
-          "icon": "media/mark.svg",
-          "visibility": "collapsed",
-          "when": "!brokspace.noSecondarySidebar"
-        },
-        {
-          "id": "brokspace.memory",
-          "name": "%view.memory%",
-          "icon": "media/mark.svg",
-          "visibility": "collapsed",
-          "when": "!brokspace.noSecondarySidebar"
-        },
-        {
           "id": "brokspace.links",
           "name": "%view.links%",
           "icon": "media/mark.svg",
@@ -145,20 +131,6 @@
           "when": "brokspace.noSecondarySidebar"
         },
         {
-          "id": "brokspace.overview.fallback",
-          "name": "%view.overview%",
-          "icon": "media/mark.svg",
-          "visibility": "collapsed",
-          "when": "brokspace.noSecondarySidebar"
-        },
-        {
-          "id": "brokspace.memory.fallback",
-          "name": "%view.memory%",
-          "icon": "media/mark.svg",
-          "visibility": "collapsed",
-          "when": "brokspace.noSecondarySidebar"
-        },
-        {
           "id": "brokspace.links.fallback",
           "name": "%view.links%",
           "icon": "media/mark.svg",
@@ -190,64 +162,54 @@
     },
     "viewsWelcome": [
       {
-        "view": "brokspace.overview",
+        "view": "brokspace.links",
         "contents": "%welcome.noFolder%",
         "when": "brokspace.state == 'no-folder'"
       },
       {
-        "view": "brokspace.overview.fallback",
+        "view": "brokspace.links.fallback",
         "contents": "%welcome.noFolder%",
         "when": "brokspace.state == 'no-folder'"
       },
       {
-        "view": "brokspace.overview",
+        "view": "brokspace.links",
         "contents": "%welcome.noBrok%",
         "when": "brokspace.state == 'no-brok'"
       },
       {
-        "view": "brokspace.overview.fallback",
+        "view": "brokspace.links.fallback",
         "contents": "%welcome.noBrok%",
         "when": "brokspace.state == 'no-brok'"
       },
       {
-        "view": "brokspace.overview",
+        "view": "brokspace.links",
         "contents": "%welcome.outdated%",
         "when": "brokspace.state == 'outdated'"
       },
       {
-        "view": "brokspace.overview.fallback",
+        "view": "brokspace.links.fallback",
         "contents": "%welcome.outdated%",
         "when": "brokspace.state == 'outdated'"
       },
       {
-        "view": "brokspace.overview",
+        "view": "brokspace.links",
         "contents": "%welcome.setup%",
         "when": "brokspace.state == 'not-initialized'"
       },
       {
-        "view": "brokspace.overview.fallback",
+        "view": "brokspace.links.fallback",
         "contents": "%welcome.setup%",
         "when": "brokspace.state == 'not-initialized'"
       },
       {
-        "view": "brokspace.overview",
+        "view": "brokspace.links",
         "contents": "%welcome.error%",
         "when": "brokspace.state == 'error'"
       },
       {
-        "view": "brokspace.overview.fallback",
+        "view": "brokspace.links.fallback",
         "contents": "%welcome.error%",
         "when": "brokspace.state == 'error'"
-      },
-      {
-        "view": "brokspace.memory",
-        "contents": "%welcome.memory%",
-        "when": "brokspace.state == 'ready' && brokspace.memoryCount == 0"
-      },
-      {
-        "view": "brokspace.memory.fallback",
-        "contents": "%welcome.memory%",
-        "when": "brokspace.state == 'ready' && brokspace.memoryCount == 0"
       },
       {
         "view": "brokspace.links",
@@ -532,26 +494,6 @@
     "menus": {
       "view/title": [
         {
-          "command": "brokspace.search",
-          "when": "view =~ /^brokspace\\.overview(\\.fallback)?$/",
-          "group": "navigation@1"
-        },
-        {
-          "command": "brokspace.refresh",
-          "when": "view =~ /^brokspace\\.overview(\\.fallback)?$/",
-          "group": "navigation@2"
-        },
-        {
-          "command": "brokspace.settings",
-          "when": "view =~ /^brokspace\\.overview(\\.fallback)?$/",
-          "group": "navigation@3"
-        },
-        {
-          "command": "brokspace.remember",
-          "when": "view =~ /^brokspace\\.memory(\\.fallback)?$/",
-          "group": "navigation@1"
-        },
-        {
           "command": "brokspace.addLink",
           "when": "view =~ /^brokspace\\.links(\\.fallback)?$/",
           "group": "navigation@1"
@@ -583,11 +525,6 @@
         }
       ],
       "view/item/context": [
-        {
-          "command": "brokspace.forgetMemory",
-          "when": "view =~ /^brokspace\\.memory(\\.fallback)?$/ && viewItem == memory",
-          "group": "inline"
-        },
         {
           "command": "brokspace.removeLink",
           "when": "view =~ /^brokspace\\.links(\\.fallback)?$/ && viewItem == link",

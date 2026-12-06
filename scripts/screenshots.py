@@ -143,8 +143,7 @@ def open_settings(page):
 
 
 def open_diagnostics(page):
-    open_settings(page)
-    page.get_by_role("button", name="Diagnostics", exact=True).click()
+    page.get_by_role("tab", name="Diagnostics").click()
     answer(page, stats=METRICS, doctor=CHECKS)
 
 

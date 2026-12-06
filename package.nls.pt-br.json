@@ -1,8 +1,6 @@
 {
   "description": "Busca, chat e memória de código com IA, local-first, para todo o seu workspace. Busque por significado em vários repositórios, receba respostas do seu próprio LLM com fontes e compartilhe contexto com agentes MCP.",
   "view.chat": "Assistente",
-  "view.overview": "Visão Geral",
-  "view.memory": "Memória",
   "view.links": "Workspaces Vinculados",
   "view.members": "Meta Workspace",
   "view.shards": "Shards",
@@ -12,7 +10,6 @@
   "welcome.outdated": "Esta extensão precisa de um brok mais novo. Rode `brok upgrade` em um terminal e verifique de novo.\n[Verificar de Novo](command:brokspace.refresh)",
   "welcome.setup": "Configure o Brokspace aqui: ele indexa esta pasta para busca, encontra seu LLM local e conecta seus agentes de código. O modelo de busca é baixado uma vez (cerca de 140 MB).\n[Configurar Workspace](command:brokspace.setup)",
   "welcome.error": "O Brokspace não conseguiu ler este workspace.\n[Rodar Diagnóstico](command:brokspace.doctor)\n[Relatar um Bug](command:brokspace.reportBug)",
-  "welcome.memory": "Nada lembrado ainda. Decisões, fatos e seus chats com o Brokspace aparecem aqui e em todas as respostas.\n[Lembrar Algo](command:brokspace.remember)",
   "welcome.links": "Trabalhando em um serviço que chama outro? Vincule-o: perguntas e buscas passam a conhecer os dois, e as memórias deles.\n[Vincular um Workspace](command:brokspace.addLink)",
   "welcome.shards": "Shards são pequenos programas e pacotes de Skills rápidas que reagem ao seu workspace.\n[Instalar um Shard](command:brokspace.installShard)",
   "cmd.search": "Buscar no Workspace",

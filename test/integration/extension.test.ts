@@ -49,19 +49,18 @@ suite('Brokspace for VS Code', () => {
         }
     });
 
-    test('opens the settings page and the Assistant in editor tabs', async () => {
+    test('opens Diagnostics in the side bar and the Assistant in an editor tab', async () => {
+        // Settings and Diagnostics open in the side bar (#159), not in an editor tab.
         await vscode.commands.executeCommand('brokspace.settings', 'diagnostics');
         await vscode.commands.executeCommand('brokspace.openChatInEditor');
         const labels = () => vscode.window.tabGroups.all.flatMap((group) => group.tabs.map((tab) => tab.label));
         // Tabs show up once the editor has laid the panels out.
-        await until(() => (labels().filter((label) => /Brokspace/.test(label)).length >= 2 ? true : undefined), 15_000).catch(
-            () => undefined,
-        );
+        await until(() => (labels().some((label) => /Brokspace/.test(label)) ? true : undefined), 15_000).catch(() => undefined);
         assert.deepEqual(
             labels()
                 .filter((label) => /Brokspace/.test(label))
                 .sort(),
-            ['Brokspace Assistant', 'Brokspace Settings'],
+            ['Brokspace Assistant'],
             labels().join(', '),
         );
     });
