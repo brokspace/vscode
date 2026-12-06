@@ -6,7 +6,8 @@ tests cannot see: where the views are, shortcuts pressed inside a webview, the
 Assistant header shortcuts (brokspace/vscode#158), layout at narrow widths (brokspace/vscode#134) and the level menu
 (the full flow with a brok that has `brok level`, the older collaboration modes
 with brok 0.21.0, and the upgrade hint with an older brok), and the Quick Skills
-name in every place the editor shows it (brokspace/vscode#157).
+name in every place the editor shows it (brokspace/vscode#157), and the
+Assistant using the full width it is given (brokspace/vscode#160).
 
     drive.py <.vsix> <VS Code folder> <brok> <brok-agent>
 
@@ -44,6 +45,12 @@ HIDE = "Control+Alt+b" if SECONDARY else "Control+b"
 ANSWER = "Sessions are checked in `src/auth`."
 QUESTION = "show me src/auth/a-very-long-file-name-for-the-session-validation-service.ts"
 # The header of the Assistant, left to right (#158).
+# A long answer with a code block and a wide table, for the layout (#160).
+RICH = ("Sessions are checked in `src/auth`, " + "then refreshed and logged for every request; " * 6 + "\n\n"
+        "```python\ndef check_session(request):  # " + "a long comment that does not fit a narrow side bar " * 3 + "\n    return True\n```\n\n"
+        "| file | function | role | calls | notes |\n|---|---|---|---|---|\n"
+        "| src/auth.py | check_session | validates the session cookie | 12 | " + "kept for compatibility " * 4 + "|\n")
+answer = [ANSWER]
 ACTIONS = ["Getting started", "Session history", "New session"]
 # Every element of a webview that scrolls sideways.
 OVERFLOW = """() => [...document.querySelectorAll('*')].filter((e) => {
@@ -84,7 +91,7 @@ class Model(BaseHTTPRequestHandler):
 
     def do_POST(self):
         requests.append(self.rfile.read(int(self.headers["content-length"])).decode("utf-8", "replace"))
-        chunk = json.dumps({"choices": [{"delta": {"content": ANSWER}}]})
+        chunk = json.dumps({"choices": [{"delta": {"content": answer[0]}}]})
         self.reply(f"data: {chunk}\n\ndata: [DONE]\n\n", "text/event-stream")
 
     def reply(self, body, kind):
@@ -506,6 +513,92 @@ def header_looks(editor, user):
     editor.resize(320)
 
 
+# What scrolls sideways other than code blocks and tables, and what sticks out of the webview.
+SPILL = """() => {
+    const own = (e) => e.closest('pre, table');
+    const scroll = [...document.querySelectorAll('*')].filter((e) => {
+        const x = getComputedStyle(e).overflowX;
+        return !own(e) && e.clientWidth > 30 && e.scrollWidth > e.clientWidth + 1 && (x === 'auto' || x === 'scroll');
+    });
+    const out = [...document.querySelectorAll('.bk-chat-head *, .bk-composer *, .bk-chat-log > *')].filter((e) => {
+        const r = e.getBoundingClientRect();
+        return !own(e) && r.width > 0 && (r.right > innerWidth + 1 || r.left < -1);
+    });
+    return [...scroll, ...out].slice(0, 6).map((e) => `${e.tagName}.${e.className}`);
+}"""
+# How the conversation uses the width: the log and the composer against the webview, and what scrolls inside itself.
+FILL = """() => {
+    const log = document.querySelector('.bk-chat-log'), box = document.querySelector('.bk-composer');
+    const pre = document.querySelector('.bk-markdown pre'), table = document.querySelector('.bk-markdown table');
+    return { view: innerWidth, log: Math.round(log.getBoundingClientRect().width), box: Math.round(box.getBoundingClientRect().width),
+             pre: pre ? getComputedStyle(pre).overflowX === 'auto' && pre.getBoundingClientRect().right <= innerWidth + 1 : null,
+             table: table ? getComputedStyle(table).overflowX : null };
+}"""
+
+
+def assistant_layout(editor, user):
+    """The Assistant uses the width it is given, from a narrow side bar to an editor tab (#160)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    answer[0] = RICH
+    frame = editor.open_chat()
+    editor.action("New session").click()
+    editor.box().fill("how are sessions checked?")
+    editor.box().press("Enter")
+    check("the long answer arrives", until(lambda: frame.locator(".bk-markdown table").count(), 30), editor.text()[-300:])
+
+    def measure(frame, where):
+        fill = frame.evaluate(FILL)
+        check(f"the conversation fills the width {where}", fill["log"] >= fill["view"] - 2 and fill["box"] >= fill["view"] * 0.8, fill)
+        check(f"code blocks and tables scroll inside themselves {where}", fill["pre"] and fill["table"] == "auto", fill)
+        spill = frame.evaluate(SPILL)
+        check(f"nothing else scrolls sideways or is clipped {where}", not spill, spill)
+        clipped = frame.locator(".bk-chat-head, .bk-composer-bar").get_by_role("button").evaluate_all(
+            "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 10 || r.right > innerWidth; }).length")
+        check(f"no header icon or pill is clipped {where}", clipped == 0, clipped)
+
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    for theme in ("Default Dark Modern", "Default Light Modern"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        tone = "light" if "Light" in theme else "dark"
+        for width in (300, 500, 900):
+            editor.resize(width)
+            frame = editor.open_chat()
+            frame.locator(".bk-markdown pre").scroll_into_view_if_needed()
+            time.sleep(1)
+            shot(page, f"layout-{tone}-{width}")
+            measure(frame, f"at {width}px ({theme})")
+    editor.resize(320)
+    # A full editor tab, with the side bar out of the way.
+    editor.command("Brokspace: Open the Assistant in the Editor")
+    tab = until(lambda: next((f for f in editor.frames() if not f.locator(".bk-workspace-tab").count()), None), 20)
+    check("the Assistant opens in an editor tab", tab)
+    if tab:
+        # One editor group and no side bars: the whole window.
+        editor.command("View: Single Column Editor Layout")
+        bars = ["Control+b", "Control+Alt+b"] if SECONDARY else ["Control+b"]
+        for key in bars:
+            page.keyboard.press(key)
+        time.sleep(1)
+        box = tab.locator(".bk-composer textarea").first
+        box.fill("how are sessions checked?")
+        box.press("Enter")
+        check("the editor tab answers", until(lambda: tab.locator(".bk-markdown table").count(), 30))
+        time.sleep(1)
+        shot(page, "layout-light-editor")
+        wide = tab.evaluate("innerWidth")
+        check("the editor tab is wide", wide > 900, wide)
+        measure(tab, "in an editor tab")
+        for key in bars:
+            page.keyboard.press(key)
+        page.keyboard.press("Control+w")
+        time.sleep(1)
+    settings.write_text(json.dumps(base))
+    answer[0] = ANSWER
+
+
 def levels(editor, ws, env):
     """The level: the menu next to the model, /level for one conversation, and the command.
 
@@ -879,6 +972,7 @@ def main():
                 quick_skills(Editor(page), user)
                 header_looks(Editor(page), user)
                 code_agents(Editor(page), ws, user)
+                assistant_layout(Editor(page), user)
             except Exception as error:
                 check("the run finished", False, error)
             if failures:
