@@ -680,6 +680,21 @@ def unified_assistant(editor, ws, user):
           answered.inner_text()[:300])
     check("and offers to search instead", answered.get_by_role("button", name="Search instead").count() == 1)
 
+    # A file name or a name with a dot is looked up, even when it starts with a question word.
+    asked = len(requests)
+    named = say(editor, "is.valid")
+    check("a single name such as is.valid is searched, not sent to the model", len(requests) == asked, requests[asked:])
+    check("and the turn offers to ask instead", named.get_by_role("button", name="Ask instead").count() == 1)
+
+    # Retrying an auto-routed turn leaves the choice to the Assistant, so it keeps its other button.
+    asked = len(requests)
+    turns = frame.locator(".bk-turn").count()
+    frame.locator(".bk-turn").nth(turns - 2).get_by_role("button", name="Retry").click()
+    until(lambda: frame.locator(".bk-turn").count() == turns + 1 and frame.locator(".bk-turn").last.locator(".bk-turn-foot").count(), 60)
+    check("Retry on a question asked again by the model", len(requests) > asked)
+    check("and the new turn still offers 'Search instead'",
+          frame.locator(".bk-turn").last.get_by_role("button", name="Search instead").count() == 1)
+
     # Choosing a route by hand: nothing is guessed any more.
     frame.get_by_role("radio", name="Search").click()
     check("Search is chosen", route(frame) == "Search", route(frame))
@@ -700,6 +715,13 @@ def unified_assistant(editor, ws, user):
     frame.get_by_role("radio", name="Ask").focus()
     page.keyboard.press("ArrowRight")
     check("the arrow keys move between the routes", until(lambda: route(frame) == "Search", 5), route(frame))
+    frame.get_by_role("radio", name="Search").focus()
+    page.keyboard.press("Home")
+    check("Home moves to the first route", until(lambda: route(frame) == "Auto", 5), route(frame))
+    page.keyboard.press("End")
+    check("End moves to the last route", until(lambda: route(frame) == "Search", 5), route(frame))
+    size = frame.get_by_role("radio", name="Auto").bounding_box()
+    check("a route is at least 24px tall to touch", size and size["height"] >= 24, size)
     frame.get_by_role("radio", name="Auto").click()
 
     note = say(editor, "/remember sessions are checked in src/auth")
@@ -726,6 +748,16 @@ def unified_assistant(editor, ws, user):
           until(lambda: "sessions are checked in src/auth" in history.inner_text() and ASK_WORDS not in history.locator(".bk-history-entries").inner_text(), 10),
           history.inner_text()[:300])
     shot(page, "unified-history-memories")
+    # The kinds work from the keyboard, and say how many they hold.
+    history.get_by_role("button", name=re.compile("^All")).focus()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Space")
+    check("Tab and Space choose a kind",
+          until(lambda: history.get_by_role("button", name=re.compile("^Memories")).get_attribute("aria-pressed") == "true", 5))
+    named = history.get_by_role("button", name=re.compile("^Memories")).get_attribute("aria-label") or ""
+    check("a kind is named with its count, not run into it", re.fullmatch(r"Memories: \d+", named) is not None, named)
     history.get_by_role("button", name=re.compile("^Searches")).click()
     icons = lambda: history.locator(".bk-history-entry .codicon").evaluate_all("(all) => all.map((e) => e.className)")  # noqa: E731
     check("every entry listed under Searches is a search",
@@ -754,15 +786,25 @@ def unified_assistant(editor, ws, user):
     time.sleep(1)
     page.keyboard.press("Control+End")
     page.keyboard.press("Shift+Control+ArrowLeft")
+    editor.box().fill("")
     editor.command("Brokspace: Search the Workspace")
     check("Search the Workspace opens the Assistant on Search",
           until(lambda: route(editor.chat()) == "Search", 10), route(editor.chat()))
     check("with the selected words in the box",
           until(lambda: editor.box().input_value().strip() != "", 10), editor.box().input_value())
+    # Words already in the box are the person's: a command does not replace them with the selection.
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    page.keyboard.press("Control+End")
+    page.keyboard.press("Shift+Control+ArrowLeft")
+    editor.box().fill("words I was writing")
+    editor.command("Brokspace: Search the Workspace")
+    time.sleep(1)
+    check("Search the Workspace keeps a draft in the box", editor.box().input_value() == "words I was writing", editor.box().input_value())
     editor.box().fill("")
 
     frame.get_by_role("radio", name="Auto").click()
     unified_looks(editor, user, base)
+    unified_contrast(editor, user, base)
     settings.write_text(json.dumps(base))
     editor.resize(320)
 
@@ -803,6 +845,30 @@ def unified_looks(editor, user, base):
                 "(all) => all.filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length")
             check(f"nothing in History is cut at {width}px ({theme})", cut == 0, cut)
             frame.locator("#bk-tab-chat").click()
+    settings.write_text(json.dumps(base))
+
+
+def unified_contrast(editor, user, base):
+    """The selected route and kind are drawn in a high-contrast theme (#161)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    for theme in ("Default High Contrast", "Default High Contrast Light"):
+        settings.write_text(json.dumps({**base, "brokspace.chat.saveSessions": True, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        tone = "hc-light" if "Light" in theme else "hc"
+        editor.resize(420)
+        frame = editor.open_chat()
+        frame.locator("#bk-tab-chat").click()
+        frame.get_by_role("radio", name="Auto").click()
+        outline = frame.locator(".bk-route-on").evaluate("(e) => getComputedStyle(e).outlineStyle")
+        check(f"the selected route has an outline ({theme})", outline not in ("none", ""), outline)
+        shot(page, f"unified-search-{tone}")
+        frame.locator("#bk-tab-history").click()
+        time.sleep(1)
+        outline = frame.locator(".bk-history-kind-on").evaluate("(e) => getComputedStyle(e).outlineStyle")
+        check(f"the selected kind has an outline ({theme})", outline not in ("none", ""), outline)
+        shot(page, f"unified-history-{tone}")
+        frame.locator("#bk-tab-chat").click()
     settings.write_text(json.dumps(base))
 
 

@@ -86,6 +86,7 @@ export function sourceOf(hit: SearchHit): SourceRef {
         symbol: hit.symbol ?? undefined,
         excerpt: oneLine(firstLine(hit.content ?? ''), 160) || undefined,
         kind: hit.kind === 'memory' ? 'memory' : undefined,
+        partition: hit.kind !== 'memory' && hit.partition?.startsWith('@') ? hit.partition : undefined,
     };
 }
 

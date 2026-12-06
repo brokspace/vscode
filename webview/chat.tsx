@@ -99,12 +99,14 @@ export function ChatApp({
                         // Brokspace: Search the Workspace and Ask Brokspace: the same box, set to one of the routes.
                         setRoute(msg.route);
                         if (msg.draft !== undefined) {
-                            setDraft(msg.draft);
+                            // Words already typed are never replaced by the selection of the editor.
+                            const words = msg.draft;
+                            setDraft((current) => (current.trim() ? current : words));
                         }
                         input.current?.focus();
                         break;
                     case 'chat/turn':
-                        setAnnouncement(t('Brokspace is answering'));
+                        setAnnouncement(msg.turn.kind === 'search' ? t('Searching the index') : t('Brokspace is answering'));
                         setTurns((all) => [...all.filter((turn) => turn.id !== msg.turn.id), msg.turn]);
                         break;
                     case 'chat/progress':
@@ -122,11 +124,17 @@ export function ChatApp({
                                 ? t('The answer failed: {0}', msg.turn.error)
                                 : msg.turn.cancelled
                                   ? t('The answer was stopped')
-                                  : msg.turn.sources.length === 1
-                                    ? t('Answer ready, with 1 source')
-                                    : msg.turn.sources.length > 1
-                                      ? t('Answer ready, with {0} sources', msg.turn.sources.length)
-                                      : t('Answer ready'),
+                                  : msg.turn.kind === 'search'
+                                    ? msg.turn.sources.length === 1
+                                        ? t('Search done, 1 result')
+                                        : msg.turn.sources.length > 1
+                                          ? t('Search done, {0} results', msg.turn.sources.length)
+                                          : t('Search done, no results')
+                                    : msg.turn.sources.length === 1
+                                      ? t('Answer ready, with 1 source')
+                                      : msg.turn.sources.length > 1
+                                        ? t('Answer ready, with {0} sources', msg.turn.sources.length)
+                                        : t('Answer ready'),
                         );
                         setTurns((all) => all.map((turn) => (turn.id === msg.turn.id ? msg.turn : turn)));
                         break;
@@ -558,7 +566,7 @@ export function ChatApp({
                         value={draft}
                         disabled={!ready}
                         placeholder={placeholders[route]}
-                        aria-label={t('Ask Brokspace')}
+                        aria-label={route === 'search' ? t('Search the workspace') : t('Ask Brokspace')}
                         onChange={(e) => {
                             setDraft(e.currentTarget.value);
                             setPick(0);
@@ -627,8 +635,8 @@ function Turn({ turn, progress, host, busy }: { turn: ChatTurn; progress?: strin
     const html = React.useMemo(() => markdown.render(turn.answer), [turn.answer]);
     const [copied, setCopied] = React.useState(false);
     // Retrying keeps the route the turn went by; the other one is offered when the Assistant picked.
-    const again: Route = turn.kind === 'search' ? 'search' : 'ask';
-    const other: Route = again === 'search' ? 'ask' : 'search';
+    const again: Route = turn.auto ? 'auto' : turn.kind === 'search' ? 'search' : 'ask';
+    const other: Route = turn.kind === 'search' ? 'ask' : 'search';
     const copy = () => {
         host.rpc('copy', turn.answer).then(
             () => {
@@ -727,13 +735,20 @@ function Turn({ turn, progress, host, busy }: { turn: ChatTurn; progress?: strin
                                                 <>
                                                     <code>{cite({ ...source, path: source.path.split('/').pop() ?? source.path })}</code>
                                                     {source.symbol && <span className="bk-source-symbol">· {source.symbol}</span>}
+                                                    {source.partition && (
+                                                        <span className="bk-source-symbol">
+                                                            <span className={codicon('link')} aria-hidden="true" /> {source.partition}
+                                                        </span>
+                                                    )}
                                                     {source.path.includes('/') && (
                                                         <span className="bk-source-path">{source.path.replace(/\/[^/]*$/, '')}</span>
                                                     )}
                                                 </>
                                             )}
                                         </span>
-                                        {source.excerpt && <span className="bk-source-excerpt">{source.excerpt}</span>}
+                                        {source.excerpt && source.excerpt !== source.symbol && (
+                                            <span className="bk-source-excerpt">{source.excerpt}</span>
+                                        )}
                                     </button>
                                 </li>
                             ))}
@@ -906,9 +921,10 @@ function RouteToggle({ route, onChange }: { route: Route; onChange: (route: Rout
                 : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
                   ? ROUTES.length - 1
                   : 0;
-        if (step) {
+        const edge = event.key === 'Home' ? ROUTES[0] : event.key === 'End' ? ROUTES[ROUTES.length - 1] : undefined;
+        if (step || edge) {
             event.preventDefault();
-            const next = ROUTES[(ROUTES.indexOf(from) + step) % ROUTES.length] as Route;
+            const next = (edge ?? ROUTES[(ROUTES.indexOf(from) + step) % ROUTES.length]) as Route;
             onChange(next);
             requestAnimationFrame(() => document.getElementById(`bk-route-${next}`)?.focus());
         }

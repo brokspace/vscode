@@ -134,6 +134,19 @@ describe('routes', () => {
         }
     });
 
+    it('searches a single word even when it looks like a question word', () => {
+        for (const text of ['list.append', 'list/index.ts', 'is.valid', 'has-error', 'tell.py', 'Can.java', 'help', 'write', 'canção']) {
+            assert.equal(chooseRoute(text, true), 'search', text);
+        }
+        // Only a question word at the start of a longer message asks, and never inside a file name or another word.
+        assert.equal(chooseRoute('tell.py handles retries', true), 'search');
+        assert.equal(chooseRoute('canção de ninar', true), 'search');
+        assert.equal(chooseRoute("what's the retry policy", true), 'ask');
+        assert.equal(chooseRoute('can we retry', true), 'ask');
+        assert.equal(chooseRoute('list the endpoints', true), 'ask');
+        assert.equal(chooseRoute('parseConfig?', true), 'ask');
+    });
+
     it('lets the Assistant ask a question or a longer sentence', () => {
         for (const text of [
             'where do we validate tokens',

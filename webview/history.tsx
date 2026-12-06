@@ -30,12 +30,20 @@ export function HistoryApp({ host, active, onOpened }: { host: Host; active: boo
     const [data, setData] = React.useState<Sessions | undefined>();
     const [error, setError] = React.useState<string | undefined>();
 
+    // Only the newest request is shown: an answer to words typed before can arrive later.
+    const newest = React.useRef(0);
     const load = React.useCallback(async () => {
+        const mine = ++newest.current;
         try {
-            setData(await host.rpc<Sessions>('sessions', query, kind));
-            setError(undefined);
+            const result = await host.rpc<Sessions>('sessions', query, kind);
+            if (mine === newest.current) {
+                setData(result);
+                setError(undefined);
+            }
         } catch (failure) {
-            setError(failure instanceof Error ? failure.message : String(failure));
+            if (mine === newest.current) {
+                setError(failure instanceof Error ? failure.message : String(failure));
+            }
         }
     }, [host, query, kind]);
 
@@ -85,12 +93,13 @@ export function HistoryApp({ host, active, onOpened }: { host: Host; active: boo
                     </button>
                 )}
             </div>
-            <div className="bk-history-kinds" role="group" aria-label={t('Show')}>
+            <div className="bk-history-kinds" role="group" aria-label={t('Filter by kind')}>
                 {kinds.map((item) => (
                     <button
                         key={item.id ?? 'all'}
                         type="button"
                         aria-pressed={kind === item.id}
+                        aria-label={t('{0}: {1}', item.label, item.n)}
                         className={`bk-history-kind ${kind === item.id ? 'bk-history-kind-on' : ''}`}
                         onClick={() => setKind(item.id)}
                     >

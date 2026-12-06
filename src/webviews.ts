@@ -36,6 +36,8 @@ import type {
 } from './webview-protocol';
 
 const t = vscode.l10n.t;
+/** Results a search in the Assistant lists (the quick pick it replaced showed 20). */
+const SEARCH_LIMIT = 20;
 
 const HISTORY_KEY = 'brokspace.chat.history';
 const ONBOARDING_KEY = 'brokspace.onboarding';
@@ -542,7 +544,7 @@ export class ChatPanel extends BrokspaceWebview {
             }
             case 'renameSession': {
                 const session = this.history.find((item) => item.id === params[0]);
-                const title = session && (await vscode.window.showInputBox({ prompt: t('Rename the conversation'), value: session.title }));
+                const title = session && (await vscode.window.showInputBox({ prompt: t('Rename the session'), value: session.title }));
                 if (!session || title === undefined) {
                     return false;
                 }
@@ -552,11 +554,8 @@ export class ChatPanel extends BrokspaceWebview {
             case 'deleteSession': {
                 const action = t('Delete');
                 if (
-                    (await vscode.window.showWarningMessage(
-                        t('Delete this conversation? This cannot be undone.'),
-                        { modal: true },
-                        action,
-                    )) !== action
+                    (await vscode.window.showWarningMessage(t('Delete this session? This cannot be undone.'), { modal: true }, action)) !==
+                    action
                 ) {
                     return false;
                 }
@@ -571,7 +570,7 @@ export class ChatPanel extends BrokspaceWebview {
                 const action = t('Delete all');
                 if (
                     (await vscode.window.showWarningMessage(
-                        t('Delete all saved conversations of this workspace? This cannot be undone.'),
+                        t('Delete all the history of this workspace? This cannot be undone.'),
                         { modal: true },
                         action,
                     )) !== action
@@ -699,7 +698,7 @@ export class ChatPanel extends BrokspaceWebview {
     /** History for editors with no side bar: a quick pick of the saved sessions, opened in an editor tab. */
     private async pickSession(): Promise<void> {
         if (!this.history.length) {
-            void vscode.window.showInformationMessage(t('No saved conversations in this workspace yet.'));
+            void vscode.window.showInformationMessage(t('No history in this workspace yet.'));
             return;
         }
         const picked = await vscode.window.showQuickPick(
@@ -708,7 +707,7 @@ export class ChatPanel extends BrokspaceWebview {
                 description: new Date(session.updatedAt).toLocaleString(),
                 id: session.id,
             })),
-            { placeHolder: t('Open a saved conversation') },
+            { placeHolder: t('Open a session from the history') },
         );
         if (picked) {
             await this.call('openSession', [picked.id]);
@@ -909,7 +908,7 @@ export class ChatPanel extends BrokspaceWebview {
         const signal = this.searches.next();
         const stop = token.onCancellationRequested(() => this.searches.cancel());
         try {
-            const hits = await this.model.brok.search(root, local.argument, 10, signal);
+            const hits = await this.model.brok.search(root, local.argument, SEARCH_LIMIT, signal);
             const text = hits.length
                 ? hits.length === 1
                     ? t('1 result in the index')

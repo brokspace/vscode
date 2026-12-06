@@ -120,6 +120,16 @@ test('searching and asking are one message box: the three routes, each with a na
     assert.match(read('style.css'), /@container \(max-width: 300px\) \{\s+\.bk-route-text/);
 });
 
+test('the selected route and kind are visible in high-contrast and forced-colors themes, and the toggle keys reach its ends', () => {
+    const css = read('style.css');
+    for (const selected of ['bk-route-on', 'bk-history-kind-on']) {
+        assert.match(css, new RegExp(`body\\.vscode-high-contrast \\.${selected}`));
+        assert.match(css, new RegExp(`@media \\(forced-colors: active\\) \\{[^@]*\\.${selected}`));
+    }
+    assert.match(read('chat.tsx'), /event\.key === 'Home'/);
+    assert.match(read('chat.tsx'), /event\.key === 'End'/);
+});
+
 test('Search the Workspace and Ask Brokspace open the Assistant instead of a picker or an input box', () => {
     const main = extension('extension.ts');
     const search = main.slice(main.indexOf("register('brokspace.search'"), main.indexOf("register('brokspace.open'"));
@@ -131,6 +141,10 @@ test('Search the Workspace and Ask Brokspace open the Assistant instead of a pic
     for (const text of [search, ask, extension('search.ts')]) {
         assert.doesNotMatch(text, /createQuickPick|showInputBox/);
     }
+});
+
+test('a command that sets the message box never replaces words the person already typed', () => {
+    assert.match(read('chat.tsx'), /setDraft\(\(current\) => \(current\.trim\(\) \? current : words\)\)/);
 });
 
 test('History is one tab with the kinds as a filter, not a tab per kind', () => {

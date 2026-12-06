@@ -1033,7 +1033,30 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
     border-bottom-width: 3px;
 }
 
+/* A selected route or kind is told by an outline and an underline, not by a badge colour a theme may leave the same as the bar. */
+body.vscode-high-contrast .bk-route-on,
+body.vscode-high-contrast-light .bk-route-on,
+body.vscode-high-contrast .bk-history-kind-on,
+body.vscode-high-contrast-light .bk-history-kind-on {
+    outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
 @media (forced-colors: active) {
+    .bk-route-on,
+    .bk-history-kind-on {
+        outline: 2px solid Highlight;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        forced-color-adjust: auto;
+    }
+
+    .bk-history-kind,
+    .bk-route {
+        border: 1px solid ButtonText;
+    }
+
     .bk-icon-button,
     .bk-context-button,
     .bk-workspace-tab,
@@ -1261,6 +1284,7 @@ body.vscode-high-contrast-light .bk-workspace-tab-on {
 .bk-route-option {
     display: inline-flex;
     min-width: 0;
+    min-height: 24px;
     align-items: center;
     gap: var(--bk-space-1);
     padding: 1px var(--bk-space-2);

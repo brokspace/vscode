@@ -218,6 +218,8 @@ export interface SourceRef {
     excerpt?: string;
     /** `memory` for a saved memory; other kinds of passage are code. */
     kind?: string;
+    /** `@name` of the linked workspace a result comes from; absent for this workspace and for memories. */
+    partition?: string;
 }
 
 export interface ConversationTurn {
