@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Settings > Coding agents now shows live status instead of one-shot buttons ([#163](https://github.com/brokspace/vscode/issues/163)). **MCP Server** shows whether coding agents can start `brok mcp` here and lists the MCP servers the workspace declares (remote ones are never contacted). **Connect Coding Agents** lists Claude Code, Cursor, VS Code / Copilot, Codex and the shared `.agents` folder with their state, and connects or disconnects each one; for Codex it shows the entry to add or remove by hand. **Export Quick Skills to Coding Agents** shows each agent's folder (change, reset, or add a custom agent in `skills.export`), a progress bar and where the Quick Skills went, and asks before writing to a folder outside the workspace. **Shards** picks a model per shard from AI Models (`llm.roles` `shard:<name>`) and says when brok does not support it yet. Everything comes from brok's JSON output (brok with `setup agents --status`); no other tool's files are read. With no folder open these actions ask for one instead of writing in the editor's own directory, **Disconnect** names the MCP entry and Quick Skills it removes and asks first, an export that hangs or outlives the window is stopped, and a brok without `setup agents --status` is named instead of showing its usage text.
+
 ## [0.12.0] - 2026-12-06
 
 ### Changed

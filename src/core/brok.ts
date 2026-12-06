@@ -5,8 +5,12 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
+import { parseExportLine } from './agents';
 import { type Collaboration, type Flavor, type LevelCurrent, type LevelList, levelArgs, parseLevelCurrent, parseLevelList } from './levels';
 import type {
+    AgentDisabled,
+    AgentEnabled,
+    AgentStatus,
     AnswerDone,
     AnswerRequest,
     BrokConfig,
@@ -16,7 +20,10 @@ import type {
     BugReport,
     CommandResult,
     DoctorCheck,
+    ExportEvent,
+    ExportSummary,
     LinkInput,
+    McpServers,
     Memory,
     MemoryInput,
     MemoryScope,
@@ -80,6 +87,7 @@ export function resolveBrok(configured: string | undefined, env: NodeJS.ProcessE
  */
 export class Brok {
     protected readonly answers = new Map<string, ChildProcess>();
+    private exports = 0;
 
     constructor(readonly executable: string) {}
 
@@ -208,6 +216,79 @@ export class Brok {
 
     config(root: string): Promise<BrokConfig> {
         return this.json<BrokConfig>(root, ['config', 'get', '--json']);
+    }
+
+    /** Coding agents: detected, connected, MCP entry and Quick Skills (brok#443). */
+    async agentStatus(root: string): Promise<AgentStatus[]> {
+        return (await this.json<{ agents: AgentStatus[] }>(root, ['setup', 'agents', '--status', '--json'])).agents ?? [];
+    }
+
+    enableAgent(root: string, id: string): Promise<AgentEnabled> {
+        return this.json<AgentEnabled>(root, ['setup', 'agents', `--enable=${id}`, '--json']);
+    }
+
+    disableAgent(root: string, id: string): Promise<AgentDisabled> {
+        return this.json<AgentDisabled>(root, ['setup', 'agents', `--disable=${id}`, '--json']);
+    }
+
+    /** brok's MCP server and the servers the workspace declares; nothing is started or contacted. */
+    mcpServers(root: string): Promise<McpServers> {
+        return this.json<McpServers>(root, ['mcp', 'status', '--json']);
+    }
+
+    /**
+     * `brok skill export --json`: `onEvent` gets each progress and summary line.
+     * Resolves with the summaries; a summary with errors is not a failure here.
+     */
+    exportSkills(
+        root: string,
+        allowOutside: boolean,
+        onEvent: (event: ExportEvent) => void,
+        timeoutMs = 10 * 60_000,
+    ): Promise<ExportSummary[]> {
+        const args = ['skill', 'export', '--json', ...(allowOutside ? ['--allow-outside'] : [])];
+        const child = spawn(this.executable, args, { cwd: root, env: env(), windowsHide: true });
+        // Tracked like answers, so dispose() kills an export still running.
+        const id = `export:${++this.exports}`;
+        this.answers.set(id, child);
+        let timedOut = false;
+        const timer = setTimeout(() => {
+            timedOut = true;
+            child.kill();
+        }, timeoutMs);
+        child.stdin.end();
+        let stderr = '';
+        child.stderr.on('data', (data) => {
+            stderr += data.toString();
+        });
+        const summaries: ExportSummary[] = [];
+        readline.createInterface({ input: child.stdout }).on('line', (line) => {
+            const event = parseExportLine(line);
+            if (event) {
+                if (event.type === 'summary') {
+                    const { type: _type, ...summary } = event;
+                    summaries.push(summary);
+                }
+                onEvent(event);
+            }
+        });
+        return new Promise<ExportSummary[]>((resolve, reject) => {
+            child.on('error', reject);
+            child.on('close', (code) => {
+                if (timedOut) {
+                    reject(new Error(`brok skill export did not finish in ${Math.round(timeoutMs / 1000)}s`));
+                } else if (child.killed) {
+                    reject(new CancelledError());
+                } else if (code === 0) {
+                    resolve(summaries);
+                } else {
+                    reject(new Error(cleanError(stderr) || `brok exited with code ${code}`));
+                }
+            });
+        }).finally(() => {
+            clearTimeout(timer);
+            this.answers.delete(id);
+        });
     }
 
     /** `value` is YAML; JSON is YAML too, and keeps strings strings. */

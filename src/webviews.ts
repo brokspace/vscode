@@ -6,6 +6,7 @@ import * as vscode from 'vscode';
 import { type Answered, type AnswerSink, answer, sourceOf } from './chat';
 import * as attach from './context';
 import { Activity, ApprovalGate } from './core/activity';
+import { destinationValue } from './core/agents';
 import { message } from './core/brok';
 import { type LocalCommand, parseLocalCommand } from './core/composer';
 import { type ContextItem, chipOf, contextTurns, MAX_TOTAL_CHARS, withinBudget } from './core/context';
@@ -186,6 +187,12 @@ abstract class BrokspaceWebview implements vscode.Disposable {
     protected async call(method: string, params: unknown[]): Promise<unknown> {
         const brok = this.model.brok;
         const root = this.model.root ?? '';
+        // Agent configs and Quick Skills are written in the workspace; never in the host's cwd.
+        const needsRoot = () => {
+            if (!root) {
+                throw new Error(t('Open a folder first.'));
+            }
+        };
         switch (method) {
             case 'mcpStatus':
                 return mcpStatus({
@@ -199,6 +206,30 @@ abstract class BrokspaceWebview implements vscode.Disposable {
                 });
             case 'skills':
                 return root ? brok.skills(root) : [];
+            case 'agentStatus':
+                needsRoot();
+                return brok.agentStatus(root);
+            case 'enableAgent':
+                needsRoot();
+                return brok.enableAgent(root, params[0] as string);
+            case 'disableAgent':
+                needsRoot();
+                return brok.disableAgent(root, params[0] as string);
+            case 'mcpServers':
+                needsRoot();
+                return brok.mcpServers(root);
+            case 'exportSkills':
+                needsRoot();
+                return brok.exportSkills(root, params[0] === true, (event) => this.post({ type: 'agents/export', event }));
+            case 'chooseExportFolder': {
+                const picked = await vscode.window.showOpenDialog({
+                    canSelectFolders: true,
+                    canSelectFiles: false,
+                    defaultUri: root ? vscode.Uri.file(root) : undefined,
+                    openLabel: t('Choose'),
+                });
+                return picked?.[0] ? destinationValue(root, picked[0].fsPath) : undefined;
+            }
             case 'config':
                 return brok.config(root);
             case 'setConfig':
