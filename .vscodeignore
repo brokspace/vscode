@@ -1,6 +1,7 @@
 **
 !dist/**
 !media/**
+!schemas/**
 !l10n/**
 !package.json
 !package.nls.json

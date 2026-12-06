@@ -60,6 +60,12 @@
     "onStartupFinished"
   ],
   "contributes": {
+    "jsonValidation": [
+      {
+        "fileMatch": "shard.json",
+        "url": "./schemas/shard.schema.json"
+      }
+    ],
     "viewsContainers": {
       "secondarySidebar": [
         {
