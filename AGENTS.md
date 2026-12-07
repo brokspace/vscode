@@ -5,7 +5,7 @@ Operating guide for coding agents working in `brokspace/vscode`. Read the README
 ## Layout
 
 - `src/extension.ts`: activation, commands, status bar, MCP registration.
-- `src/core/`: no `vscode` imports, unit-tested with `node:test`. `brok.ts` runs brok and reads its `--json` output; `protocol.ts` mirrors brok's JSON shapes; `runs.ts` keeps the table of Brok Agents runs from the bus events (`agent:run.event`, `brok:run.event`) and builds the `agent:run` commands, whose shapes are brok-agent's README; `text.ts` must stay free of Node imports because the webviews bundle it.
+- `src/core/`: no `vscode` imports, unit-tested with `node:test`. `brok.ts` runs brok and reads its `--json` output; `protocol.ts` mirrors brok's JSON shapes; `runs.ts` keeps the table of Brok Agents runs from the bus events (`agent:run.event`, `brok:run.event`) and builds the `agent:run` commands, whose shapes are brok-agent's README; `assistant-agents.ts` is what the Assistant knows of those runs (the strip, `/agent`, `/agents`, `@agents`) and takes them from the same table; `text.ts` must stay free of Node imports because the webviews bundle it.
 - `src/model.ts`, `memory.ts`, `views.ts`, `search.ts`, `chat.ts`, `webviews.ts`, `runs.ts`: the editor side (`runs.ts` follows the bus through `brok bus tail` and controls runs through `brok bus emit`).
 - `webview/`: the settings page, the Brok Agents page and the chat panel (React, bundled by `esbuild.mjs`). They talk to the extension only through the messages in `src/webview-protocol.ts`.
 - `l10n/` and `package.nls*.json`: translations. User-visible text goes through `vscode.l10n.t` (extension) or `t` (webviews), keyed by the English text.

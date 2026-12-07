@@ -13,7 +13,7 @@ import type { ConversationTurn } from './protocol';
 export const MAX_ITEM_CHARS = 12_000;
 export const MAX_TOTAL_CHARS = 40_000;
 
-export type ContextKind = 'file' | 'selection' | 'diagnostics' | 'diff';
+export type ContextKind = 'file' | 'selection' | 'diagnostics' | 'diff' | 'agents';
 
 export interface ContextItem {
     id: string;

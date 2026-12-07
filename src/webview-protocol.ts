@@ -7,6 +7,7 @@
  */
 
 import type { ActivityStep } from './core/activity';
+import type { AssistantAgents } from './core/assistant-agents';
 import type { Route } from './core/composer';
 import type { LevelState } from './core/levels';
 import type { Progress, StepId } from './core/onboarding';
@@ -77,7 +78,7 @@ export interface ShowOptions {
 /** One piece of attached context as the composer shows it (never its content). */
 export interface ContextChip {
     id: string;
-    kind: 'file' | 'selection' | 'diagnostics' | 'diff';
+    kind: 'file' | 'selection' | 'diagnostics' | 'diff' | 'agents';
     label: string;
     persistent: boolean;
     chars: number;
@@ -88,13 +89,13 @@ export interface ContextChip {
     omitted: boolean;
 }
 
-export type ContextSource = 'file' | 'selection' | 'pick' | 'diagnostics' | 'tabs' | 'folder' | 'diff';
+export type ContextSource = 'file' | 'selection' | 'pick' | 'diagnostics' | 'tabs' | 'folder' | 'diff' | 'agents';
 
 /** One question of the chat panel and its answer. */
 export interface ChatTurn {
     id: string;
     question: string;
-    kind: 'ask' | 'review' | 'skill' | 'search' | 'remember' | 'level';
+    kind: 'ask' | 'review' | 'skill' | 'search' | 'remember' | 'level' | 'agent' | 'agents';
     answer: string;
     sources: SourceRef[];
     /** `provider/model` that answered. */
@@ -112,6 +113,8 @@ export interface ChatTurn {
     auto?: boolean;
     /** What the assistant did to answer: the steps of this turn. */
     steps?: ActivityStep[];
+    /** Brok Agents runs this turn follows (`/agent`, `/agents`): drawn live while the run is known, `answer` otherwise. */
+    agents?: { ids: string[] };
 }
 
 /** What the Brok Agents page draws: the runs and what limits them. */
@@ -135,6 +138,8 @@ export interface AgentsView {
 
 export type HostMessage =
     | { type: 'agents/state'; view: AgentsView }
+    /** The named runs, for the Assistant: the strip above the message box and the runs in the conversation. */
+    | { type: 'assistant/agents'; agents: AssistantAgents }
     /** Select this run (when given) and, with `form`, open the New agent form. */
     | { type: 'agents/show'; run?: string; form?: boolean }
     | { type: 'state'; state: BrokspaceState; root?: string }

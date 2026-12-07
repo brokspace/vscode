@@ -424,7 +424,7 @@ export function progress(run: RunRecord): { done: number; total: number } {
 }
 
 /** How long the run has worked, or waited when queued; `undefined` when it has not begun. */
-export function elapsedMs(run: RunRecord, now: number): number | undefined {
+export function elapsedMs(run: Pick<RunRecord, 'state' | 'createdAt' | 'startedAt' | 'endedAt'>, now: number): number | undefined {
     if (run.state === 'queued') {
         return Math.max(0, now - run.createdAt);
     }
@@ -653,7 +653,7 @@ export interface TimelineStep {
  * The steps of a run in order: the ones that happened, and the ones the run is going
  * to take (the Quick Skills it was started with, or search and model) until they do.
  */
-export function timeline(run: RunRecord): TimelineStep[] {
+export function timeline(run: Pick<RunRecord, 'plan' | 'steps'>): TimelineStep[] {
     const planned: TimelineStep[] = run.plan?.length
         ? run.plan.map((skill, index) => ({ id: `skill-${index + 1}`, label: skill, skill, state: 'pending' as const }))
         : [

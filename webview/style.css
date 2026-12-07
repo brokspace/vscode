@@ -2222,3 +2222,254 @@ body.page-agents #root {
         animation: none;
     }
 }
+
+/* ---------------------------------------------------------------- Brok Agents in the Assistant */
+
+/* The strip under the header: the agents that are running, waiting or paused. */
+.bk-agents-strip,
+.bk-agent-card {
+    --bk-ag-color: var(--vscode-descriptionForeground);
+}
+
+.bk-agents [data-state="running"],
+.bk-agent-card[data-state="running"],
+.bk-agent-card [data-state="running"] {
+    --bk-ag-color: var(--vscode-charts-blue, var(--vscode-textLink-foreground));
+}
+
+.bk-agents [data-state="paused"],
+.bk-agent-card[data-state="paused"],
+.bk-agent-card [data-state="paused"] {
+    --bk-ag-color: var(--vscode-charts-yellow, var(--vscode-editorWarning-foreground));
+}
+
+.bk-agent-card[data-state="done"],
+.bk-agent-card [data-state="done"] {
+    --bk-ag-color: var(--vscode-charts-green, var(--vscode-testing-iconPassed));
+}
+
+.bk-agent-card[data-state="failed"],
+.bk-agent-card [data-state="failed"] {
+    --bk-ag-color: var(--vscode-errorForeground);
+}
+
+.bk-agents-strip {
+    margin: var(--bk-space-2) var(--bk-gutter);
+    padding: var(--bk-space-1) var(--bk-space-2);
+    border: 1px solid var(--bk-border);
+    border-radius: var(--bk-radius);
+    background: var(--vscode-editorWidget-background, transparent);
+}
+
+.bk-agents-head {
+    display: flex;
+    align-items: center;
+    gap: var(--bk-space-1);
+    min-width: 0;
+}
+
+.bk-agents-mark {
+    flex: none;
+    color: var(--bk-accent);
+}
+
+.bk-agents-summary {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.bk-agents-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: var(--bk-space-1) 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.bk-agent-row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--bk-space-2);
+    min-width: 0;
+}
+
+.bk-agent-status {
+    flex: none;
+    margin-top: 2px;
+    color: var(--bk-ag-color);
+}
+
+.bk-agent-status[data-state="running"]::before {
+    animation: bk-ag-spin 1.2s linear infinite;
+}
+
+.bk-agent-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.bk-agent-name {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.bk-agent-sub {
+    color: var(--vscode-descriptionForeground);
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+}
+
+.bk-agent-actions {
+    display: inline-flex;
+    flex: none;
+}
+
+.bk-agents-more {
+    margin-top: var(--bk-space-1);
+    font-size: 0.9em;
+}
+
+/* One run in the conversation. */
+.bk-agent-cards {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--bk-space-2);
+    margin-top: var(--bk-space-2);
+}
+
+.bk-agent-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--bk-space-1);
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: var(--bk-space-2);
+    border: 1px solid var(--bk-border);
+    border-left: 3px solid var(--bk-ag-color);
+    border-radius: var(--bk-radius);
+}
+
+.bk-agent-card-head {
+    display: flex;
+    align-items: center;
+    gap: var(--bk-space-2);
+    min-width: 0;
+}
+
+.bk-agent-card-head .bk-agent-status {
+    margin-top: 0;
+}
+
+.bk-agent-card-head .bk-agent-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.bk-agent-badge {
+    flex: none;
+    padding: 0 var(--bk-space-2);
+    border: 1px solid var(--bk-ag-color);
+    border-radius: var(--bk-radius-lg);
+    color: var(--bk-ag-color);
+    font-size: 0.85em;
+}
+
+.bk-agent-bar {
+    display: block;
+    height: 3px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--vscode-foreground) 15%, transparent);
+}
+
+.bk-agent-bar > span {
+    display: block;
+    height: 100%;
+    background: var(--bk-ag-color);
+}
+
+.bk-agent-error {
+    color: var(--vscode-errorForeground);
+    overflow-wrap: anywhere;
+}
+
+.bk-agent-steps summary {
+    cursor: pointer;
+    color: var(--vscode-descriptionForeground);
+    font-size: 0.9em;
+}
+
+.bk-agent-steps ol {
+    margin: var(--bk-space-1) 0 0;
+    padding-left: var(--bk-space-5, 20px);
+    font-size: 0.9em;
+}
+
+.bk-agent-steps li::marker {
+    color: var(--bk-ag-color);
+}
+
+.bk-agent-step-state {
+    margin-left: var(--bk-space-1);
+    color: var(--bk-ag-color);
+}
+
+.bk-agent-result {
+    max-height: 16rem;
+    padding: var(--bk-space-1) var(--bk-space-2);
+    overflow: auto;
+    border-radius: var(--bk-radius);
+    background: var(--vscode-textCodeBlock-background);
+}
+
+.bk-agent-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--bk-space-1);
+}
+
+/* A narrow side bar: one line per agent (the full text is the tooltip), so that three agents do not take the chat. */
+@container (max-width: 320px) {
+    .bk-agents-strip .bk-agent-sub {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+}
+
+@container (max-width: 220px) {
+    .bk-agents-strip {
+        margin-inline: var(--bk-space-1);
+        padding-inline: var(--bk-space-1);
+    }
+    .bk-agent-badge {
+        display: none;
+    }
+}
+
+body.vscode-high-contrast .bk-agents-strip,
+body.vscode-high-contrast-light .bk-agents-strip,
+body.vscode-high-contrast .bk-agent-card,
+body.vscode-high-contrast-light .bk-agent-card {
+    border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder));
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bk-agent-status[data-state="running"]::before {
+        animation: none;
+    }
+}

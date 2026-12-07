@@ -2,6 +2,7 @@
 
 /** The chat composer's pure logic: slash-command matching, local commands, routes and input history. */
 
+import { parseAgentCommand } from './assistant-agents';
 import { parseLevelCommand } from './levels';
 import { parseRequest } from './text';
 
@@ -49,6 +50,7 @@ export type SuggestionNote =
     | 'no-command'
     | 'no-source'
     | 'no-skill'
+    | 'agent-task'
     | 'skills-loading'
     | 'skills-failed'
     | 'words'
@@ -90,6 +92,23 @@ export function suggestionNote({ draft, commands, matches, skills, skillsFailed 
         const space = rest.indexOf(' ');
         if (space >= 0) {
             return rest.slice(space + 1) ? undefined : 'task';
+        }
+        if (skillsFailed) {
+            return 'skills-failed';
+        }
+        if (!skills) {
+            return 'skills-loading';
+        }
+        return matches ? undefined : 'no-skill';
+    }
+    if (typed.startsWith('/agent ')) {
+        // `/agent +skill +skill task`: Quick Skills first, then what the agent should do.
+        const rest = draft.slice('/agent '.length);
+        if (!/^(?:\+\S+ )*(?:\+\S*)?$/.test(rest)) {
+            return undefined;
+        }
+        if (!rest.includes('+')) {
+            return 'agent-task';
         }
         if (skillsFailed) {
             return 'skills-failed';
@@ -154,7 +173,12 @@ export function chooseRoute(text: string, llm: boolean): 'ask' | 'search' {
     return ASKING.test(clean) || words.length > 4 ? 'ask' : 'search';
 }
 
-/** Whether a message is one of the slash commands (`/review`, `/skill`, `/search`, `/remember`, `/level`), which no route changes. */
+/** Whether a message is one of the slash commands (`/review`, `/skill`, `/search`, `/remember`, `/level`, `/agent`, `/agents`), which no route changes. */
 export function isCommand(text: string): boolean {
-    return parseLocalCommand(text) !== undefined || parseLevelCommand(text) !== undefined || parseRequest(text).kind !== 'ask';
+    return (
+        parseLocalCommand(text) !== undefined ||
+        parseLevelCommand(text) !== undefined ||
+        parseAgentCommand(text) !== undefined ||
+        parseRequest(text).kind !== 'ask'
+    );
 }

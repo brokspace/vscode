@@ -13,7 +13,8 @@ message box for searching and asking with its single History tab
 (brokspace/vscode#150), the Shard Hub tab with the shards installed here
 and the online catalog marked as coming soon (brokspace/vscode#162), and Brok
 Agents: the sidebar list, the editor page, the concurrency limit, pause,
-resume and stop, and the settings (brokspace/vscode#151).
+resume and stop, and the settings (brokspace/vscode#151), and the Assistant that follows
+them: the strip, `/agent` and `/agents`, the runs in the conversation and `@agents` (brokspace/vscode#164).
 
     drive.py <.vsix> <VS Code folder> <brok> <brok-agent>
 
@@ -61,6 +62,8 @@ answer = [ANSWER]
 # Seconds the stand-in model takes to answer, so that agents can be seen running, queued and paused (#151).
 delay = [0.0]
 FAIL_ON = "FAIL-ON-PURPOSE"
+# BROKSPACE_LOCALE=pt-br runs the editor in Brazilian Portuguese; only the `pt_br` phase fits it (BROKSPACE_ONLY=pt_br).
+LOCALE = os.environ.get("BROKSPACE_LOCALE", "")
 ACTIONS = ["Getting started", "Session history", "New session"]
 # Every element of a webview that scrolls sideways.
 OVERFLOW = """() => [...document.querySelectorAll('*')].filter((e) => {
@@ -1730,6 +1733,433 @@ def brok_agents_older_agent(editor, version):
     check("a form opened by the command cannot start an agent either", frame.get_by_role("button", name="Start", exact=True).is_disabled())
 
 
+# Everything of the Assistant that belongs to Brok Agents: the strip and the runs in the conversation (#164).
+AGENT_SPILL = """() => {
+    const out = [...document.querySelectorAll('.bk-agents *, .bk-agent-cards *')].filter((e) => {
+        const r = e.getBoundingClientRect();
+        return r.width > 0 && !e.closest('.bk-sr-only') && (r.right > innerWidth + 1 || r.left < -1);
+    }).map((e) => `${e.tagName}.${e.className}`);
+    const scroll = [...document.querySelectorAll('*')].filter((e) => {
+        const x = getComputedStyle(e).overflowX;
+        return e.clientWidth > 30 && e.scrollWidth > e.clientWidth + 1 && (x === 'auto' || x === 'scroll') && !e.closest('pre, table');
+    }).map((e) => `${e.tagName}.${e.className} ${e.scrollWidth}>${e.clientWidth}`);
+    return [...out, ...scroll, ...(document.documentElement.scrollWidth > innerWidth + 1 ? ['page'] : [])].slice(0, 6);
+}"""
+
+
+def strip_of(frame):
+    return frame.locator(".bk-agents-strip")
+
+
+def strip_row(frame, name):
+    return frame.locator(".bk-agent-row", has=frame.locator(".bk-agent-name", has_text=re.compile(rf"^{re.escape(name)}$")))
+
+
+def strip_state(frame, name):
+    """The state word a screen reader gets for a row of the strip."""
+    row = strip_row(frame, name)
+    return row.first.locator(".bk-sr-only").first.inner_text().strip(": ") if row.count() else ""
+
+
+def card_of(frame, name):
+    return frame.locator(".bk-agent-card", has=frame.locator(".bk-agent-name", has_text=re.compile(rf"^{re.escape(name)}$"))).last
+
+
+def card_state(frame, name):
+    card = card_of(frame, name)
+    return card.locator(".bk-agent-badge").inner_text().strip() if card.count() else ""
+
+
+def watch_status(frame):
+    """Keeps every text the strip's status region ever held, so that a short-lived announcement cannot be missed by a poll."""
+    frame.evaluate("""() => {
+        if (window.__said) return;
+        window.__said = [];
+        const node = document.querySelector('.bk-agents > [role=status]');
+        new MutationObserver(() => { if (node.textContent) window.__said.push(node.textContent); }).observe(node, { childList: true, characterData: true, subtree: true });
+    }""")
+
+
+def said(frame):
+    return " | ".join(frame.evaluate("() => window.__said || []"))
+
+
+def agents_say(editor, text, wait=True):
+    """A message to the Assistant; waits for its turn to end."""
+    frame = editor.chat()
+    turns = frame.locator(".bk-turn").count()
+    editor.box().fill(text)
+    editor.box().press("Enter")
+    until(lambda: frame.locator(".bk-turn").count() == turns + 1, 10)
+    if wait:
+        until(lambda: frame.locator(".bk-turn").last.locator(".bk-turn-foot").count(), 60)
+    return frame.locator(".bk-turn").last
+
+
+def assistant_agents(editor, ws, user, env):
+    """The Assistant understands and tracks Brok Agents, drawn for the editor window's real size (#164)."""
+    page = editor.page
+    drawn = page.viewport_size
+    real = page.evaluate("[outerWidth, outerHeight]")
+    fits = real[0] < drawn["width"] or real[1] < drawn["height"]
+    if fits:
+        page.set_viewport_size({"width": min(real[0], drawn["width"]), "height": min(real[1], drawn["height"])})
+        time.sleep(1)
+    try:
+        assistant_agents_in_window(editor, ws, user, env)
+    finally:
+        if fits:
+            page.set_viewport_size(drawn)
+
+
+def assistant_agents_in_window(editor, ws, user, env):
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    version = subprocess.run([str(ws.parent / "bin" / "brok-agent"), "--version"], capture_output=True, text=True).stdout
+    found = re.search(r"(\d+)\.(\d+)", version)
+    too_old = not found or (int(found.group(1)), int(found.group(2))) < (0, 10)
+    answer[0] = ANSWER
+    delay[0] = 0.0
+    page.keyboard.press("Control+p")
+    page.keyboard.type("main.py")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    editor.resize(320)
+    frame = editor.open_chat()
+    editor.action("New session").click()
+    time.sleep(0.5)
+    check("no strip shows while no agent is active", strip_of(frame).count() == 0)
+
+    # An older brok-agent cannot run agents: the Assistant says so, and starts nothing.
+    if too_old:
+        turn = agents_say(editor, "/agent summarize src/auth.py")
+        check(f"an older brok-agent ({version.strip()}) is explained in the conversation",
+              "too old to run agents" in turn.inner_text(), turn.inner_text())
+        shot(page, "assistant-agents-older-agent")
+        turn = agents_say(editor, "/agents")
+        check("/agents explains it too", "too old to run agents" in turn.inner_text(), turn.inner_text())
+        return
+
+    # Phases before this one may have raised the limit or left runs behind: a fresh brok-agent runs with the default limit of two.
+    subprocess.run(["brok", "stop"], cwd=ws, env=env, capture_output=True)
+    subprocess.run(["brok", "start"], cwd=ws, env=env, capture_output=True)
+    time.sleep(5)
+    # Empty state, and the commands in the popup.
+    turn = agents_say(editor, "/agents")
+    check("/agents says when no agent has run, or lists the ones that did",
+          "No agents have run yet" in turn.inner_text() or turn.locator(".bk-agent-card").count() >= 1, turn.inner_text())
+    shot(page, "assistant-agents-empty")
+    editor.box().fill("/agent")
+    popup = frame.locator("#bk-slash-menu")
+    check("the popup offers /agent and /agents", until(lambda: "/agents" in popup.inner_text() and "/agent [+skill] <task>" in popup.inner_text(), 10),
+          popup.inner_text() if popup.count() else "")
+    editor.box().fill("/agent ")
+    options = frame.locator("#bk-slash-menu [role=option] code")
+    check("after /agent the popup lists the Quick Skills as +name", until(lambda: options.count() >= 2, 15),
+          frame.locator(".bk-slash").inner_text() if frame.locator(".bk-slash").count() else "")
+    names = [name.strip().lstrip("+") for name in options.all_inner_texts()]
+    first, second = names[0], names[1]
+    check("and says what to type", "Type what the agent should do" in frame.locator(".bk-slash-note").inner_text(), frame.locator(".bk-slash-note").inner_text())
+    editor.box().press("Tab")
+    check("choosing one adds +name to the command", editor.box().input_value() == f"/agent +{first} ", editor.box().input_value())
+    editor.box().press("Tab")
+    check("and the next one follows it", editor.box().input_value().startswith(f"/agent +{first} +") and editor.box().input_value().endswith(" "),
+          editor.box().input_value())
+    second = editor.box().input_value().split()[2].lstrip("+")
+    editor.box().fill("")
+    # A lone /agent with the popup open completes the command; Escape closes the popup so that Enter sends it.
+    turns = frame.locator(".bk-turn").count()
+    editor.box().fill("/agent")
+    editor.box().press("Escape")
+    editor.box().press("Enter")
+    until(lambda: frame.locator(".bk-turn").count() == turns + 1, 10)
+    until(lambda: frame.locator(".bk-turn").last.locator(".bk-turn-foot").count(), 20)
+    check("/agent alone says how to use it", "Tell the agent what to do" in frame.locator(".bk-turn").last.inner_text())
+
+    # Three agents with a limit of two: the third waits.
+    delay[0] = 6.0
+    turn = agents_say(editor, "/agent what does check_session do?")
+    check("/agent starts a run and says so", "Started" in turn.inner_text() and turn.locator(".bk-agent-card").count() == 1, turn.inner_text())
+    name = turn.locator(".bk-agent-card .bk-agent-name").inner_text()
+    check("the run is named from the task", name.startswith("what does check_session"), name)
+    check("the turn records the step that started it", "Starting a Brok Agent" in turn.locator(".bk-activity").text_content() and "approved by typing the command" in turn.locator(".bk-activity").text_content(),
+          turn.locator(".bk-activity").text_content())
+    check("the card follows the run", until(lambda: card_state(frame, name) == "Running", 20), card_state(frame, name))
+    check("a strip appears with the count", until(lambda: strip_of(frame).count() and "1 running" in strip_of(frame).inner_text(), 15),
+          strip_of(frame).inner_text() if strip_of(frame).count() else "")
+    shot(page, "assistant-agents-one-running")
+    agents_say(editor, f"/agent +{first} +{second} summarize src/auth.py")
+    seq = f"{first} + {second}"
+    check("a Quick Skill sequence starts from the conversation", until(lambda: strip_row(frame, seq).count(), 20), strip_of(frame).inner_text())
+    check("the strip names its current Quick Skill", until(lambda: "Quick Skill" in strip_row(frame, seq).inner_text(), 20), strip_row(frame, seq).inner_text())
+    agents_say(editor, "/agent list the files")
+    check("the third waits in the queue", until(lambda: strip_state(frame, "list the files") == "Queued", 20), strip_state(frame, "list the files"))
+    summary = strip_of(frame).locator(".bk-agents-summary").inner_text()
+    check("the strip counts running and queued", "2 running" in summary and "1 queued" in summary, summary)
+    check("the queued row says its place", "#1 in the queue" in strip_row(frame, "list the files").inner_text(), strip_row(frame, "list the files").inner_text())
+    agent_buttons = strip_of(frame).get_by_role("button").evaluate_all("(all) => all.map((e) => e.getAttribute('aria-label') || e.innerText)")
+    check("every strip button has a name", all(name.strip() for name in agent_buttons) and len(agent_buttons) >= 8, agent_buttons)
+    shot(page, "assistant-agents-strip")
+
+    # /agents lists them live; the screen reader hears a change once.
+    turn = agents_say(editor, "/agents")
+    check("/agents draws the runs live", turn.locator(".bk-agent-card").count() >= 3, turn.inner_text())
+    turn = agents_say(editor, "/agents list")
+    check("/agents <name> narrows the list", turn.locator(".bk-agent-card").count() == 1, turn.inner_text())
+    turn = agents_say(editor, "/agents nothing-like-this")
+    check("/agents <name> says when none matches", "No agent is named like" in turn.inner_text(), turn.inner_text())
+
+    # Pause the sequence from the strip: it stops between Quick Skills.
+    status = frame.locator(".bk-agents > [role=status]")
+    watch_status(frame)
+    pause = strip_row(frame, seq).get_by_role("button", name=re.compile(r"^Pause"))
+    check("a running row has a Pause button with the run's name", pause.count() == 1)
+    pause.click()
+    check("a paused run is announced", until(lambda: f"{seq} paused" in said(frame), 40), said(frame))
+    check("the sequence pauses between Quick Skills", until(lambda: strip_state(frame, seq) == "Paused", 40), strip_state(frame, seq))
+    check("the paused row offers Resume", strip_row(frame, seq).get_by_role("button", name=re.compile(r"^Resume")).count() == 1)
+    check("the card in the conversation says paused too", until(lambda: card_state(frame, seq) == "Paused", 10), card_state(frame, seq))
+    shot(page, "assistant-agents-paused")
+    strip_row(frame, seq).get_by_role("button", name=re.compile(r"^Resume")).click()
+    check("a resumed run goes on and finishes", until(lambda: card_state(frame, seq) == "Done", 60), card_state(frame, seq))
+    check("a finished run leaves the strip", until(lambda: not strip_row(frame, seq).count(), 15))
+    check("a finished run is announced", until(lambda: f"{seq} finished" in said(frame), 10), said(frame))
+    check("an announcement is a state, never a step", "Quick Skill" not in said(frame) and "Search the workspace" not in said(frame), said(frame))
+
+    # The result is in the conversation.
+    until(lambda: card_state(frame, name) == "Done", 60)
+    turn = agents_say(editor, "/agents")
+    done = turn.locator(".bk-agent-card", has=frame.locator(".bk-agent-name", has_text=name))
+    check("a finished run shows its result in the conversation", until(lambda: "Sessions are checked in src/auth" in done.inner_text(), 15), done.inner_text() if done.count() else turn.inner_text())
+    check("and offers Copy result and Open in Brok Agents", done.get_by_role("button", name="Copy result").count() == 1
+          and done.get_by_role("button", name="Open in Brok Agents").count() == 1)
+    steps = done.locator(".bk-agent-steps summary")
+    check("with its steps", steps.count() == 1 and "Steps: 2 of 2" in steps.inner_text(), steps.inner_text() if steps.count() else "")
+
+    # Open in Brok Agents selects the run there.
+    done.get_by_role("button", name="Open in Brok Agents").click()
+    page_frame = until(lambda: agents_frame(editor), 20)
+    check("Open in Brok Agents opens that run in the editor page",
+          page_frame and until(lambda: name in page_frame.locator(".bk-ag-article").inner_text(), 15) if page_frame else False,
+          page_frame.locator("body").inner_text()[:200] if page_frame else "")
+    editor.open_chat()
+
+    # Stop asks first.
+    delay[0] = 40.0
+    agents_say(editor, "/agent something slow")
+    check("a slow run shows in the strip", until(lambda: strip_row(frame, "something slow").count(), 20))
+    strip_row(frame, "something slow").get_by_role("button", name=re.compile(r"^Stop")).click()
+    dialog = page.locator(".monaco-dialog-box")
+    check("Stop asks first", until(lambda: dialog.is_visible() and "Stop something slow" in dialog.inner_text(), 15), dialog.inner_text() if dialog.count() else "")
+    dialog.get_by_role("button", name="Cancel").click()
+    time.sleep(1)
+    check("Cancel leaves the run going", strip_state(frame, "something slow") in ("Running", "Queued"), strip_state(frame, "something slow"))
+    strip_row(frame, "something slow").get_by_role("button", name=re.compile(r"^Stop")).click()
+    until(lambda: dialog.is_visible(), 15)
+    dialog.get_by_role("button", name="Stop", exact=True).click()
+    check("confirming stops it", until(lambda: card_state(frame, "something slow") == "Stopped", 30), card_state(frame, "something slow"))
+
+    # A failure is said, once.
+    delay[0] = 0.0
+    agents_say(editor, f"/agent {FAIL_ON} please")
+    failing = f"{FAIL_ON} please"
+    check("a failed run shows in the conversation", until(lambda: card_state(frame, failing) == "Failed", 40), card_state(frame, failing))
+    check("with its reason", "model" in card_of(frame, failing).inner_text().lower(), card_of(frame, failing).inner_text())
+    check("and is announced", until(lambda: f"{failing} failed" in said(frame), 15), said(frame))
+    if page.locator(".notifications-toasts .notification-toast").count():
+        editor.command("Notifications: Clear All Notifications")
+
+    # Asking about the agents: nothing reaches the model unless the user attaches them.
+    answer[0] = "The agents are fine."
+    before = len(requests)
+    turn = agents_say(editor, "how are sessions checked?")
+    until(lambda: len(requests) > before, 30)
+    sent = "".join(requests[before:])
+    check("the question reached the model", len(requests) > before, turn.inner_text())
+    check("a question without @agents sends nothing about the agents", "Brok Agents" not in sent and "list the files" not in sent and "check_session do" not in sent, sent[:300])
+    delay[0] = 20.0
+    agents_say(editor, "/agent keep running")
+    check("an agent is running again", until(lambda: strip_row(frame, "keep running").count(), 20))
+    strip_of(frame).get_by_role("button", name="Ask about these agents").click()
+    chip = frame.locator(".bk-chips .bk-chip")
+    check("Ask about these agents attaches a visible chip", until(lambda: chip.count() == 1 and "Brok Agents:" in chip.inner_text(), 10), chip.inner_text() if chip.count() else "")
+    check("and fills the box without sending", "What are my agents doing" in editor.box().input_value(), editor.box().input_value())
+    before = len(requests)
+    editor.box().press("Enter")
+    until(lambda: len(requests) > before, 60)
+    until(lambda: frame.locator(".bk-turn").last.locator(".bk-turn-foot").count(), 60)
+    sent = "".join(requests[before:])
+    check("the question carries the agents' state as context", "keep running" in sent and "list the files" in sent and "State: " in sent, (len(requests) - before, frame.locator(".bk-turn").last.inner_text()[:300]))
+    check("and the chip goes with it", frame.locator(".bk-chips .bk-chip").count() == 0)
+    answer[0] = ANSWER
+    # @agents from the popup.
+    editor.box().fill("@ag")
+    check("@agents is in the popup", until(lambda: "@agents" in frame.locator("#bk-slash-menu").inner_text(), 10))
+    editor.box().fill("")
+    # Stop what is left.
+    for run in ("keep running",):
+        row = strip_row(frame, run)
+        if row.count():
+            row.get_by_role("button", name=re.compile(r"^Stop")).click()
+            until(lambda: dialog.is_visible(), 15)
+            dialog.get_by_role("button", name="Stop", exact=True).click()
+    delay[0] = 0.0
+
+    # Looks: narrow and wide, dark and light, with a strip and a card of each state.
+    delay[0] = 600.0
+    for n in (1, 2, 3, 4):
+        turn = agents_say(editor, f"/agent long agent number {n} with a rather long task name to check that it wraps")
+        check(f"long agent {n} started", "Started" in turn.inner_text(), turn.inner_text()[:300])
+    check("two long agents run, two wait", until(lambda: "2 running" in strip_of(frame).inner_text() and "2 queued" in strip_of(frame).inner_text(), 30),
+          strip_of(frame).inner_text() if strip_of(frame).count() else "")
+    agents_say(editor, "/agents")
+    for theme in ("Default Dark Modern", "Default Light Modern", "Default High Contrast"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        tone = {"Default Dark Modern": "dark", "Default Light Modern": "light"}.get(theme, "contrast")
+        for width in (170, 320, 520, 900):
+            editor.resize(width)
+            frame = editor.open_chat()
+            time.sleep(1)
+            frame.locator(".bk-chat-log").evaluate("(e) => { e.scrollTop = e.scrollHeight; }")
+            shot(page, f"assistant-agents-{width}-{tone}")
+            spill = frame.evaluate(AGENT_SPILL)
+            check(f"no sideways scroll or clipped control in the strip or cards at {width}px ({theme})", not spill, spill)
+            clipped = frame.locator(".bk-chat-head, .bk-composer-bar").get_by_role("button").evaluate_all(
+                "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 10 || r.right > innerWidth; }).length")
+            check(f"the header and composer stay whole at {width}px ({theme})", clipped == 0, clipped)
+    settings.write_text(json.dumps({**base, "workbench.colorTheme": "Default Dark Modern"}))
+    editor.resize(320)
+    # A full editor tab.
+    editor.command("Brokspace: Open the Assistant in the Editor")
+    tab = until(lambda: next((f for f in editor.frames() if not f.locator(".bk-workspace-tab").count()), None), 20)
+    check("the Assistant opens in an editor tab", tab)
+    if tab:
+        editor.command("View: Single Column Editor Layout")
+        bars = ["Control+b", "Control+Alt+b"] if SECONDARY else ["Control+b"]
+        for key in bars:
+            page.keyboard.press(key)
+        time.sleep(1)
+        check("the editor tab shows the strip", until(lambda: strip_of(tab).count(), 15))
+        tab.locator(".bk-composer textarea").first.fill("/agents")
+        tab.locator(".bk-composer textarea").first.press("Enter")
+        until(lambda: tab.locator(".bk-agent-card").count(), 15)
+        time.sleep(1)
+        shot(page, "assistant-agents-editor")
+        spill = tab.evaluate(AGENT_SPILL)
+        check("no sideways scroll in an editor tab", not spill, spill)
+        for key in bars:
+            page.keyboard.press(key)
+        page.keyboard.press("Control+w")
+        time.sleep(1)
+    frame = editor.open_chat()
+    # Stop the long ones.
+    for _ in range(4):
+        row = frame.locator(".bk-agent-row").first
+        if not row.count():
+            break
+        row.get_by_role("button", name=re.compile(r"^Stop")).click()
+        until(lambda: dialog.is_visible(), 15)
+        dialog.get_by_role("button", name="Stop", exact=True).click()
+        time.sleep(1.5)
+    delay[0] = 0.0
+
+    # brok stops: the Assistant says so, and offers to start it again.
+    subprocess.run(["brok", "stop"], cwd=ws, env=env, capture_output=True)
+    time.sleep(3)
+    turn = agents_say(editor, "/agent fix the tests")
+    check("a stopped brok is explained when an agent is started", "not running" in turn.inner_text(), turn.inner_text())
+    shot(page, "assistant-agents-stopped")
+    subprocess.run(["brok", "start"], cwd=ws, env=env, capture_output=True)
+    check("the strip is gone", strip_of(frame).count() == 0)
+    time.sleep(5)
+    turn = agents_say(editor, "/agents")
+    check("after the restart /agents lists the earlier runs again or says none", turn.inner_text().strip() != "", turn.inner_text())
+    editor.resize(320)
+
+
+def pt_br(editor, ws, user):
+    """The places the revamp touched, in Brazilian Portuguese: names and screenshots (needs BROKSPACE_LOCALE=pt-br).
+
+    Without a language pack the palette and the view titles (package.nls) stay English; the pages are the extension's own.
+    """
+    page = editor.page
+    check("the editor runs in Portuguese", LOCALE.lower() == "pt-br", LOCALE)
+    answer[0] = ANSWER
+    delay[0] = 6.0
+    page.keyboard.press("Control+p")
+    page.keyboard.type("main.py")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    editor.resize(420)
+    editor.command("Brokspace: Open the Assistant")
+    frame = until(editor.chat)
+    check("the Assistant opens", frame)
+    tabs = frame.locator(".bk-workspace-tab").evaluate_all("(all) => all.map((e) => e.getAttribute('title'))")
+    check("the tabs are Assistente, Histórico, Shard Hub, Configurações and Diagnóstico",
+          tabs == ["Assistente", "Histórico", "Shard Hub", "Configurações", "Diagnóstico"], tabs)
+    header = frame.locator(".bk-chat-head button").evaluate_all("(all) => all.map((e) => e.getAttribute('aria-label'))")
+    check("the header icons are named in Portuguese", header == ["Primeiros passos", "Histórico de sessões", "Nova sessão"], header)
+    routes = frame.get_by_role("radio").evaluate_all("(all) => all.map((e) => e.getAttribute('aria-label'))")
+    check("the message box offers Auto, Perguntar and Buscar", routes == ["Auto", "Perguntar", "Buscar"], routes)
+    editor.action("Nova sessão").click()
+    shot(page, "pt-assistant")
+    # Agents in the Assistant.
+    turn = agents_say(editor, "/agents")
+    check("/agents says so in Portuguese when none ran", "Nenhum agente rodou ainda" in turn.inner_text(), turn.inner_text())
+    turn = agents_say(editor, "/agent o que check_session faz?")
+    check("/agent starts a run and says so", "foi iniciado" in turn.inner_text(), turn.inner_text())
+    check("the strip counts in Portuguese", until(lambda: "1 rodando" in strip_of(frame).inner_text(), 20),
+          strip_of(frame).inner_text() if strip_of(frame).count() else "")
+    check("the buttons carry the agent's name", strip_of(frame).get_by_role("button", name=re.compile(r"^Pausar: ")).count() == 1
+          and strip_of(frame).get_by_role("button", name=re.compile(r"^Parar: ")).count() == 1)
+    shot(page, "pt-agents-strip")
+    until(lambda: turn.locator(".bk-agent-badge").inner_text() == "Concluído" or turn.locator(".bk-agent-badge").inner_text() == "Pronto", 40)
+    shot(page, "pt-agents-done")
+    delay[0] = 0.0
+    # The other tabs.
+    frame.locator("#bk-tab-history").click()
+    time.sleep(0.5)
+    shot(page, "pt-history")
+    frame.locator("#bk-tab-hub").click()
+    time.sleep(1)
+    hub = frame.locator("#bk-panel-hub").inner_text()
+    check("the Shard Hub says the online catalog is coming soon, in Portuguese", "Em breve" in hub and "Instalados neste workspace" in hub, hub[:300])
+    shot(page, "pt-hub")
+    frame.locator("#bk-tab-diagnostics").click()
+    time.sleep(2)
+    check("Diagnostics has the bug report in Portuguese", until(lambda: "Relatar um bug" in frame.locator("#bk-panel-diagnostics").inner_text(), 20),
+          frame.locator("#bk-panel-diagnostics").inner_text()[:300])
+    shot(page, "pt-diagnostics")
+    frame.locator("#bk-tab-settings").click()
+    nav = frame.locator(".bk-settings-nav button").evaluate_all("(all) => all.map((e) => e.getAttribute('aria-label') || e.innerText)")
+    check("Settings lists its sections in Portuguese", all(name in nav for name in ["Modelos de IA", "Agentes de código", "Brok Agents", "Workspaces vinculados"]), nav)
+    for section, shot_name, expect in (
+        ("Modelos de IA", "pt-models", ["Modelos via CLI", "Modelos via API", "Verificar conexão"]),
+        ("Agentes de código", "pt-codeagents", ["Servidor MCP", "Conectar agentes de código", "Exportar Skills rápidas para agentes de código"]),
+        ("Brok Agents", "pt-brokagents-settings", ["Agentes ao mesmo tempo"]),
+    ):
+        frame.locator(".bk-settings-nav").get_by_role("button", name=section, exact=True).click()
+        time.sleep(1.5)
+        body = frame.locator("#bk-panel-settings").inner_text()
+        check(f"{section} is in Portuguese", all(text in body for text in expect), [text for text in expect if text not in body])
+        shot(page, shot_name)
+    # Link a Workspace opens its form in Settings.
+    editor.command("Brokspace: Link a Workspace")
+    time.sleep(2)
+    check("Link a Workspace opens the form in Portuguese", until(lambda: "Workspaces vinculados" in editor.text(), 15), editor.text()[:200])
+    shot(page, "pt-link")
+    # The Quick Skills view and Brok Agents page.
+    editor.command("Brokspace: Open Brok Agents")
+    pf = until(lambda: agents_frame(editor), 20)
+    check("the Brok Agents page is in Portuguese", pf and until(lambda: "Novo agente" in pf.locator("body").inner_text(), 15))
+    shot(page, "pt-agents-page")
+    editor.resize(320)
+
+
 def give_settings_the_bar(page):
     """Collapses the other Brokspace views so a screenshot of Settings shows more than a few lines."""
     for name in ("Quick Skills", "Brok Agents", "Linked Workspaces"):
@@ -2057,10 +2487,22 @@ def main():
         folders = [f"--user-data-dir={user}", f"--extensions-dir={root / 'extensions'}"]
         subprocess.run([str(CODE / "bin/code"), *folders, "--install-extension", str(VSIX)],
                        env=env, check=True, capture_output=True)
+        if LOCALE and os.environ.get("BROKSPACE_LANGPACK"):
+            # An editor only runs in a language when a pack for it is installed; any pack for the locale will do (the pages are the extension's own).
+            subprocess.run([str(CODE / "bin/code"), *folders, "--install-extension", os.environ["BROKSPACE_LANGPACK"]],
+                           env=env, check=True, capture_output=True)
+            pack = next((root / "extensions").glob("*language-pack*"))
+            (user / "languagepacks.json").write_text(json.dumps({LOCALE.lower(): {
+                "hash": "0" * 32,
+                "extensions": [{"extensionIdentifier": {"id": pack.name.rsplit("-", 1)[0]}, "version": "1.0.0"}],
+                "translations": {"vscode": str(pack / "translations" / "main.i18n.json")},
+                "label": "Portuguese (Brazil)",
+            }}))
         port = free_port()
         with (OUT / f"{VERSION}.log").open("w") as log:
             editor_process = subprocess.Popen(
                 [str(CODE / "code"), "--no-sandbox", "--disable-gpu", "--skip-welcome", *folders,
+                 *([f"--locale={LOCALE}"] if LOCALE else []),
                  f"--remote-debugging-port={port}", str(ws)],
                 env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
             )
@@ -2091,10 +2533,13 @@ def main():
                     "hub": lambda editor: shard_hub(editor, ws, user),
                     "hub_looks": lambda editor: hub_looks(editor, ws, env, user),
                     "brok_agents": lambda editor: brok_agents(editor, ws, user, env),
+                    "assistant_agents": lambda editor: assistant_agents(editor, ws, user, env),
+                    "pt_br": lambda editor: pt_br(editor, ws, user),
                 }
                 only = [name for name in os.environ.get("BROKSPACE_ONLY", "").split(",") if name]
                 for name, phase in phases.items():
-                    if not only or name in only:
+                    # The Portuguese pass checks the same places by their Portuguese names: it only runs when asked for.
+                    if name in only or (not only and name != "pt_br"):
                         phase(Editor(page))
             except Exception as error:
                 check("the run finished", False, error)
