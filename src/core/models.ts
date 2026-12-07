@@ -17,6 +17,14 @@ export function providerKind(provider: LlmProvider): 'cli' | 'api' {
 }
 
 /**
+ * `brok setup llm --cli` names the provider after the CLI: adding one would
+ * replace whatever provider already has that name, an API one included.
+ */
+export function cliNameTaken(config: BrokConfig, command: string): boolean {
+    return Object.hasOwn(config.llm.providers, command);
+}
+
+/**
  * A host on this machine: `localhost` or a loopback address. The rule of
  * brok's `runs_here` (`0.0.0.0` is not one); brok validates `llm.fallback`
  * with it.

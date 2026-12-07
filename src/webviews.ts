@@ -28,7 +28,7 @@ import { Latest } from './core/latest';
 import { hasSecondarySidebar, localCommand, openChatCommands, runFirst } from './core/layout';
 import { type Collaboration, type Flavor, levelLabel, parseLevelCommand } from './core/levels';
 import { declaredInWorkspace, mcpStatus } from './core/mcp';
-import { isAgentCli, knownCliPath, llmName, loginCommand } from './core/models';
+import { cliNameTaken, isAgentCli, knownCliPath, llmName, loginCommand } from './core/models';
 import { emptyProgress, type Progress, readProgress } from './core/onboarding';
 import type { BugInput, LinkInput } from './core/protocol';
 import { isActive, suggestName as suggestAgentName } from './core/runs';
@@ -270,7 +270,12 @@ abstract class BrokspaceWebview implements vscode.Disposable {
                 if (!isAgentCli(command)) {
                     throw new Error(t('{0} is not an agent CLI brok knows.', String(command)));
                 }
-                if (location && !knownCliPath(location, chosenClis, await brok.config(root))) {
+                // Read now, not as the page last saw it: brok.yml can change while the page is open.
+                const config = await brok.config(root);
+                if (cliNameTaken(config, command)) {
+                    throw new Error(t('A model named {0} already exists: remove or rename it first.', command));
+                }
+                if (location && !knownCliPath(location, chosenClis, config)) {
                     throw new Error(t('Choose the executable with the file picker.'));
                 }
                 return brok.addCli(root, command, location, makeDefault === true, typeof model === 'string' ? model.trim() : '');
