@@ -1,6 +1,7 @@
 // Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 import * as vscode from 'vscode';
+import { registerBrokYml } from './brok-yml';
 import { registerChatParticipant } from './chat';
 import { isAtLeast, message } from './core/brok';
 import { assetName, installBrok, lacksAgent, networkCause } from './core/installer';
@@ -57,6 +58,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     const agents = new AgentsPanel(context, model, memory, runs);
     const output = vscode.window.createOutputChannel('Brokspace');
     context.subscriptions.push(model, memory, runs, settings, chat, agents, output);
+    context.subscriptions.push(...registerBrokYml(context, model));
 
     // Older editors have no Secondary Side Bar: the views contributed to the
     // Activity Bar are shown there instead.

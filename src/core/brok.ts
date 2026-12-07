@@ -295,9 +295,9 @@ export class Brok {
         });
     }
 
-    /** `brok llm models --json`: each provider's models, reported or suggested (brok#442). */
-    llmModels(root: string): Promise<LlmCatalog[]> {
-        return this.json<LlmCatalog[]>(root, ['llm', 'models', '--json']);
+    /** `brok llm models --json`: each provider's models, or one provider's, reported or suggested (brok#442). */
+    llmModels(root: string, provider?: string): Promise<LlmCatalog[]> {
+        return this.json<LlmCatalog[]>(root, ['llm', 'models', '--json', ...(provider ? [`--provider=${provider}`] : [])]);
     }
 
     /** `brok llm check --json`: whether each provider answers; agent CLIs are found, never started. */

@@ -954,5 +954,18 @@
   "No agents have run yet": "Nenhum agente rodou ainda",
   "Type what the agent should do, or start with + to follow Quick Skills first": "Digite o que o agente deve fazer, ou comece com + para seguir Skills rápidas antes",
   "What are my agents doing, and is anything wrong?": "O que meus agentes estão fazendo, e há algo errado?",
-  "Brok Agents no longer follows this agent. Open Brok Agents to see the runs of this session.": "Os Brok Agents não acompanham mais este agente. Abra os Brok Agents para ver as execuções desta sessão."
+  "Brok Agents no longer follows this agent. Open Brok Agents to see the runs of this session.": "Os Brok Agents não acompanham mais este agente. Abra os Brok Agents para ver as execuções desta sessão.",
+  "Model provider in this file": "Provedor de modelo neste arquivo",
+  "Model provider on this machine": "Provedor de modelo nesta máquina",
+  "Agent CLI": "CLI de agente",
+  "Model listed by brok": "Modelo listado pelo brok",
+  "Installed shard": "Shard instalado",
+  "Model role": "Papel do modelo",
+  "Allowed value": "Valor permitido",
+  "llm.default names \"{0}\", which is not in llm.providers.": "llm.default cita \"{0}\", que não está em llm.providers.",
+  "llm.fallback names \"{0}\", which is not in llm.providers.": "llm.fallback cita \"{0}\", que não está em llm.providers.",
+  "llm.fallback \"{0}\" must run on this machine (a localhost address).": "llm.fallback \"{0}\" precisa rodar nesta máquina (um endereço localhost).",
+  "llm.fallback lists \"{0}\" more than once.": "llm.fallback lista \"{0}\" mais de uma vez.",
+  "llm.roles.{0} is not a role. Use one of: {1}.": "llm.roles.{0} não é um papel. Use um destes: {1}.",
+  "llm.roles.{0} names \"{1}\", which is not in llm.providers.": "llm.roles.{0} cita \"{1}\", que não está em llm.providers."
 }
