@@ -1561,6 +1561,9 @@ def new_agent(editor, frame, name, prompt, skills=()):
         editor.command("Notifications: Clear All Notifications")
     frame.get_by_role("button", name="New agent").first.click()
     frame.locator("#bk-ag-prompt").wait_for(state="visible")
+    # The form takes the focus to the question a frame after it opens: typing the name before that can land in the
+    # question, and the agent then gets a name made from it.
+    until(lambda: frame.evaluate("document.activeElement?.id") == "bk-ag-prompt", 5)
     frame.locator("#bk-ag-name").fill(name)
     frame.locator("#bk-ag-prompt").fill(prompt)
     for skill in skills:
@@ -2298,6 +2301,13 @@ def ai_models(editor, ws, user):
     probe = subprocess.run([str(root / "bin" / "brok"), "llm", "check", "--json"], cwd=ws, capture_output=True)
     detect = subprocess.run([str(root / "bin" / "brok"), "setup", "llm", "--detect", "--json"], cwd=ws, capture_output=True)
     modern = probe.returncode == 0 and detect.returncode == 0
+    # Opened while nothing in a webview has the focus, which would take the shortcut and the typing.
+    if not page.locator(".editor-instance .monaco-editor .view-lines").count():
+        page.keyboard.press("Control+p")
+        page.keyboard.type("main.py")
+        time.sleep(1)
+        page.keyboard.press("Enter")
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
     # The page is drawn before brok.yml changes, as when a model is added by hand or in a terminal: opening
     # the section again reads it. Without this the phase passed or failed with what ran before it.
     editor.settings("AI Models")
@@ -2310,12 +2320,6 @@ def ai_models(editor, ws, user):
     extra = "".join(f"{pad}{name}:\n{pad}  base_url: http://127.0.0.1:9/v1\n{pad}  model: {model}\n"
                     for name, model in (("broken", "nothing"), ("spare-a", "a"), ("spare-b", "b"), ("gemini", "x")))
     config.write_text(original[:head.end()] + extra + original[head.end():])
-    if not page.locator(".editor-instance .monaco-editor .view-lines").count():
-        page.keyboard.press("Control+p")
-        page.keyboard.type("main.py")
-        time.sleep(1)
-        page.keyboard.press("Enter")
-    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
     editor.resize(520)
     frame = editor.settings("AI Models")
     for words in ("Default model", "CLI-based models", "API-based models", "Detected agent CLIs", "Check Connection"):
