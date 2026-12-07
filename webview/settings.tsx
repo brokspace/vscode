@@ -20,12 +20,15 @@ import {
     checksById,
     cliNameTaken,
     fallbackChoices,
+    fallbackList,
+    fallbackValue,
     filterProviders,
     isLocal,
     LLM_ROLES,
     type LlmRole,
     llmName,
     modelChoices,
+    movedUp,
     providerKind,
     recommendedDefault,
     sortedProviders,
@@ -516,18 +519,7 @@ export class SettingsApp extends React.Component<{
                             )}
                         </div>
                     </div>
-                    {this.select(
-                        'llm.fallback',
-                        config.llm.fallback ?? '',
-                        withCurrent(
-                            [['', t('None')], ...fallbacks.map((n): [string, string] => [n, n])],
-                            config.llm.fallback,
-                            t('{0} (not allowed here)', config.llm.fallback ?? ''),
-                        ),
-                        t('Fallback'),
-                        t('Answers when the default is out of quota or rate limited. Only models on this machine are listed.'),
-                        (value) => (value ? this.save('llm.fallback', value) : this.unset('llm.fallback')),
-                    )}
+                    {this.renderFallback(config, fallbacks)}
                     <details className="bk-preview">
                         <summary>{t('Roles')}</summary>
                         {LLM_ROLES.map((role) =>
@@ -2663,6 +2655,101 @@ export class SettingsApp extends React.Component<{
                     </option>
                 ))}
             </select>,
+        );
+    }
+
+    /**
+     * `llm.fallback`: a picker for none or one, which every brok reads, and the
+     * names in order for a list written in brok.yml (brok#454), so that saving
+     * never replaces a list with one of its names.
+     */
+    protected renderFallback(config: BrokConfig, choices: string[]): React.ReactNode {
+        const key = 'llm.fallback';
+        const names = fallbackList(config);
+        const write = (next: string[]) => {
+            const value = fallbackValue(next);
+            void (value === undefined ? this.unset(key) : this.save(key, value));
+        };
+        if (names.length < 2) {
+            const [only] = names;
+            return this.select(
+                key,
+                only ?? '',
+                withCurrent(
+                    [['', t('None')], ...choices.map((n): [string, string] => [n, n])],
+                    only,
+                    t('{0} (not allowed here)', only ?? ''),
+                ),
+                t('Fallback'),
+                t(
+                    'Answers when the default is out of quota or rate limited, and with a newer brok-agent also when it cannot be reached or does not respond in time. Only models on this machine are listed.',
+                ),
+                (value) => write(value ? [value] : []),
+            );
+        }
+        const busy = this.busy.has(key);
+        const more = choices.filter((name) => !names.includes(name));
+        return (
+            <div className="bk-setting">
+                <div className="bk-setting-text">
+                    <span className="bk-setting-label" id={`bk-${key}-label`}>
+                        {t('Fallback')}
+                    </span>
+                    <div className="bk-setting-description">
+                        {t(
+                            'Asked in this order when the model before is out of quota or rate limited, cannot be reached or does not respond in time. An older brok-agent uses only the first.',
+                        )}
+                    </div>
+                    {this.feedbackLine(key)}
+                </div>
+                <div className="bk-setting-control bk-model-picker">
+                    <ol className="bk-fallbacks" aria-labelledby={`bk-${key}-label`}>
+                        {names.map((name, index) => (
+                            <li key={name} data-fallback={name}>
+                                <span className="bk-wrap">{choices.includes(name) ? name : t('{0} (not allowed here)', name)}</span>
+                                <button
+                                    type="button"
+                                    id={`bk-${key}-up-${name}`}
+                                    className={`bk-icon-button ${codicon('arrow-up')}`}
+                                    title={t('Ask {0} earlier', name)}
+                                    aria-label={t('Ask {0} earlier', name)}
+                                    disabled={busy || index === 0}
+                                    onClick={() => write(movedUp(names, index))}
+                                />
+                                <button
+                                    type="button"
+                                    className={`bk-icon-button ${codicon('close')}`}
+                                    title={t('Remove {0} from the fallback', name)}
+                                    aria-label={t('Remove {0} from the fallback', name)}
+                                    disabled={busy}
+                                    onClick={() => write(names.filter((other) => other !== name))}
+                                />
+                            </li>
+                        ))}
+                    </ol>
+                    {more.length > 0 && (
+                        <label className="bk-sr-only" htmlFor={`bk-${key}-add`}>
+                            {t('Add a fallback')}
+                        </label>
+                    )}
+                    {more.length > 0 && (
+                        <select
+                            id={`bk-${key}-add`}
+                            className="theia-select"
+                            value=""
+                            disabled={busy}
+                            onChange={(e) => e.currentTarget.value && write([...names, e.currentTarget.value])}
+                        >
+                            <option value="">{t('Add a fallback')}</option>
+                            {more.map((name) => (
+                                <option key={name} value={name}>
+                                    {name}
+                                </option>
+                            ))}
+                        </select>
+                    )}
+                </div>
+            </div>
         );
     }
 

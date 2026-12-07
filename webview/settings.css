@@ -930,6 +930,15 @@
     max-width: 100%;
 }
 
+.bk-fallbacks {
+    margin: 0;
+    padding-inline-start: var(--bk-space-4, 16px);
+}
+
+.bk-fallbacks li > span {
+    margin-inline-end: var(--bk-space-1, 4px);
+}
+
 .bk-check {
     max-width: 100%;
     overflow-wrap: anywhere;

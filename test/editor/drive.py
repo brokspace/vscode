@@ -2462,6 +2462,43 @@ def ai_models_older_brok(editor, frame, config, original, settings, base):
     editor.resize(320)
 
 
+def fallback_list(editor, root, ws, config):
+    """`llm.fallback` as an ordered list (brokspace/vscode#182): shown in order, edited, and never cut to one name."""
+    page = editor.page
+    brok = str(root / "bin" / "brok")
+    command = [brok, "config", "set", "llm.fallback", "[spare-b, spare-a]"]
+    if subprocess.run(command, cwd=ws, capture_output=True).returncode != 0:
+        return  # A brok before the ordered list (brok#454): the single picker above is all there is.
+    frame = editor.settings("AI Models")
+    rows = frame.locator("[data-fallback]")
+    order = lambda: [row.get_attribute("data-fallback") for row in rows.all()]  # noqa: E731
+    written = lambda: subprocess.run([brok, "config", "get", "llm.fallback", "--json"], cwd=ws,  # noqa: E731
+                                     capture_output=True, text=True).stdout.replace(" ", "").replace("\n", "")
+    check("a fallback list is shown in order", until(lambda: order() == ["spare-b", "spare-a"], 20), order())
+    rows.first.scroll_into_view_if_needed()
+    shot(page, "ai-models-fallback-list")
+    frame.locator('select[id="bk-llm.default"]').select_option("claude")
+    check("saving another setting keeps the list",
+          until(lambda: re.search(r"^ *default: claude$", config.read_text(), re.M) is not None, 20)
+          and written() == '["spare-b","spare-a"]', written())
+    frame.locator('select[id="bk-llm.default"]').select_option("ollama")
+    until(lambda: re.search(r"^ *default: ollama$", config.read_text(), re.M) is not None, 20)
+    frame.get_by_role("button", name="Ask spare-a earlier").click()
+    check("a fallback is moved up",
+          until(lambda: order() == ["spare-a", "spare-b"] and written() == '["spare-a","spare-b"]', 20), (order(), written()))
+    frame.get_by_label("Add a fallback").select_option("broken")
+    check("another is added at the end",
+          until(lambda: written() == '["spare-a","spare-b","broken"]', 20), written())
+    frame.get_by_role("button", name="Remove spare-b from the fallback").click()
+    check("one is removed", until(lambda: written() == '["spare-a","broken"]', 20), written())
+    frame.get_by_role("button", name="Remove broken from the fallback").click()
+    single = frame.locator('select[id="bk-llm.fallback"]')
+    check("with one left it is a name again, in the single picker",
+          until(lambda: written() == '"spare-a"' and single.count() and single.input_value() == "spare-a", 20), written())
+    single.select_option("")
+    check("and it can be cleared", until(lambda: "fallback:" not in config.read_text(), 20), config.read_text())
+
+
 def ai_models_full(editor, frame, root, ws, config, original, settings, base):
     page = editor.page
     asked, login = root / "claude-asked.txt", root / "codex-login.txt"
@@ -2633,6 +2670,8 @@ def ai_models_full(editor, frame, root, ws, config, original, settings, base):
           broken.inner_text() if broken.count() else "removed")
     fallback.select_option("")
     check("the fallback is cleared", until(lambda: "fallback: broken" not in config.read_text(), 20))
+    fallback_list(editor, root, ws, config)
+    frame = editor.chat()
     # The filter, shown once there are more than five models.
     flt = frame.locator('input[aria-label="Filter models"]')
     check("the default picker has a filter with many models", flt.count() == 1)

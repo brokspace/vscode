@@ -754,7 +754,10 @@ function Turn({
                 )}
                 {turn.fallbackFrom && (
                     <div className="bk-muted" role="note">
-                        {t('{0} is out of quota or rate limited, so your fallback model answered.', turn.fallbackFrom)}
+                        {t(
+                            '{0} did not answer (out of quota, rate limited, unreachable or timed out), so your fallback model answered.',
+                            turn.fallbackFrom,
+                        )}
                     </div>
                 )}
                 {turn.cancelled && <div className="bk-muted">{t('Stopped.')}</div>}
