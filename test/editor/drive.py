@@ -402,6 +402,114 @@ def shard_schema(editor):
     page.keyboard.press("Control+w")
 
 
+def brok_yml(editor, ws):
+    """brok.yml: completions for what its schema cannot list, and warnings for provider references brok
+    refuses (brokspace/vscode#152). Nothing is saved. The schema itself (`yamlValidation`) takes a YAML
+    extension, which this run does not install.
+    """
+    page = editor.page
+    config = ws / ".brokspace/brok.yml"
+    original = config.read_text()
+    lines = original.splitlines()
+    default = next(i for i, line in enumerate(lines) if re.match(r"  default: ", line)) + 1
+    model = next(i for i, line in enumerate(lines) if "model: qwen2.5-coder:7b" in line) + 1
+    editor.command("File: Open File...")
+    box = page.locator(".quick-input-widget .quick-input-box input").first
+    box.wait_for(state="visible")
+    time.sleep(1)
+    box.fill(str(config))
+    time.sleep(1)
+    box.press("Enter")
+    check("brok.yml opens", until(lambda: "brok.yml" in editor.editor_tabs(), 20), editor.editor_tabs())
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    rows = page.locator(".suggest-widget.visible .monaco-list-row")
+    offered = lambda: [row.locator(".label-name").first.inner_text() for row in rows.all()]  # noqa: E731
+
+    def end_of(line):
+        page.keyboard.press("Escape")
+        page.keyboard.press("Control+g")
+        page.keyboard.type(f"{line}:999")
+        page.keyboard.press("Enter")
+        time.sleep(0.5)
+
+    def erase(count):
+        for _ in range(count):
+            page.keyboard.press("Backspace")
+
+    def suggest(expected):
+        page.keyboard.press("Escape")
+        page.keyboard.press("Control+Space")
+        until(lambda: expected in offered(), 20)
+        return offered()
+
+    def problems():
+        page.keyboard.press("Escape")
+        page.keyboard.press("Control+Shift+m")
+        panel = page.locator(".markers-panel")
+        until(lambda: panel.count() and panel.first.is_visible(), 10)
+        time.sleep(1)
+        text = panel.first.inner_text().replace("\xa0", " ")
+        shot(page, "brok-yml-problems")
+        page.keyboard.press("Control+Shift+m")
+        page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+        return text
+
+    end_of(default)
+    erase(len("ollama"))
+    names = suggest("lmstudio")
+    check("llm.default offers the providers of the file", {"ollama", "lmstudio", "anthropic", "deepseek"} <= set(names), names)
+    shot(page, "brok-yml-default")
+    page.keyboard.press("Escape")
+    page.keyboard.type("nope")
+    squiggle = page.locator(".editor-instance .monaco-editor .squiggly-warning")
+    check("a provider that does not exist is underlined", until(lambda: squiggle.count(), 15))
+    text = problems()
+    check("and the problem says so", 'llm.default names "nope"' in text, text[:400])
+    end_of(default)
+    erase(len("nope"))
+    page.keyboard.type("ollama")
+    check("the warning goes with the fix", until(lambda: not squiggle.count(), 15), squiggle.count())
+
+    page.keyboard.press("Escape")
+    page.keyboard.press("Enter")
+    page.keyboard.type("fallback: ")
+    names = suggest("lmstudio")
+    check("llm.fallback offers only providers on this machine", sorted(names) == ["lmstudio", "ollama"], names)
+    shot(page, "brok-yml-fallback")
+    page.keyboard.press("Escape")
+    page.keyboard.type("lmst")
+    names = suggest("lmstudio")
+    page.keyboard.press("Enter")
+    check("a suggestion is inserted",
+          until(lambda: "fallback: lmstudio" in page.locator(".editor-instance .view-lines").first.inner_text().replace("\xa0", " "), 10))
+
+    # The line added above moved the model down by one.
+    end_of(model + 1)
+    erase(len("qwen2.5-coder:7b"))
+    listed = subprocess.run([str(ws.parent / "bin" / "brok"), "llm", "models", "--provider=ollama", "--json"], cwd=ws,
+                            capture_output=True).returncode == 0
+    if listed:
+        names = suggest("qwen2.5-coder:7b")
+        check("a model on this machine is offered from what brok lists", "qwen2.5-coder:7b" in names, names)
+        shot(page, "brok-yml-model")
+    page.keyboard.press("Escape")
+    page.keyboard.type("qwen2.5-coder:7b")
+    page.keyboard.press("Escape")
+    page.keyboard.press("Enter")
+    page.keyboard.type("kind: ")
+    names = suggest("openai")
+    check("a fixed value of the schema is offered, once", names.count("openai") == 1 and names.count("cli") == 1, names)
+    shot(page, "brok-yml-kind")
+    page.keyboard.press("Escape")
+    page.keyboard.type("openai")
+
+    page.keyboard.press("Escape")
+    editor.command("File: Revert File")
+    time.sleep(1)
+    page.keyboard.press("Control+w")
+    check("brok.yml was not saved", config.read_text() == original)
+
+
 def checks(editor):
     page = editor.page
     shard_schema(editor)
@@ -2664,6 +2772,7 @@ def main():
                       until(lambda: page.locator(".statusbar", has_text="Brokspace ·").count(), 60))
                 phases = {
                     "checks": lambda editor: checks(editor),
+                    "brok_yml": lambda editor: brok_yml(editor, ws),
                     "levels": lambda editor: levels(editor, ws, env),
                     "import": lambda editor: import_skill(editor, ws),
                     "link": link_draft,

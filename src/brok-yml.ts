@@ -65,10 +65,11 @@ export function registerBrokYml(context: vscode.ExtensionContext, model: Brokspa
     const completions = vscode.languages.registerCompletionItemProvider(
         SELECTOR,
         {
-            async provideCompletionItems(document, position) {
+            async provideCompletionItems(document, position, _token, request) {
                 const text = document.getText();
                 const cursor = cursorAt(text.split(/\r?\n/), position.line, position.character);
-                if (!cursor) {
+                // A space typed to indent a line is not a question: a list that Enter accepts would be in the way.
+                if (!cursor || (cursor.at === 'key' && request.triggerKind === vscode.CompletionTriggerKind.TriggerCharacter)) {
                     return [];
                 }
                 const shards = (model.ready?.status.shards ?? []).map((shard) => shard.name);

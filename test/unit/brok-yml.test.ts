@@ -127,6 +127,9 @@ describe('brok.yml problems', () => {
     it('accepts a file whose references all exist', () => {
         assert.deepEqual(codes(`${CONFIG}  fallback: [ollama, lmstudio]\n  roles:\n    planner: claude\n    shard:x: ollama\n`), []);
         assert.deepEqual(codes('llm:\n  default: ollama\n'), []);
+        const anchored =
+            'llm:\n  providers:\n    a:\n      base_url: &u http://localhost:1/v1\n    b:\n      base_url: *u\n  fallback: b\n';
+        assert.deepEqual(codes(anchored), []);
         assert.deepEqual(codes('llm: [\n'), []);
     });
 

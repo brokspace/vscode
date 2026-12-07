@@ -195,18 +195,17 @@ export function cursorAt(lines: string[], index: number, column: number): Cursor
 export function providersIn(text: string): Record<string, LlmProvider> {
     const providers: Record<string, LlmProvider> = {};
     try {
-        const map = parseDocument(text, { uniqueKeys: false }).getIn(['llm', 'providers']);
-        if (isMap(map)) {
-            for (const { key, value } of map.items) {
-                const entry = isMap(value) ? (value.toJSON() as Record<string, unknown>) : {};
-                const field = (name: string): string => (typeof entry[name] === 'string' ? (entry[name] as string) : '');
-                providers[String(isScalar(key) ? key.value : key)] = {
-                    kind: field('kind') === 'cli' ? 'cli' : undefined,
-                    base_url: field('base_url'),
-                    model: field('model'),
-                    command: field('command') || undefined,
-                };
-            }
+        const config = parseDocument(text, { uniqueKeys: false }).toJS() as { llm?: { providers?: unknown } } | null;
+        const entries = config?.llm?.providers;
+        for (const [name, value] of Object.entries(typeof entries === 'object' && entries ? entries : {})) {
+            const entry = (typeof value === 'object' && value ? value : {}) as Record<string, unknown>;
+            const field = (key: string): string => (typeof entry[key] === 'string' ? (entry[key] as string) : '');
+            providers[name] = {
+                kind: field('kind') === 'cli' ? 'cli' : undefined,
+                base_url: field('base_url'),
+                model: field('model'),
+                command: field('command') || undefined,
+            };
         }
     } catch {
         // Nothing to offer from a text that cannot be read.

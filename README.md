@@ -145,6 +145,10 @@ Open work is tracked in [brokspace/vscode issues](https://github.com/brokspace/v
 
 Everything else (AI Models, memory, linked workspaces) lives in
 `.brokspace/brok.yml`, so the CLI, the extension and your agents share it.
+Editing it by hand, you get completions for its providers, models, roles and
+shards, and a warning for a provider name that does not exist. With a YAML
+extension (such as Red Hat's) the whole file is also checked against brok's
+schema, which ships with the extension; `shard.json` is checked without one.
 
 ## FAQ
 
