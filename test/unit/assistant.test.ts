@@ -59,7 +59,7 @@ describe('Assistant', () => {
         ]) {
             assert.ok(commands.has(id), id);
         }
-        for (const id of ['brokspace.skills', 'brokspace.shards', 'brokspace.links']) {
+        for (const id of ['brokspace.skills', 'brokspace.agents', 'brokspace.links']) {
             assert.ok(
                 views.some((view: { id: string }) => view.id === id),
                 `${id} has a view to focus`,

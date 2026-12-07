@@ -1686,3 +1686,539 @@ body.vscode-high-contrast-light .bk-history-kind-on {
     margin: var(--bk-space-2) 0;
     accent-color: var(--theia-progressBar-background);
 }
+
+/* ---------------------------------------------------------------- Brok Agents (editor tab)
+   Filters, the list and one run side by side while there is room; a narrower tab
+   puts the filters above the list and the run beside it; a narrow one shows the
+   list, then the run that was picked. */
+
+body.page-agents #root {
+    container-type: inline-size;
+}
+
+.bk-ag {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-width: 0;
+    line-height: var(--bk-line);
+}
+
+.bk-ag h1,
+.bk-ag h2,
+.bk-ag h3 {
+    margin: 0;
+    font-weight: 600;
+}
+
+.bk-ag h1 {
+    font-size: 1.3em;
+}
+
+.bk-ag h2 {
+    font-size: 1.15em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+.bk-ag h3 {
+    margin-top: var(--bk-space-4);
+    margin-bottom: var(--bk-space-1);
+    font-size: 0.85em;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--vscode-descriptionForeground);
+}
+
+.bk-ag-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--bk-space-2) var(--bk-space-3);
+    padding: var(--bk-space-3) var(--bk-space-4);
+    border-bottom: 1px solid var(--bk-border, var(--vscode-panel-border));
+}
+
+.bk-ag-mark {
+    color: var(--bk-accent);
+    font-size: calc(var(--bk-icon) * 1.25);
+}
+
+.bk-ag-capacity {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--bk-space-1);
+}
+
+.bk-ag-chip {
+    padding: 0 var(--bk-space-2);
+    border: 1px solid var(--bk-border, var(--vscode-widget-border, var(--vscode-panel-border)));
+    border-radius: var(--bk-radius-lg);
+    font-size: 0.9em;
+    white-space: nowrap;
+}
+
+.bk-ag-chip-queued {
+    border-color: var(--vscode-charts-yellow, var(--vscode-editorWarning-foreground));
+}
+
+.bk-ag-banner {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--bk-space-2);
+    align-items: center;
+    margin: var(--bk-space-2) var(--bk-space-4) 0;
+    padding: var(--bk-space-2) var(--bk-space-3);
+    border-radius: var(--bk-radius);
+    background: var(--vscode-textBlockQuote-background, var(--vscode-editorWidget-background));
+}
+
+.bk-ag-body {
+    display: grid;
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: 11rem minmax(14rem, 22rem) minmax(0, 1fr);
+    grid-template-areas: "filters list detail";
+}
+
+.bk-ag-filters {
+    grid-area: filters;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--bk-space-3) var(--bk-space-2);
+    overflow: auto;
+    border-right: 1px solid var(--bk-border, var(--vscode-panel-border));
+}
+
+.bk-ag-filter {
+    display: flex;
+    align-items: center;
+    gap: var(--bk-space-2);
+    padding: var(--bk-space-1) var(--bk-space-2);
+    border: 1px solid transparent;
+    border-radius: var(--bk-radius-sm);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.bk-ag-filter:hover {
+    background: var(--vscode-list-hoverBackground);
+}
+
+.bk-ag-filter[aria-pressed="true"] {
+    background: var(--vscode-list-inactiveSelectionBackground, var(--vscode-list-hoverBackground));
+    border-color: var(--bk-border, var(--vscode-panel-border));
+    font-weight: 600;
+}
+
+.bk-ag-filter-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.bk-ag-count {
+    color: var(--vscode-descriptionForeground);
+    font-variant-numeric: tabular-nums;
+}
+
+.bk-ag-list {
+    grid-area: list;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    border-right: 1px solid var(--bk-border, var(--vscode-panel-border));
+}
+
+.bk-ag-detail {
+    grid-area: detail;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    padding: var(--bk-space-3) var(--bk-space-4) var(--bk-space-6);
+}
+
+.bk-ag-back {
+    display: none;
+    margin-bottom: var(--bk-space-3);
+}
+
+.bk-ag-rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.bk-ag-row {
+    display: flex;
+    gap: var(--bk-space-2);
+    align-items: flex-start;
+    width: 100%;
+    padding: var(--bk-space-2) var(--bk-space-3);
+    border: 0;
+    border-bottom: 1px solid var(--bk-border, var(--vscode-panel-border));
+    border-left: 3px solid transparent;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.bk-ag-row:hover {
+    background: var(--vscode-list-hoverBackground);
+}
+
+.bk-ag-row[aria-current="true"] {
+    background: var(--vscode-list-inactiveSelectionBackground, var(--vscode-list-hoverBackground));
+    border-left-color: var(--bk-accent);
+}
+
+.bk-ag-row-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.bk-ag-name {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.bk-ag-sub {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--bk-space-2);
+    color: var(--vscode-descriptionForeground);
+    font-size: 0.9em;
+}
+
+.bk-ag-step {
+    overflow: hidden;
+    max-width: 100%;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* One color per state, from the theme's chart colors; the icon and the word say it too. */
+.bk-ag [data-state="running"] {
+    --bk-ag-color: var(--vscode-charts-blue, var(--vscode-textLink-foreground));
+}
+
+.bk-ag [data-state="queued"],
+.bk-ag [data-state="pending"],
+.bk-ag [data-state="skipped"],
+.bk-ag [data-state="stopped"] {
+    --bk-ag-color: var(--vscode-descriptionForeground);
+}
+
+.bk-ag [data-state="paused"] {
+    --bk-ag-color: var(--vscode-charts-yellow, var(--vscode-editorWarning-foreground));
+}
+
+.bk-ag [data-state="done"] {
+    --bk-ag-color: var(--vscode-charts-green, var(--vscode-testing-iconPassed));
+}
+
+.bk-ag [data-state="failed"] {
+    --bk-ag-color: var(--vscode-errorForeground);
+}
+
+.bk-ag-status,
+.bk-ag-dot,
+.bk-ag-node {
+    flex: none;
+    color: var(--bk-ag-color, inherit);
+}
+
+.bk-ag-status {
+    margin-top: 2px;
+}
+
+.bk-ag-status[data-state="running"]::before,
+.bk-ag-node.codicon-sync::before,
+.bk-ag-badge[data-state="running"] .codicon::before {
+    animation: bk-ag-spin 1.2s linear infinite;
+}
+
+@keyframes bk-ag-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.bk-ag-state {
+    color: var(--bk-ag-color, inherit);
+    font-weight: 600;
+}
+
+.bk-ag-bar {
+    display: block;
+    height: 3px;
+    margin-top: 2px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--vscode-foreground) 15%, transparent);
+}
+
+.bk-ag-bar > span {
+    display: block;
+    height: 100%;
+    background: var(--bk-ag-color, var(--bk-accent));
+}
+
+.bk-ag-listfoot {
+    padding: var(--bk-space-2) var(--bk-space-3);
+}
+
+.bk-ag-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--bk-space-2);
+    padding: var(--bk-space-6) var(--bk-space-4);
+    color: var(--vscode-descriptionForeground);
+}
+
+.bk-ag-empty p {
+    margin: 0;
+}
+
+.bk-ag-dhead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--bk-space-2);
+}
+
+.bk-ag-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--bk-space-1);
+    padding: 0 var(--bk-space-2);
+    border: 1px solid var(--bk-ag-color, var(--bk-border));
+    border-radius: var(--bk-radius-lg);
+    color: var(--bk-ag-color, inherit);
+    font-size: 0.9em;
+    white-space: nowrap;
+}
+
+.bk-ag-error {
+    display: flex;
+    gap: var(--bk-space-2);
+    margin: var(--bk-space-3) 0;
+    padding: var(--bk-space-2) var(--bk-space-3);
+    border-left: 3px solid var(--vscode-errorForeground);
+    background: var(--vscode-inputValidation-errorBackground, var(--vscode-editorWidget-background));
+    overflow-wrap: anywhere;
+}
+
+.bk-ag-facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 2px var(--bk-space-4);
+    margin: var(--bk-space-3) 0 0;
+}
+
+.bk-ag-facts dt {
+    color: var(--vscode-descriptionForeground);
+}
+
+.bk-ag-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.bk-ag-timeline,
+.bk-ag-log {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.bk-ag-timeline li {
+    position: relative;
+    display: flex;
+    gap: var(--bk-space-2);
+    padding-bottom: var(--bk-space-2);
+}
+
+/* The line that joins the steps. */
+.bk-ag-timeline li:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    top: calc(var(--bk-icon) + 2px);
+    bottom: 0;
+    left: calc(var(--bk-icon) / 2 - 0.5px);
+    width: 1px;
+    background: var(--bk-border, var(--vscode-panel-border));
+}
+
+.bk-ag-step-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.bk-ag-step-state {
+    color: var(--vscode-descriptionForeground);
+    font-size: 0.9em;
+}
+
+.bk-ag-step-detail {
+    color: var(--vscode-errorForeground);
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+}
+
+.bk-ag-result {
+    max-height: 18rem;
+    margin: 0;
+    padding: var(--bk-space-2) var(--bk-space-3);
+    overflow: auto;
+    border-radius: var(--bk-radius);
+    background: var(--vscode-textCodeBlock-background);
+    font-family: var(--vscode-editor-font-family);
+    font-size: var(--vscode-editor-font-size);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.bk-ag-log li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--bk-space-3);
+    font-size: 0.9em;
+}
+
+.bk-ag-log time {
+    color: var(--vscode-descriptionForeground);
+}
+
+.bk-ag-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--bk-space-2);
+    max-width: 40rem;
+}
+
+.bk-ag-field {
+    margin-top: var(--bk-space-2);
+    font-weight: 600;
+}
+
+.bk-ag-prompt {
+    resize: vertical;
+    min-height: 5rem;
+}
+
+.bk-ag-form .theia-input,
+.bk-ag-form .theia-select {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.bk-ag-skills {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.bk-ag-skills li {
+    display: flex;
+    align-items: center;
+    gap: var(--bk-space-1);
+    padding: 2px var(--bk-space-2);
+    border: 1px solid var(--bk-border, var(--vscode-panel-border));
+    border-radius: var(--bk-radius-sm);
+}
+
+.bk-ag-skill-n {
+    color: var(--vscode-descriptionForeground);
+    min-width: 1.2em;
+}
+
+.bk-ag-skill-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Medium: the filters become a row of chips above the list and the run. */
+@container (max-width: 880px) {
+    .bk-ag-body {
+        grid-template-columns: minmax(13rem, 20rem) minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+        grid-template-areas:
+            "filters filters"
+            "list detail";
+    }
+    .bk-ag-filters {
+        flex-direction: row;
+        flex-wrap: wrap;
+        padding: var(--bk-space-2) var(--bk-space-3);
+        border-right: 0;
+        border-bottom: 1px solid var(--bk-border, var(--vscode-panel-border));
+    }
+}
+
+/* Narrow: the list, or the run that was picked. */
+@container (max-width: 560px) {
+    .bk-ag-body {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+        grid-template-areas:
+            "filters"
+            "list";
+    }
+    .bk-ag[data-detail="open"] .bk-ag-body {
+        grid-template-rows: minmax(0, 1fr);
+        grid-template-areas: "detail";
+    }
+    .bk-ag[data-detail="open"] .bk-ag-filters,
+    .bk-ag[data-detail="open"] .bk-ag-list {
+        display: none;
+    }
+    .bk-ag[data-detail="closed"] .bk-ag-detail {
+        display: none;
+    }
+    .bk-ag-back {
+        display: inline-flex;
+    }
+    .bk-ag-list {
+        border-right: 0;
+    }
+    .bk-ag-head {
+        padding: var(--bk-space-2) var(--bk-space-3);
+    }
+    .bk-ag-detail {
+        padding: var(--bk-space-3);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bk-ag-status[data-state="running"]::before,
+    .bk-ag-node.codicon-sync::before,
+    .bk-ag-badge[data-state="running"] .codicon::before {
+        animation: none;
+    }
+}

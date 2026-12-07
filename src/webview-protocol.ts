@@ -12,6 +12,7 @@ import type { LevelState } from './core/levels';
 import type { Progress, StepId } from './core/onboarding';
 import type { TaskDetail } from './core/progress';
 import type { BrokInfo, BrokStatus, BugInput, ExportEvent, Memory, SourceRef } from './core/protocol';
+import type { RunRecord } from './core/runs';
 
 export type BrokspaceState =
     | { kind: 'loading' }
@@ -41,9 +42,9 @@ export type McpStatus =
     /** The folder is not ready for brok yet. */
     | 'waiting';
 
-export type Page = 'settings' | 'chat' | 'workspace';
+export type Page = 'settings' | 'chat' | 'workspace' | 'agents';
 
-export type SettingsSection = 'overview' | 'model' | 'search' | 'memory' | 'links' | 'agents' | 'diagnostics' | 'report';
+export type SettingsSection = 'overview' | 'model' | 'search' | 'memory' | 'links' | 'agents' | 'brokagents' | 'diagnostics' | 'report';
 
 /** Diagnostics holds the bug report: `report`, or a bug to fill in, opens it. */
 export function isDiagnostics(section: SettingsSection, options: ShowOptions = {}): boolean {
@@ -113,7 +114,29 @@ export interface ChatTurn {
     steps?: ActivityStep[];
 }
 
+/** What the Brok Agents page draws: the runs and what limits them. */
+export interface AgentsView {
+    runs: RunRecord[];
+    /** `agents.max_concurrent`: runs that work at once; the rest wait. */
+    limit: number;
+    /** Following the bus: false while brok is stopped. */
+    connected: boolean;
+    /** Why no agent can start now, in words; absent when one can. */
+    unavailable?: string;
+    /** `unavailable` is only that brok is stopped: the page offers to start it. */
+    canStart?: boolean;
+    /** Entries of `llm.providers` a run can ask. */
+    providers: string[];
+    /** The provider a run uses when none is chosen. */
+    defaultProvider: string;
+    /** The default model chosen in Settings, when it is one of `providers`. */
+    chosenProvider: string;
+}
+
 export type HostMessage =
+    | { type: 'agents/state'; view: AgentsView }
+    /** Select this run (when given) and, with `form`, open the New agent form. */
+    | { type: 'agents/show'; run?: string; form?: boolean }
     | { type: 'state'; state: BrokspaceState; root?: string }
     | { type: 'memories'; memories: Memory[]; loaded: boolean; error?: string }
     | { type: 'rpc'; id: number; result?: unknown; error?: string }
