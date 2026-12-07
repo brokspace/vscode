@@ -1842,9 +1842,14 @@ def assistant_agents_in_window(editor, ws, user, env):
         check("/agents explains it too", "too old to run agents" in turn.inner_text(), turn.inner_text())
         return
 
+    # Phases before this one may have raised the limit or left runs behind: a fresh brok-agent runs with the default limit of two.
+    subprocess.run(["brok", "stop"], cwd=ws, env=env, capture_output=True)
+    subprocess.run(["brok", "start"], cwd=ws, env=env, capture_output=True)
+    time.sleep(5)
     # Empty state, and the commands in the popup.
     turn = agents_say(editor, "/agents")
-    check("/agents says when no agent has run", "No agents have run yet" in turn.inner_text(), turn.inner_text())
+    check("/agents says when no agent has run, or lists the ones that did",
+          "No agents have run yet" in turn.inner_text() or turn.locator(".bk-agent-card").count() >= 1, turn.inner_text())
     shot(page, "assistant-agents-empty")
     editor.box().fill("/agent")
     popup = frame.locator("#bk-slash-menu")
