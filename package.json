@@ -66,6 +66,12 @@
         "url": "./schemas/shard.schema.json"
       }
     ],
+    "yamlValidation": [
+      {
+        "fileMatch": "brok.yml",
+        "url": "./schemas/brok.schema.json"
+      }
+    ],
     "viewsContainers": {
       "secondarySidebar": [
         {
@@ -841,6 +847,7 @@
     "markdown-it": "^15.0.3",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "typescript": "~7.0.2"
+    "typescript": "~7.0.2",
+    "yaml": "^2.9.1"
   }
 }

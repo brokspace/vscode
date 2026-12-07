@@ -19,6 +19,16 @@ describe('bundled schemas (brokspace/vscode#152)', () => {
         assert.ok(!new RegExp(schema.properties.name.pattern).test('Bad Name'));
     });
 
+    it('maps brok.yml to the bundled brok configuration schema', () => {
+        const entry = manifest.contributes.yamlValidation.find((item: { fileMatch: string }) => item.fileMatch === 'brok.yml');
+        assert.ok(entry, 'no yamlValidation entry for brok.yml');
+        const schema = JSON.parse(fs.readFileSync(path.join(root, entry.url), 'utf8'));
+        assert.equal(schema.$id, 'https://raw.githubusercontent.com/brokspace/brok/staging/docs/brok.schema.json');
+        assert.equal(schema.title, 'BrokConfig');
+        assert.ok(schema.$defs.LlmProvider.properties.kind);
+        assert.ok(schema.properties.skills);
+    });
+
     it('packages every schema it points to', () => {
         const ignore = fs.readFileSync(path.join(root, '.vscodeignore'), 'utf8').split('\n');
         assert.ok(ignore.includes('!schemas/**'), '.vscodeignore leaves schemas/ out of the .vsix');
