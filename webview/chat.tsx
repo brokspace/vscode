@@ -3,6 +3,7 @@
 import MarkdownIt from 'markdown-it';
 import * as React from 'react';
 import { type ActivityStep, duration } from '../src/core/activity';
+import type { AssistantAgents } from '../src/core/assistant-agents';
 import {
     CONTEXT_WORD,
     matchSlash,
@@ -19,6 +20,7 @@ import { checklist, emptyProgress, isActive, type Progress } from '../src/core/o
 import type { SkillInfo } from '../src/core/protocol';
 import { cite, formatMs } from '../src/core/text';
 import type { Busy, ChatTurn, ContextChip, ContextSource, SettingsSection, TaskDetail } from '../src/webview-protocol';
+import { AgentCards, AgentStrip, useAgents } from './agentcards';
 import { codicon, type Host, t } from './host';
 import { LevelPill } from './levelpill';
 import { PopMenu } from './menu';
@@ -67,6 +69,7 @@ export function ChatApp({
     // `undefined` until the extension has asked brok.
     const [level, setLevel] = React.useState<LevelState | undefined>();
     const [route, setRoute] = React.useState<Route>('auto');
+    const { agents, announcement: agentsAnnouncement } = useAgents(host);
     const [pick, setPick] = React.useState(0);
     const [menuClosed, setMenuClosed] = React.useState(false);
     // Walking back through the prompts of this conversation: `recall` is the position (prompts.length = the draft being written).
@@ -188,6 +191,8 @@ export function ChatApp({
         { insert: '/search ', args: true, label: '/search <words>', description: t('Find code in the index, without the LLM') },
         { insert: '/remember ', args: true, label: '/remember <text>', description: t('Save a note to Brokspace memory') },
         { insert: '/skill ', args: true, label: '/skill <name> <task>', description: t('Run a Quick Skill on your LLM') },
+        { insert: '/agent ', args: true, label: '/agent [+skill] <task>', description: t('Start a Brok Agent in the background') },
+        { insert: '/agents', args: false, label: '/agents', description: t('Show the Brok Agents that are running or ended') },
         ...(level && level.support !== 'none'
             ? [
                   {
@@ -240,6 +245,17 @@ export function ChatApp({
                   description: skill.description,
               }))
         : [];
+    // After `/agent `: the Quick Skills to follow first, as `+name`; the words after them are the task.
+    const agentSkillEntries = /^\/agent (?:\+\S+ )*\+?\S*$/i.test(draft)
+        ? (skills ?? [])
+              .filter((skill) => !draft.split(' ').includes(`+${skill.name}`))
+              .map((skill) => ({
+                  insert: `${draft.slice(0, draft.lastIndexOf(' ') + 1)}+${skill.name} `,
+                  args: true,
+                  label: `+${skill.name}`,
+                  description: skill.description,
+              }))
+        : [];
     // The popup under the box: `/` commands, or `@` context sources. Each entry knows what choosing it does.
     interface Entry {
         key: string;
@@ -257,12 +273,16 @@ export function ChatApp({
         ['tabs', '@tabs', t('The open tabs'), 'multiple-windows'],
         ['diagnostics', '@problems', t('Errors and warnings of the active file'), 'warning'],
         ['pick', '@files', t('Files you pick'), 'files'],
+        ['agents', '@agents', t('The state and results of your Brok Agents'), 'layout-panel'],
     ];
     const at = CONTEXT_WORD.exec(draft);
     /** Why a source cannot be attached right now; `undefined` when it can. */
     const unavailable = (source: ContextSource): string | undefined => {
         if (source === 'selection') {
             return editor.selection ? undefined : t('Nothing is selected');
+        }
+        if (source === 'agents') {
+            return agents.runs.length ? undefined : t('No agents have run yet');
         }
         return (source === 'file' || source === 'diagnostics') && !editor.file ? t('No file of this folder is open') : undefined;
     };
@@ -277,7 +297,16 @@ export function ChatApp({
           ? sources
                 .filter(([, label]) => label.startsWith(`@${at[2]?.toLowerCase() ?? ''}`))
                 .map(([source, label, description, icon]) => ({ key: label, label, description, icon, run: () => attachNow(source) }))
-          : matchSlash(skillEntries.length ? skillEntries : levelEntries.length ? levelEntries : commands, draft).map((entry) => ({
+          : matchSlash(
+                skillEntries.length
+                    ? skillEntries
+                    : agentSkillEntries.length
+                      ? agentSkillEntries
+                      : levelEntries.length
+                        ? levelEntries
+                        : commands,
+                draft,
+            ).map((entry) => ({
                 key: entry.insert,
                 label: (entry as (typeof commands)[number]).label,
                 description: (entry as (typeof commands)[number]).description,
@@ -285,7 +314,7 @@ export function ChatApp({
             }));
     const menu = entries;
     const active = Math.min(pick, Math.max(0, menu.length - 1));
-    const skillDraft = draft.toLowerCase().startsWith('/skill ');
+    const skillDraft = draft.toLowerCase().startsWith('/skill ') || draft.toLowerCase().startsWith('/agent ');
     // biome-ignore lint/correctness/useExhaustiveDependencies: fetch the skills when a /skill command is started.
     React.useEffect(() => {
         if (!skillDraft) {
@@ -315,6 +344,7 @@ export function ChatApp({
         text: t('Type what to remember'),
         ref: t('Type a branch or commit'),
         task: t('Type the task for the Quick Skill'),
+        'agent-task': t('Type what the agent should do, or start with + to follow Quick Skills first'),
     };
     const placeholders: Record<Route, string> = {
         auto: t('Ask or search, / for commands, @ for context'),
@@ -424,6 +454,13 @@ export function ChatApp({
                 </div>
             </header>
 
+            <AgentStrip
+                agents={agents}
+                announcement={agentsAnnouncement}
+                host={host}
+                onAsk={() => suggest(t('What are my agents doing, and is anything wrong?'), 'agents')}
+            />
+
             <main className="bk-chat-log" role="log" aria-label={t('Conversation')} aria-live="off" aria-busy={running}>
                 <div className="bk-sr-only" role="status" aria-live="polite">
                     {announcement}
@@ -503,7 +540,7 @@ export function ChatApp({
                     </div>
                 )}
                 {turns.map((turn) => (
-                    <Turn key={turn.id} turn={turn} progress={progress[turn.id]} host={host} busy={running} />
+                    <Turn key={turn.id} turn={turn} progress={progress[turn.id]} host={host} busy={running} agents={agents} />
                 ))}
                 <div ref={end} />
             </main>
@@ -632,12 +669,26 @@ export function ChatApp({
     );
 }
 
-function Turn({ turn, progress, host, busy }: { turn: ChatTurn; progress?: string; host: Host; busy: boolean }): React.ReactElement {
+function Turn({
+    turn,
+    progress,
+    host,
+    busy,
+    agents,
+}: {
+    turn: ChatTurn;
+    progress?: string;
+    host: Host;
+    busy: boolean;
+    agents: AssistantAgents;
+}): React.ReactElement {
     const html = React.useMemo(() => markdown.render(turn.answer), [turn.answer]);
     const [copied, setCopied] = React.useState(false);
     // Retrying keeps the route the turn went by; the other one is offered when the Assistant picked.
     const again: Route = turn.auto ? 'auto' : turn.kind === 'search' ? 'search' : 'ask';
     const other: Route = turn.kind === 'search' ? 'ask' : 'search';
+    // `/agents` draws the runs themselves while they are known; its text is what is kept when they are not.
+    const followed = !!turn.agents?.ids.some((id) => agents.runs.some((run) => run.id === id));
     const copy = () => {
         host.rpc('copy', turn.answer).then(
             () => {
@@ -662,7 +713,7 @@ function Turn({ turn, progress, host, busy }: { turn: ChatTurn; progress?: strin
                         <span className={`${codicon('loading')} codicon-modifier-spin`} aria-hidden="true" /> {progress ?? t('Thinking…')}
                     </div>
                 )}
-                {turn.answer && (
+                {turn.answer && !(turn.kind === 'agents' && followed) && (
                     <div
                         className="bk-markdown"
                         // biome-ignore lint/security/noDangerouslySetInnerHtml: markdown-it with html disabled escapes the model's text.
@@ -675,6 +726,12 @@ function Turn({ turn, progress, host, busy }: { turn: ChatTurn; progress?: strin
                             }
                         }}
                     />
+                )}
+                {turn.agents && <AgentCards ids={turn.agents.ids} agents={agents} host={host} />}
+                {turn.kind === 'agent' && turn.done && !turn.error && !followed && (
+                    <div className="bk-muted">
+                        {t('Brok Agents no longer follows this agent. Open Brok Agents to see the runs of this session.')}
+                    </div>
                 )}
                 {turn.error && (
                     <div className="bk-turn-error">
@@ -764,15 +821,18 @@ function Turn({ turn, progress, host, busy }: { turn: ChatTurn; progress?: strin
                                 {copied ? t('Copied') : t('Copy')}
                             </button>
                         )}
-                        <button
-                            type="button"
-                            className="bk-foot-button"
-                            disabled={busy}
-                            title={turn.kind === 'search' ? t('Search again') : t('Ask this question again')}
-                            onClick={() => host.post({ type: 'chat/send', text: turn.question, route: again })}
-                        >
-                            <span className={codicon('refresh')} aria-hidden="true" /> {t('Retry')}
-                        </button>
+                        {/* Starting the same agent again would be a second agent: Retry is not offered for it. */}
+                        {turn.kind !== 'agent' && (
+                            <button
+                                type="button"
+                                className="bk-foot-button"
+                                disabled={busy}
+                                title={turn.kind === 'search' ? t('Search again') : t('Ask this question again')}
+                                onClick={() => host.post({ type: 'chat/send', text: turn.question, route: again })}
+                            >
+                                <span className={codicon('refresh')} aria-hidden="true" /> {t('Retry')}
+                            </button>
+                        )}
                         {turn.auto && (
                             <button
                                 type="button"
@@ -813,7 +873,9 @@ function Chip({ chip, host }: { chip: ContextChip; host: Host }): React.ReactEle
               ? 'warning'
               : chip.kind === 'diff'
                 ? 'git-compare'
-                : 'file-code';
+                : chip.kind === 'agents'
+                  ? 'layout-panel'
+                  : 'file-code';
     return (
         <li className={`bk-chip ${chip.omitted ? 'bk-chip-omitted' : ''}`}>
             <span className={codicon(icon)} aria-hidden="true" />

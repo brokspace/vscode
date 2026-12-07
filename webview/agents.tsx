@@ -28,7 +28,7 @@ import {
 import type { AgentsView, HostMessage } from '../src/webview-protocol';
 import { codicon, type Host, t } from './host';
 
-const STATE_ICON: Record<RunState, string> = {
+export const STATE_ICON: Record<RunState, string> = {
     running: 'sync',
     queued: 'clock',
     paused: 'debug-pause',

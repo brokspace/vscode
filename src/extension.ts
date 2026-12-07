@@ -52,8 +52,8 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     const model = new BrokspaceModel(context.globalStorageUri.fsPath);
     const memory = new MemoryStore(model);
     const settings = new SettingsPanel(context, model, memory);
-    const chat = new ChatPanel(context, model, memory);
     const runs = new AgentRuns(model);
+    const chat = new ChatPanel(context, model, memory, runs);
     const agents = new AgentsPanel(context, model, memory, runs);
     const output = vscode.window.createOutputChannel('Brokspace');
     context.subscriptions.push(model, memory, runs, settings, chat, agents, output);
