@@ -105,8 +105,8 @@ jobs:
         env:
           BROK: https://github.com/brokspace/brok/releases/download/v0.20.0/brok-linux-x86_64
           BROK_SHA256: 2053c9a69840d9e52fb84a0a9471b7eb729f74a7f2cfdfc322c3daf813a5d453
-          AGENT: https://github.com/brokspace/brok-agent/releases/download/v0.8.0/brok-agent-linux-x86_64
-          AGENT_SHA256: e97e9467f118080567251a2f03d886d5051cba04393a52cb6e7df6995231536c
+          AGENT: https://github.com/brokspace/brok-agent/releases/download/v0.10.0/brok-agent-linux-x86_64
+          AGENT_SHA256: 99ddc9b972d962c5a38cb19525d276469ec97f5ccc331e2b7d2e9b09c3f8eabd
           VSCODE: ${{ matrix.vscode }}
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/brok" "$BROK"

@@ -25,6 +25,7 @@ import { cite, parseRequest, type SessionTurn } from './core/text';
 import { chooseLevel, currentLevel, levelSupport, upgradeHint } from './levels';
 import type { MemoryStore } from './memory';
 import type { BrokspaceModel } from './model';
+import type { AgentRuns } from './runs';
 import { openHit } from './search';
 import type {
     Busy,
@@ -50,6 +51,11 @@ const HISTORY_KEY = 'brokspace.chat.history';
 const ONBOARDING_KEY = 'brokspace.onboarding';
 /** Read once, in any folder: opening a folder must not start the checklist over. */
 const ACKNOWLEDGED_KEY = 'brokspace.acknowledged';
+
+/** The VS Code settings of Brok Agents the Settings page may read and change. */
+function isAgentSetting(key: string): key is 'notifications.steps' | 'agents.provider' {
+    return key === 'notifications.steps' || key === 'agents.provider';
+}
 
 /** Shared by both webviews: RPC with brok, commands, opening files and links. */
 abstract class BrokspaceWebview implements vscode.Disposable {
@@ -337,6 +343,21 @@ abstract class BrokspaceWebview implements vscode.Disposable {
                 await this.model.refresh();
                 return true;
             }
+            case 'brokSetting': {
+                const key = String(params[0]);
+                if (!isAgentSetting(key)) {
+                    throw new Error(`unknown setting ${key}`);
+                }
+                return vscode.workspace.getConfiguration('brokspace').get<string>(key, key === 'agents.provider' ? '' : 'failures');
+            }
+            case 'setBrokSetting': {
+                const [key, value] = params as [string, string];
+                if (!isAgentSetting(key) || (key === 'notifications.steps' && !['off', 'failures', 'all'].includes(value))) {
+                    throw new Error(`unknown setting ${key}`);
+                }
+                await vscode.workspace.getConfiguration('brokspace').update(key, value, vscode.ConfigurationTarget.Global);
+                return undefined;
+            }
             case 'config':
                 return brok.config(root);
             case 'setConfig':
@@ -411,6 +432,103 @@ export class SettingsPanel extends BrokspaceWebview {
         if (this.pending) {
             this.post({ type: 'show', ...this.pending });
             this.pending = undefined;
+        }
+    }
+}
+
+/** Brok Agents: run, monitor and manage agents, in an editor tab. */
+export class AgentsPanel extends BrokspaceWebview {
+    protected pending: { run?: string; form?: boolean } | undefined;
+    protected providers: { names: string[]; fallback: string } = { names: [], fallback: '' };
+
+    constructor(
+        context: vscode.ExtensionContext,
+        model: BrokspaceModel,
+        memory: MemoryStore,
+        protected readonly runs: AgentRuns,
+    ) {
+        super(context, model, memory, 'agents', t('Brok Agents'));
+        this.disposables.push(
+            runs.onDidChange(() => this.postAgents()),
+            model.onDidChange(() => void this.loadProviders()),
+            vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration('brokspace.agents') && this.postAgents()),
+        );
+    }
+
+    /** Opens the page; `run` selects a run, `form` opens the New agent form. */
+    show(run?: string, form = false): void {
+        const fresh = !this.panel;
+        this.reveal(vscode.ViewColumn.Active);
+        if (fresh) {
+            this.pending = { run, form };
+        } else {
+            this.post({ type: 'agents/show', run, form });
+        }
+    }
+
+    protected override onReady(): void {
+        void this.loadProviders();
+        this.postAgents();
+        if (this.pending) {
+            this.post({ type: 'agents/show', ...this.pending });
+            this.pending = undefined;
+        }
+    }
+
+    protected async loadProviders(): Promise<void> {
+        const root = this.model.ready ? this.model.root : undefined;
+        if (!root) {
+            return;
+        }
+        try {
+            const config = await this.model.brok.config(root);
+            this.providers = { names: Object.keys(config.llm.providers ?? {}), fallback: config.llm.default };
+            this.postAgents();
+        } catch {
+            // The form offers the default model only.
+        }
+    }
+
+    protected postAgents(): void {
+        const chosen = vscode.workspace.getConfiguration('brokspace').get<string>('agents.provider', '');
+        this.post({
+            type: 'agents/state',
+            view: {
+                runs: this.runs.runs(),
+                limit: this.runs.limit,
+                connected: this.runs.connected,
+                unavailable: this.runs.unavailable(),
+                canStart: this.runs.stopped() || undefined,
+                providers: this.providers.names,
+                defaultProvider: this.providers.fallback,
+                chosenProvider: this.providers.names.includes(chosen) ? chosen : '',
+            },
+        });
+    }
+
+    protected override async call(method: string, params: unknown[]): Promise<unknown> {
+        switch (method) {
+            case 'agentsStart': {
+                const request = params[0] as { name: string; prompt: string; skills: string[]; provider?: string };
+                return this.runs.start({
+                    name: String(request.name ?? ''),
+                    prompt: String(request.prompt ?? ''),
+                    skills: Array.isArray(request.skills) ? request.skills.map(String) : [],
+                    provider: request.provider ? String(request.provider) : undefined,
+                });
+            }
+            case 'agentsControl': {
+                const [action, id] = params as [string, string];
+                if (action !== 'pause' && action !== 'resume' && action !== 'stop') {
+                    throw new Error(`unknown action ${action}`);
+                }
+                return this.runs.control(action, String(id));
+            }
+            case 'agentsClear':
+                this.runs.clearEnded();
+                return undefined;
+            default:
+                return super.call(method, params);
         }
     }
 }

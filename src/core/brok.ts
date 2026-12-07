@@ -37,6 +37,7 @@ import type {
     SkillInfo,
     StatsSummary,
 } from './protocol';
+import { skillBody, WATCH_TOPICS } from './runs';
 import { type ImportScan, importArgs } from './skills';
 
 const EXE = process.platform === 'win32' ? 'brok.exe' : 'brok';
@@ -475,6 +476,48 @@ export class Brok {
                 });
             }
         }
+    }
+
+    /**
+     * Follows the run and answer events on the bus (`brok bus tail --json`): `onLine` gets each line,
+     * `onExit` says why it ended. `stop` ends it. Needs brok running in the background.
+     */
+    watchRuns(root: string, onLine: (line: string) => void, onExit: (reason: string) => void): { stop(): void } {
+        const child = spawn(this.executable, ['bus', 'tail', '--json', '--', ...WATCH_TOPICS], {
+            cwd: root,
+            env: env(),
+            windowsHide: true,
+        });
+        const key = `watch:${++this.exports}`;
+        this.answers.set(key, child);
+        let stderr = '';
+        child.stderr.on('data', (data) => {
+            stderr = (stderr + data.toString()).slice(-2000);
+        });
+        child.stdin.end();
+        readline.createInterface({ input: child.stdout }).on('line', onLine);
+        let ended = false;
+        const end = (reason: string) => {
+            if (!ended) {
+                ended = true;
+                this.answers.delete(key);
+                onExit(reason);
+            }
+        };
+        child.on('error', (error) => end(error.message));
+        child.on('close', (code) => end(cleanError(stderr) || `brok exited with code ${code}`));
+        return { stop: () => child.kill() };
+    }
+
+    /** Publishes `payload` (JSON) on a bus topic as the operator (`brok bus emit`). The bus does not report what the receiver answers. */
+    async emit(root: string, topic: string, payload: string): Promise<void> {
+        await this.exec(root, ['bus', 'emit', '--', topic, payload]);
+    }
+
+    /** The instructions of a Quick Skill, as `brok skill show` prints them (without its reference files). */
+    async skillInstructions(root: string, name: string): Promise<string> {
+        const { stdout } = await this.exec(root, ['skill', 'show', '--', name]);
+        return skillBody(stdout);
     }
 
     cancel(id: string): void {

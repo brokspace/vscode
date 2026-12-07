@@ -108,8 +108,8 @@
           "when": "!brokspace.noSecondarySidebar && brokspace.memberCount > 0"
         },
         {
-          "id": "brokspace.shards",
-          "name": "%view.shards%",
+          "id": "brokspace.agents",
+          "name": "%view.agents%",
           "icon": "media/mark.svg",
           "visibility": "collapsed",
           "when": "!brokspace.noSecondarySidebar"
@@ -145,8 +145,8 @@
           "when": "brokspace.noSecondarySidebar && brokspace.memberCount > 0"
         },
         {
-          "id": "brokspace.shards.fallback",
-          "name": "%view.shards%",
+          "id": "brokspace.agents.fallback",
+          "name": "%view.agents%",
           "icon": "media/mark.svg",
           "visibility": "collapsed",
           "when": "brokspace.noSecondarySidebar"
@@ -222,14 +222,14 @@
         "when": "brokspace.state == 'ready' && brokspace.linkCount == 0"
       },
       {
-        "view": "brokspace.shards",
-        "contents": "%welcome.shards%",
-        "when": "brokspace.state == 'ready' && brokspace.shardCount == 0"
+        "view": "brokspace.agents",
+        "contents": "%welcome.agents%",
+        "when": "brokspace.state == 'ready'"
       },
       {
-        "view": "brokspace.shards.fallback",
-        "contents": "%welcome.shards%",
-        "when": "brokspace.state == 'ready' && brokspace.shardCount == 0"
+        "view": "brokspace.agents.fallback",
+        "contents": "%welcome.agents%",
+        "when": "brokspace.state == 'ready'"
       }
     ],
     "commands": [
@@ -458,6 +458,42 @@
         "icon": "$(file-text)"
       },
       {
+        "command": "brokspace.openAgents",
+        "title": "%cmd.openAgents%",
+        "category": "Brokspace",
+        "icon": "$(layout-panel)"
+      },
+      {
+        "command": "brokspace.newAgent",
+        "title": "%cmd.newAgent%",
+        "category": "Brokspace",
+        "icon": "$(add)"
+      },
+      {
+        "command": "brokspace.pauseRun",
+        "title": "%cmd.pauseRun%",
+        "category": "Brokspace",
+        "icon": "$(debug-pause)"
+      },
+      {
+        "command": "brokspace.resumeRun",
+        "title": "%cmd.resumeRun%",
+        "category": "Brokspace",
+        "icon": "$(debug-continue)"
+      },
+      {
+        "command": "brokspace.stopRun",
+        "title": "%cmd.stopRun%",
+        "category": "Brokspace",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "brokspace.clearRuns",
+        "title": "%cmd.clearRuns%",
+        "category": "Brokspace",
+        "icon": "$(clear-all)"
+      },
+      {
         "command": "brokspace.installShard",
         "title": "%cmd.installShard%",
         "category": "Brokspace",
@@ -510,9 +546,19 @@
           "group": "navigation@2"
         },
         {
-          "command": "brokspace.installShard",
-          "when": "view =~ /^brokspace\\.shards(\\.fallback)?$/",
+          "command": "brokspace.newAgent",
+          "when": "view =~ /^brokspace\\.agents(\\.fallback)?$/ && brokspace.state == 'ready'",
+          "group": "navigation@0"
+        },
+        {
+          "command": "brokspace.openAgents",
+          "when": "view =~ /^brokspace\\.agents(\\.fallback)?$/",
           "group": "navigation@1"
+        },
+        {
+          "command": "brokspace.clearRuns",
+          "when": "view =~ /^brokspace\\.agents(\\.fallback)?$/",
+          "group": "navigation@2"
         },
         {
           "command": "brokspace.importSkill",
@@ -542,9 +588,19 @@
           "group": "inline@1"
         },
         {
-          "command": "brokspace.removeShard",
-          "when": "view =~ /^brokspace\\.shards(\\.fallback)?$/ && viewItem == shard",
-          "group": "inline"
+          "command": "brokspace.pauseRun",
+          "when": "view =~ /^brokspace\\.agents(\\.fallback)?$/ && viewItem =~ /run-(running|queued).*controllable/",
+          "group": "inline@1"
+        },
+        {
+          "command": "brokspace.resumeRun",
+          "when": "view =~ /^brokspace\\.agents(\\.fallback)?$/ && viewItem =~ /run-paused.*controllable/",
+          "group": "inline@1"
+        },
+        {
+          "command": "brokspace.stopRun",
+          "when": "view =~ /^brokspace\\.agents(\\.fallback)?$/ && viewItem =~ /run-(running|queued|paused).*controllable/",
+          "group": "inline@2"
         },
         {
           "command": "brokspace.runSkill",
@@ -592,6 +648,30 @@
         },
         {
           "command": "brokspace.removeShard",
+          "when": "brokspace.state == 'ready'"
+        },
+        {
+          "command": "brokspace.pauseRun",
+          "when": "false"
+        },
+        {
+          "command": "brokspace.resumeRun",
+          "when": "false"
+        },
+        {
+          "command": "brokspace.stopRun",
+          "when": "false"
+        },
+        {
+          "command": "brokspace.newAgent",
+          "when": "brokspace.state == 'ready'"
+        },
+        {
+          "command": "brokspace.openAgents",
+          "when": "brokspace.state == 'ready'"
+        },
+        {
+          "command": "brokspace.clearRuns",
           "when": "brokspace.state == 'ready'"
         }
       ]
@@ -704,6 +784,26 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "%config.saveSessions%"
+        },
+        "brokspace.notifications.steps": {
+          "type": "string",
+          "enum": [
+            "off",
+            "failures",
+            "all"
+          ],
+          "enumDescriptions": [
+            "%config.notificationsSteps.off%",
+            "%config.notificationsSteps.failures%",
+            "%config.notificationsSteps.all%"
+          ],
+          "default": "failures",
+          "markdownDescription": "%config.notificationsSteps%"
+        },
+        "brokspace.agents.provider": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%config.agentsProvider%"
         },
         "brokspace.statusBar.enabled": {
           "type": "boolean",

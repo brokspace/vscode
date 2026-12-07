@@ -1,6 +1,7 @@
 // Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 import { createRoot } from 'react-dom/client';
+import { AgentsApp } from './agents';
 import { ChatApp } from './chat';
 import { Host } from './host';
 import { SettingsApp } from './settings';
@@ -13,6 +14,8 @@ const root = createRoot(document.getElementById('root') as HTMLElement);
 root.render(
     host.boot.page === 'workspace' ? (
         <WorkspaceApp host={host} />
+    ) : host.boot.page === 'agents' ? (
+        <AgentsApp host={host} />
     ) : host.boot.page === 'chat' ? (
         <ChatApp host={host} />
     ) : (

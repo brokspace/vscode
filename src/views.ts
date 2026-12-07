@@ -3,9 +3,11 @@
 import * as vscode from 'vscode';
 import { message } from './core/brok';
 import { memberCondition, relationshipsOf } from './core/members';
-import type { LinkStatus, MemberStatus, Memory, Relationship, ShardDetails, ShardInfo, SkillInfo } from './core/protocol';
+import type { LinkStatus, MemberStatus, Memory, Relationship, ShardInfo, SkillInfo } from './core/protocol';
+import { isActive, progress, queuePosition, type RunRecord, type RunState, stateText, stepText } from './core/runs';
 import { age } from './core/text';
 import type { BrokspaceModel } from './model';
+import type { AgentRuns } from './runs';
 
 const t = vscode.l10n.t;
 
@@ -15,6 +17,7 @@ export type Item = vscode.TreeItem & {
     memory?: Memory;
     link?: LinkStatus;
     shard?: ShardInfo;
+    run?: RunRecord;
     skill?: string;
 };
 
@@ -180,75 +183,63 @@ function relationSentence({ from, kind, to }: Relationship): string {
     }
 }
 
-/** Installed shards; expand one for its permissions and topics. */
-export class ShardsTree extends Tree {
-    protected readonly details = new Map<string, ShardDetails | string>();
+/** The runs of Brok Agents, newest work first; a click opens the Brok Agents page on that run. */
+export class AgentsTree extends Tree {
+    constructor(
+        model: BrokspaceModel,
+        protected readonly runs: AgentRuns,
+    ) {
+        super(model);
+        runs.onDidChange(() => this.onDidChangeEmitter.fire());
+    }
 
     protected roots(): Item[] {
-        this.details.clear();
-        return (this.model.ready?.status.shards ?? []).map((shard) => this.shardItem(shard));
-    }
-
-    protected shardItem(shard: ShardInfo): Item {
-        return item(shard.name, {
-            id: `shard:${shard.name}`,
-            iconPath: new vscode.ThemeIcon(
-                shard.state === 'missing-binary' ? 'warning' : shard.state === 'disabled' ? 'circle-slash' : 'extensions',
-            ),
-            description: `${shard.version} · ${shardState(shard)}`,
-            tooltip: shard.description,
-            contextValue: shard.source === 'builtin' ? 'shard-builtin' : 'shard',
-            shard,
-            children: () => this.detailItems(shard),
-        });
-    }
-
-    protected async detailItems(shard: ShardInfo): Promise<Item[]> {
-        const root = this.model.root;
-        if (!root) {
-            return [];
-        }
-        let details = this.details.get(shard.name);
-        if (!details) {
-            try {
-                details = await this.model.brok.shardInfo(root, shard.name);
-            } catch (error) {
-                details = message(error);
-            }
-            this.details.set(shard.name, details);
-        }
-        if (typeof details === 'string') {
-            return [item(details, { iconPath: new vscode.ThemeIcon('error') })];
-        }
-        const { manifest } = details;
-        const permissions = manifest.permissions ?? {};
-        const list = (values?: string[]) => (values?.length ? values.join(', ') : t('none'));
-        const rows: [string, string, string][] = [
-            ['eye', t('Reads'), list(permissions.filesystem?.read)],
-            ['edit', t('Writes'), list(permissions.filesystem?.write)],
-            ['globe', t('Network'), permissions.network ? t('yes') : t('no')],
-            ['terminal', t('Runs'), list(permissions.process)],
-            ['radio-tower', t('Listens to'), list(manifest.subscribes_to)],
-            ['broadcast', t('Publishes'), list(manifest.publishes_to)],
-            ['package', t('Source'), details.source ?? shard.source ?? t('none')],
-        ];
-        return rows.map(([icon, label, value]) =>
-            item(label, { iconPath: new vscode.ThemeIcon(icon), description: value, tooltip: value }),
-        );
+        const all = this.runs.runs();
+        return all.map((run) => runItem(run, all));
     }
 }
 
-export function shardState(shard: ShardInfo): string {
-    switch (shard.state) {
-        case 'enabled':
-            return t('enabled');
-        case 'disabled':
-            return t('disabled');
-        case 'skills':
-            return t('Quick Skills only');
-        case 'missing-binary':
-            return t('binary missing');
+const RUN_ICONS: Record<RunState, [string, string | undefined]> = {
+    running: ['sync~spin', 'charts.blue'],
+    queued: ['clock', undefined],
+    paused: ['debug-pause', 'charts.yellow'],
+    done: ['pass', 'charts.green'],
+    failed: ['error', 'errorForeground'],
+    stopped: ['stop-circle', undefined],
+};
+
+/** One short line: the state, and how far along it is or where it waits. */
+export function runDescription(run: RunRecord, all: RunRecord[]): string {
+    const position = queuePosition(all, run);
+    const { done, total } = progress(run);
+    const state = stateText(run.state, t);
+    if (position !== undefined) {
+        return t('{0} · #{1}', state, position);
     }
+    return isActive(run.state) && run.state !== 'queued' ? t('{0} · {1}/{2}', state, done, total) : state;
+}
+
+function runItem(run: RunRecord, all: RunRecord[]): Item {
+    const [icon, color] = RUN_ICONS[run.state];
+    const tooltip = new vscode.MarkdownString();
+    tooltip.appendText(`${run.name}\n\n`);
+    tooltip.appendText(runDescription(run, all));
+    const current = run.steps.at(-1);
+    if (current && isActive(run.state)) {
+        tooltip.appendText(`\n${stepText(current, t)}`);
+    }
+    if (run.error) {
+        tooltip.appendText(`\n${run.error}`);
+    }
+    return item(run.name, {
+        id: `run:${run.id}`,
+        iconPath: new vscode.ThemeIcon(icon, color ? new vscode.ThemeColor(color) : undefined),
+        description: runDescription(run, all),
+        tooltip,
+        contextValue: `run run-${run.state}${run.controllable ? ' controllable' : ''}`,
+        run,
+        command: command('brokspace.openAgents', t('Open Brok Agents'), run.id),
+    });
 }
 
 /** Workflows you run, and the skills your agents use. */

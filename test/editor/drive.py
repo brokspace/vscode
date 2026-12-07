@@ -10,8 +10,10 @@ name in every place the editor shows it (brokspace/vscode#157), the
 Assistant using the full width it is given (brokspace/vscode#160), the one
 message box for searching and asking with its single History tab
 (brokspace/vscode#161), Settings > AI Models with a stand-in agent CLI
-(brokspace/vscode#150), and the Shard Hub tab with the shards installed here
-and the online catalog marked as coming soon (brokspace/vscode#162).
+(brokspace/vscode#150), the Shard Hub tab with the shards installed here
+and the online catalog marked as coming soon (brokspace/vscode#162), and Brok
+Agents: the sidebar list, the editor page, the concurrency limit, pause,
+resume and stop, and the settings (brokspace/vscode#151).
 
     drive.py <.vsix> <VS Code folder> <brok> <brok-agent>
 
@@ -56,6 +58,9 @@ RICH = ("Sessions are checked in `src/auth`, " + "then refreshed and logged for 
         "| file | function | role | calls | notes |\n|---|---|---|---|---|\n"
         "| src/auth.py | check_session | validates the session cookie | 12 | " + "kept for compatibility " * 4 + "|\n")
 answer = [ANSWER]
+# Seconds the stand-in model takes to answer, so that agents can be seen running, queued and paused (#151).
+delay = [0.0]
+FAIL_ON = "FAIL-ON-PURPOSE"
 ACTIONS = ["Getting started", "Session history", "New session"]
 # Every element of a webview that scrolls sideways.
 OVERFLOW = """() => [...document.querySelectorAll('*')].filter((e) => {
@@ -96,12 +101,16 @@ class Model(BaseHTTPRequestHandler):
 
     def do_POST(self):
         requests.append(self.rfile.read(int(self.headers["content-length"])).decode("utf-8", "replace"))
+        time.sleep(delay[0])
+        if FAIL_ON in requests[-1]:
+            self.reply(json.dumps({"error": {"message": "the model refused"}}), "application/json", 500)
+            return
         chunk = json.dumps({"choices": [{"delta": {"content": answer[0]}}]})
         self.reply(f"data: {chunk}\n\ndata: [DONE]\n\n", "text/event-stream")
 
-    def reply(self, body, kind):
+    def reply(self, body, kind, status=200):
         data = body.encode()
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("content-type", kind)
         self.send_header("content-length", str(len(data)))
         self.end_headers()
@@ -391,7 +400,7 @@ def header(editor):
                            ("Coding agents", "MCP server in this editor")):
         editor.settings(section)
         check(f"Settings > {section} opens", until(lambda: words in editor.text(), 10), editor.text()[:200])
-    for name in ("Quick Skills", "Shards", "Linked Workspaces"):
+    for name in ("Quick Skills", "Brok Agents", "Linked Workspaces"):
         editor.view(name)
         pane = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=name)
         check(f"{name} opens from the palette", until(lambda: pane.count(), 10))
@@ -1419,9 +1428,311 @@ def code_agents(editor, ws, user):
     editor.resize(320)
 
 
+def agents_frame(editor):
+    """The webview of the Brok Agents tab, once it is drawn."""
+    for frame in editor.page.frames:
+        try:
+            if frame != editor.page.main_frame and frame.locator(".bk-ag").count():
+                return frame
+        except Exception:
+            pass
+    return None
+
+
+def agent_rows(frame):
+    return frame.locator(".bk-ag-row")
+
+
+def row_of(frame, name):
+    return frame.locator(".bk-ag-row", has=frame.locator(".bk-ag-name", has_text=re.compile(rf"^{re.escape(name)}$")))
+
+
+def new_agent(editor, frame, name, prompt, skills=()):
+    """Fills the New agent form and starts it."""
+    # A toast of an agent that failed can sit over the form's buttons in a small window.
+    if editor.page.locator(".notifications-toasts .notification-toast").count():
+        editor.command("Notifications: Clear All Notifications")
+    frame.get_by_role("button", name="New agent").first.click()
+    frame.locator("#bk-ag-prompt").wait_for(state="visible")
+    frame.locator("#bk-ag-name").fill(name)
+    frame.locator("#bk-ag-prompt").fill(prompt)
+    for skill in skills:
+        frame.locator("#bk-ag-add-skill").select_option(label=skill)
+    frame.get_by_role("button", name="Start", exact=True).click()
+
+
+def agent_state(frame, name):
+    row = row_of(frame, name)
+    return row.first.locator(".bk-ag-state").inner_text() if row.count() else ""
+
+
+def agents_looks(editor, user, base, frame_of):
+    """Screenshots of the page and the sidebar list: narrow, medium and wide; dark and light (#151)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    for theme in ("Default Dark Modern", "Default Light Modern"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        tone = "light" if "Light" in theme else "dark"
+        for width, label in ((900, "narrow"), (520, "medium"), (170, "wide")):
+            editor.resize(width)
+            time.sleep(1)
+            frame = frame_of()
+            if not frame:
+                editor.command("Brokspace: Open Brok Agents")
+                frame = until(frame_of)
+            back = frame.locator(".bk-ag-back")
+            if back.count() and back.is_visible():
+                back.click()
+            frame.locator(".bk-ag-row").first.click()
+            time.sleep(0.5)
+            shot(page, f"agents-{label}-{tone}")
+            over = frame.evaluate(OVERFLOW)
+            wide = frame.evaluate("document.documentElement.scrollWidth > innerWidth + 1")
+            clipped = frame.locator(".bk-ag button, .bk-ag input, .bk-ag select").evaluate_all(
+                "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > innerWidth + 1 || r.left < -1); }).map((e) => e.innerText || e.className)")
+            check(f"Brok Agents has no sideways scroll or clipped control ({label}, {theme})", not over and not wide and not clipped,
+                  (over, wide, clipped))
+            if label == "narrow":
+                frame.get_by_role("button", name="Agents", exact=True).click()
+                time.sleep(0.4)
+                shot(page, f"agents-{label}-list-{tone}")
+            frame.get_by_role("button", name="New agent").first.click()
+            time.sleep(0.5)
+            shot(page, f"agents-{label}-form-{tone}")
+            over = frame.evaluate(OVERFLOW)
+            wide = frame.evaluate("document.documentElement.scrollWidth > innerWidth + 1")
+            check(f"the New agent form has no sideways scroll ({label}, {theme})", not over and not wide, (over, wide))
+            frame.get_by_role("button", name="Cancel").click()
+        # The sidebar list, narrow and wide.
+        for width in (170, 520):
+            editor.resize(width)
+            editor.view("Brok Agents")
+            time.sleep(1)
+            shot(page, f"agents-sidebar-{width}-{tone}")
+    settings.write_text(json.dumps(base))
+
+
+def brok_agents(editor, ws, user, env):
+    """The Brok Agents phase, drawn for the editor window's real size.
+
+    The page is emulated at 1400x900, but the window VS Code opens can be smaller (1024x768 on 1.94): input
+    outside the real window never arrives, so a button at the right edge of a wide editor cannot be clicked.
+    """
+    page = editor.page
+    drawn = page.viewport_size
+    real = page.evaluate("[outerWidth, outerHeight]")
+    fits = real[0] < drawn["width"] or real[1] < drawn["height"]
+    if fits:
+        page.set_viewport_size({"width": min(real[0], drawn["width"]), "height": min(real[1], drawn["height"])})
+        time.sleep(1)
+    try:
+        brok_agents_in_window(editor, ws, user, env)
+    finally:
+        if fits:
+            page.set_viewport_size(drawn)
+
+
+def brok_agents_in_window(editor, ws, user, env):
+    """Brok Agents: the sidebar list, the editor page, the limit, pause, resume, stop and the settings (#151)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    page.keyboard.press("Control+p")
+    page.keyboard.type("main.py")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    editor.resize(320)
+    toasts = page.locator(".notifications-toasts")
+    toast_text = lambda: toasts.inner_text() if toasts.count() else ""  # noqa: E731 - absent when nothing shows
+
+    # The side bar shows Brok Agents where Shards used to be.
+    editor.view("Brok Agents")
+    panes = page.locator(".pane-header").all_inner_texts()
+    check("the side bar has a Brok Agents section", any("brok agents" in text.lower() for text in panes), panes)
+    check("the Shards section is gone", not any(text.strip().lower().endswith("shards") for text in panes), panes)
+    welcome = page.locator(".pane-body .welcome-view-content", has_text="New Agent")
+    check("an empty list offers New Agent", until(lambda: welcome.count(), 15))
+    shot(page, "agents-sidebar-empty")
+
+    # brok-agent before 0.10.0 has no named runs: the page says so and starts nothing.
+    version = subprocess.run([str(ws.parent / "bin" / "brok-agent"), "--version"], capture_output=True, text=True).stdout
+    found = re.search(r"(\d+)\.(\d+)", version)
+    if not found or (int(found.group(1)), int(found.group(2))) < (0, 10):
+        brok_agents_older_agent(editor, version.strip())
+        return
+
+    editor.command("Brokspace: New Agent…")
+    frame = until(lambda: agents_frame(editor))
+    check("New Agent opens the editor page with the form", frame and until(lambda: frame.locator("#bk-ag-prompt").is_visible(), 15))
+    check("Brok Agents is an editor tab", "Brok Agents" in editor.editor_tabs(), editor.editor_tabs())
+    shot(page, "agents-form-empty")
+    check("the form says how many agents work at once", "At most 2 agents work at once" in frame.locator("body").inner_text())
+    options = frame.locator("#bk-ag-add-skill option").all_inner_texts()
+    skills = [name for name in options[1:] if name][:2]
+    check("the form lists Quick Skills to follow", len(skills) == 2, options)
+    check("an empty question cannot start", frame.get_by_role("button", name="Start", exact=True).is_disabled())
+    frame.locator("#bk-ag-prompt").fill("what does check_session do?")
+    check("a question can start", frame.get_by_role("button", name="Start", exact=True).is_enabled())
+    frame.get_by_role("button", name="Cancel").click()
+    check("Cancel closes the form", until(lambda: not frame.locator("#bk-ag-prompt").count(), 5))
+
+    # Three agents with a limit of two: the third waits.
+    delay[0] = 5.0
+    new_agent(editor, frame, "alpha", "what does check_session do?")
+    check("the first agent appears and runs", until(lambda: agent_state(frame, "alpha") == "Running", 20), agent_state(frame, "alpha"))
+    new_agent(editor, frame, "seq", "summarize src/auth.py", skills)
+    check("a Quick Skill sequence runs", until(lambda: agent_state(frame, "seq") == "Running", 20), agent_state(frame, "seq"))
+    new_agent(editor, frame, "gamma", "list the files")
+    check("the third agent waits in the queue", until(lambda: agent_state(frame, "gamma") == "Queued", 20), agent_state(frame, "gamma"))
+    text = frame.locator("body").inner_text()
+    check("the page says 2 of 2 are running and 1 waits", "2 of 2 running" in text and "1 waiting for a free place" in text, text[:300])
+    check("the waiting agent says where it is in the queue", "#1 in the queue" in row_of(frame, "gamma").inner_text(), row_of(frame, "gamma").inner_text())
+    queued = frame.locator('.bk-ag-filter[data-state="queued"] .bk-ag-count')
+    check("the Queued filter counts it", queued.inner_text() == "1", queued.inner_text())
+    shot(page, "agents-running-queued")
+    peak = [0]
+    # The side bar list follows.
+    editor.view("Brok Agents")
+    tree = page.locator(".pane-body .monaco-list-row", has_text="alpha")
+    check("the side bar list shows the running agent", until(lambda: tree.count(), 15))
+    check("the side bar list shows its state", "Running" in tree.first.inner_text() or "Running" in (tree.first.get_attribute("aria-label") or ""),
+          tree.first.inner_text())
+    shot(page, "agents-sidebar-running")
+    # Pause the sequence while its first Quick Skill works: it stops before the second.
+    row_of(frame, "seq").first.click()
+    frame.get_by_role("button", name="Pause", exact=True).click()
+    # The limit is never exceeded while the agents go through.
+    def sample():
+        counts = frame.locator('.bk-ag-filter[data-state="running"] .bk-ag-count').inner_text()
+        peak[0] = max(peak[0], int(counts))
+        return agent_state(frame, "alpha") == "Done" and agent_state(frame, "gamma") in ("Running", "Done")
+    check("a finished agent gives its place to the queue", until(sample, 40), [agent_state(frame, n) for n in ("alpha", "seq", "gamma")])
+    check("the sequence pauses between Quick Skills", until(lambda: agent_state(frame, "seq") == "Paused", 40), agent_state(frame, "seq"))
+    check("never more than 2 agents ran at once", peak[0] <= 2, peak[0])
+    check("a finished agent notifies nobody by default", "finished" not in toast_text(), toast_text())
+    row_of(frame, "seq").first.click()
+    check("a paused agent offers Resume", frame.get_by_role("button", name="Resume", exact=True).count() == 1)
+    shot(page, "agents-paused")
+    frame.get_by_role("button", name="Resume", exact=True).click()
+    check("a resumed agent goes on and finishes", until(lambda: agent_state(frame, "seq") == "Done", 60), agent_state(frame, "seq"))
+    detail = frame.locator(".bk-ag-article")
+    row_of(frame, "seq").first.click()
+    body = detail.inner_text()
+    check("the detail lists both Quick Skills as steps", all(f"Quick Skill {name}" in body for name in skills), body[:500])
+    check("the detail names the shard and the result", "brok-agent" in body and ANSWER in body, body[:600])
+    check("the detail has a log", "LOG" in body.upper() and "Quick Skill ask-brok: Done" in body and "Finished" in body, body[-300:])
+    shot(page, "agents-done-detail")
+    row_of(frame, "alpha").first.click()
+    check("an answer is copied from the detail", frame.get_by_role("button", name="Copy result").count() == 1)
+
+    # Stop.
+    delay[0] = 30.0
+    new_agent(editor, frame, "slow", "something slow")
+    check("a slow agent runs", until(lambda: agent_state(frame, "slow") == "Running", 20), agent_state(frame, "slow"))
+    row_of(frame, "slow").first.click()
+    frame.get_by_role("button", name="Stop", exact=True).click()
+    check("Stop ends it at once", until(lambda: agent_state(frame, "slow") == "Stopped", 20), agent_state(frame, "slow"))
+
+    # A failure is shown, and notified once.
+    delay[0] = 0.0
+    new_agent(editor, frame, "bad", f"{FAIL_ON} please")
+    check("a failing agent shows Failed", until(lambda: agent_state(frame, "bad") == "Failed", 40), agent_state(frame, "bad"))
+    row_of(frame, "bad").first.click()
+    check("the failure is explained", until(lambda: frame.locator(".bk-ag-error").count(), 10) and "model" in frame.locator(".bk-ag-error").inner_text().lower(),
+          frame.locator(".bk-ag-article").inner_text()[:300])
+    check("a failure is notified by default", until(lambda: "bad failed" in toast_text(), 15), toast_text())
+    shot(page, "agents-failed")
+    frame.locator('.bk-ag-filter[data-state="failed"]').click()
+    check("a filter keeps only its state", agent_rows(frame).count() == 1 and agent_state(frame, "bad") == "Failed", agent_rows(frame).count())
+    frame.locator('.bk-ag-filter[data-state="all"]').click()
+
+    # The list in the side bar can pause and stop an agent too.
+    delay[0] = 30.0
+    new_agent(editor, frame, "inline", "something slow")
+    check("a slow agent runs again", until(lambda: agent_state(frame, "inline") == "Running", 20), agent_state(frame, "inline"))
+    editor.view("Brok Agents")
+    row = page.locator(".pane-body .monaco-list-row", has_text="inline").first
+    row.hover()
+    stop = row.locator('.action-label[aria-label="Stop Agent"]')
+    check("the side bar row has a Stop action", until(lambda: stop.count() and stop.first.is_visible(), 10))
+    stop.first.click()
+    check("it stops from the side bar", until(lambda: agent_state(frame, "inline") == "Stopped", 20), agent_state(frame, "inline"))
+    # Two long agents and one waiting, left for the screenshots.
+    delay[0] = 600.0
+    new_agent(editor, frame, "long-1", "something slow")
+    new_agent(editor, frame, "long-2", "something slow")
+    new_agent(editor, frame, "long-3", "something slow")
+    check("the long ones fill the places", until(lambda: agent_state(frame, "long-3") == "Queued", 30), agent_state(frame, "long-3"))
+    agents_looks(editor, user, base, lambda: agents_frame(editor))
+    editor.resize(320)
+
+    # Settings.
+    frame = editor.settings("Brok Agents")
+    text = frame.locator("#bk-panel-settings").inner_text()
+    check("Settings has a Brok Agents section with the limit", "Agents at once" in text and "Failures only" in text, text[:400])
+    limit = frame.locator('[id="bk-shards.brok-agent.settings.agents.max_concurrent"]')
+    check("the limit shows the agent's default", limit.input_value() == "2", limit.input_value())
+    limit.fill("3")
+    limit.press("Enter")
+    config = ws / ".brokspace/brok.yml"
+    check("the limit is written to brok.yml", until(lambda: "max_concurrent: 3" in config.read_text(), 20), config.read_text()[-300:])
+    check("the page offers to restart brok", until(lambda: "running with the previous settings" in editor.text(), 15))
+    shot(page, "agents-settings")
+    frame.locator("#bk-notifications\\.steps").select_option(value="all")
+    check("the notification setting is saved", until(lambda: json.loads((user / "User/settings.json").read_text()).get("brokspace.notifications.steps") == "all", 15))
+    frame.locator("#bk-notifications\\.steps").select_option(value="failures")
+    settings.write_text(json.dumps(base))
+    editor.command("Brokspace: Open Brok Agents")
+    frame = until(lambda: agents_frame(editor))
+    check("the page keeps the limit brok-agent runs with until it restarts", "of 2 running" in frame.locator(".bk-ag-capacity").inner_text(),
+          frame.locator(".bk-ag-capacity").inner_text())
+    for name in ("long-1", "long-2", "long-3"):
+        row = row_of(frame, name)
+        if row.count():
+            row.first.click()
+            stop_button = frame.get_by_role("button", name="Stop", exact=True)
+            if stop_button.count():
+                stop_button.click()
+    delay[0] = 0.0
+    editor.resize(900)
+
+    # brok stops: the page says so, ends nothing it did not see end, and can start it again.
+    subprocess.run(["brok", "stop"], cwd=ws, env=env, capture_output=True)
+    banner = frame.locator(".bk-ag-banner")
+    check("a stopped brok is explained on the page", until(lambda: banner.count() and "not running" in banner.inner_text(), 60), banner.inner_text() if banner.count() else "")
+    check("and New agent is disabled", frame.get_by_role("button", name="New agent").first.is_disabled())
+    shot(page, "agents-stopped")
+    frame.get_by_role("button", name="Start Brokspace").click()
+    check("the page starts brok again", until(lambda: not banner.count(), 60), banner.inner_text() if banner.count() else "")
+    check("and New agent works again", until(lambda: frame.get_by_role("button", name="New agent").first.is_enabled(), 20))
+    check("after the restart the page shows the new limit", until(lambda: "of 3 running" in frame.locator(".bk-ag-capacity").inner_text(), 30),
+          frame.locator(".bk-ag-capacity").inner_text())
+    subprocess.run(["brok", "config", "unset", "shards.brok-agent.settings.agents.max_concurrent"], cwd=ws, env=env, capture_output=True)
+    editor.resize(320)
+
+
+def brok_agents_older_agent(editor, version):
+    """A brok-agent without named runs (before 0.10.0): the page explains, and nothing can be started."""
+    page = editor.page
+    editor.command("Brokspace: Open Brok Agents")
+    frame = until(lambda: agents_frame(editor))
+    banner = frame.locator(".bk-ag-banner") if frame else None
+    check(f"an older brok-agent ({version}) is explained on the page",
+          frame and until(lambda: banner.count() and "too old to run agents" in banner.inner_text(), 20), banner.inner_text() if banner and banner.count() else "")
+    check("and New agent is disabled", frame.get_by_role("button", name="New agent").first.is_disabled())
+    check("and the empty list says what an agent is", "No agents yet" in frame.locator("body").inner_text())
+    shot(page, "agents-older-agent")
+    editor.command("Brokspace: New Agent…")
+    until(lambda: frame.locator("#bk-ag-prompt").is_visible(), 10)
+    frame.locator("#bk-ag-prompt").fill("what does check_session do?")
+    check("a form opened by the command cannot start an agent either", frame.get_by_role("button", name="Start", exact=True).is_disabled())
+
+
 def give_settings_the_bar(page):
     """Collapses the other Brokspace views so a screenshot of Settings shows more than a few lines."""
-    for name in ("Quick Skills", "Shards", "Linked Workspaces"):
+    for name in ("Quick Skills", "Brok Agents", "Linked Workspaces"):
         pane = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=name)
         if pane.count():
             pane.first.click()
@@ -1779,6 +2090,7 @@ def main():
                     "ai_models": lambda editor: ai_models(editor, ws, user),
                     "hub": lambda editor: shard_hub(editor, ws, user),
                     "hub_looks": lambda editor: hub_looks(editor, ws, env, user),
+                    "brok_agents": lambda editor: brok_agents(editor, ws, user, env),
                 }
                 only = [name for name in os.environ.get("BROKSPACE_ONLY", "").split(",") if name]
                 for name, phase in phases.items():

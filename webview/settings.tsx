@@ -53,6 +53,7 @@ import type {
     StatsSummary,
     StatusLlm,
 } from '../src/core/protocol';
+import { CONCURRENCY_KEY, concurrencyOf, DEFAULT_CONCURRENCY, MAX_CONCURRENCY } from '../src/core/runs';
 import { firstLine, formatMs, rename, retarget } from '../src/core/text';
 import {
     isDiagnostics,
@@ -73,6 +74,7 @@ const SECTIONS: { id: SettingsSection; icon: string }[] = [
     { id: 'memory', icon: 'library' },
     { id: 'links', icon: 'link' },
     { id: 'agents', icon: 'plug' },
+    { id: 'brokagents', icon: 'layout-panel' },
 ];
 
 /** Its own tab, after the settings: health, metrics and the bug report. */
@@ -204,6 +206,9 @@ export class SettingsApp extends React.Component<{
         if (section === 'model') {
             this.models = freshModels();
         }
+        if (section === 'brokagents') {
+            this.agentSettings = undefined;
+        }
         if (section === 'agents') {
             this.mcp = undefined;
             this.agents = undefined;
@@ -333,6 +338,8 @@ export class SettingsApp extends React.Component<{
                 return this.renderLinks();
             case 'agents':
                 return this.renderAgents();
+            case 'brokagents':
+                return this.renderBrokAgents();
             case 'diagnostics':
             case 'report':
                 return this.renderDiagnostics();
@@ -1948,6 +1955,127 @@ export class SettingsApp extends React.Component<{
         );
     }
 
+    /** The VS Code settings of Brok Agents, read when the section is shown. */
+    protected agentSettings: { steps: string; provider: string } | undefined;
+
+    protected loadAgentSettings(): void {
+        this.busy.add('agent-settings');
+        void Promise.all([
+            this.host.rpc<string>('brokSetting', 'notifications.steps'),
+            this.host.rpc<string>('brokSetting', 'agents.provider'),
+        ])
+            .then(([steps, provider]) => {
+                this.agentSettings = { steps, provider };
+            })
+            .catch(() => {
+                this.agentSettings = { steps: 'failures', provider: '' };
+            })
+            .finally(() => {
+                this.busy.delete('agent-settings');
+                this.update();
+            });
+    }
+
+    protected async saveAgentSetting(key: 'notifications.steps' | 'agents.provider', value: string): Promise<void> {
+        try {
+            await this.host.rpc('setBrokSetting', key, value);
+            this.feedback.set(key, { ok: true, text: t('Saved') });
+            setTimeout(() => {
+                this.feedback.delete(key);
+                this.update();
+            }, 2500);
+        } catch (error) {
+            this.feedback.set(key, { ok: false, text: message(error) });
+        }
+        this.loadAgentSettings();
+    }
+
+    protected renderBrokAgents(): React.ReactNode {
+        if (!this.config) {
+            return this.loadingConfig();
+        }
+        if (!this.agentSettings && !this.busy.has('agent-settings')) {
+            this.loadAgentSettings();
+        }
+        const settings = this.agentSettings ?? { steps: 'failures', provider: '' };
+        const providers = Object.keys(this.config.llm.providers ?? {});
+        const threads = Math.min(MAX_CONCURRENCY, Math.floor(globalThis.navigator?.hardwareConcurrency ?? 0));
+        return (
+            <>
+                <section className="bk-settings-group" aria-label={t('Running agents')}>
+                    <div className="bk-group-head">
+                        <span className="bk-group-title">{t('Running agents')}</span>
+                        <span className="bk-spacer" />
+                        <button
+                            type="button"
+                            className="theia-button secondary bk-compact"
+                            onClick={() => this.run('brokspace.openAgents')}
+                        >
+                            {t('Open Brok Agents')}
+                        </button>
+                    </div>
+                    {this.number(
+                        CONCURRENCY_KEY,
+                        concurrencyOf(this.config),
+                        t('Agents at once'),
+                        t(
+                            'How many agents work at the same time; the others wait in the queue and the Brok Agents page shows them as waiting. The default is {0}: a local model serves few calls at once, so raise it with care. It takes effect when Brokspace restarts.',
+                            DEFAULT_CONCURRENCY,
+                        ),
+                        1,
+                        MAX_CONCURRENCY,
+                        1,
+                    )}
+                    {threads > 0 && threads !== concurrencyOf(this.config) && (
+                        <div className="bk-buttons">
+                            <button
+                                type="button"
+                                className="theia-button secondary bk-compact"
+                                onClick={() => void this.save(CONCURRENCY_KEY, threads)}
+                            >
+                                {t('Use {0}, the threads of this machine', threads)}
+                            </button>
+                        </div>
+                    )}
+                </section>
+                <section className="bk-settings-group" aria-label={t('Notifications')}>
+                    <div className="bk-group-head">
+                        <span className="bk-group-title">{t('Notifications')}</span>
+                    </div>
+                    {this.select(
+                        'notifications.steps',
+                        settings.steps,
+                        [
+                            ['off', t('None')],
+                            ['failures', t('Failures only')],
+                            ['all', t('Every step and every finished agent')],
+                        ],
+                        t('Tell me about'),
+                        t(
+                            'A failed agent, or one paused on a failed Quick Skill, is worth a message. A message for each step is only for watching an agent closely.',
+                        ),
+                        (next) => void this.saveAgentSetting('notifications.steps', next),
+                    )}
+                </section>
+                <section className="bk-settings-group" aria-label={t('Advanced')}>
+                    <div className="bk-group-head">
+                        <span className="bk-group-title">{t('Advanced')}</span>
+                    </div>
+                    {this.select(
+                        'agents.provider',
+                        providers.includes(settings.provider) ? settings.provider : '',
+                        [['', t('Default ({0})', this.config.llm.default)], ...providers.map((name): [string, string] => [name, name])],
+                        t('Model for new agents'),
+                        t(
+                            'The model a new agent asks unless you pick another in the New agent form. A model brok runs through an agent CLI is chosen the same way.',
+                        ),
+                        (next) => void this.saveAgentSetting('agents.provider', next),
+                    )}
+                </section>
+            </>
+        );
+    }
+
     protected renderShardModels(): React.ReactNode {
         const shards = (this.host.state.kind === 'ready' ? (this.host.state.status.shards ?? []) : []).filter(
             (shard) => shard.state !== 'skills',
@@ -1959,8 +2087,8 @@ export class SettingsApp extends React.Component<{
                 <div className="bk-group-head">
                     <span className="bk-group-title">{t('Shards')}</span>
                     <span className="bk-spacer" />
-                    <button type="button" className="theia-button secondary bk-compact" onClick={() => this.run('brokspace.shards.focus')}>
-                        {t('Manage')}
+                    <button type="button" className="theia-button secondary bk-compact" onClick={() => this.run('brokspace.installShard')}>
+                        {t('Install a Shard…')}
                     </button>
                 </div>
                 <p className="bk-setting-description">
@@ -2938,6 +3066,8 @@ export function sectionTitle(section: SettingsSection): string {
             return t('Linked workspaces');
         case 'agents':
             return t('Coding agents');
+        case 'brokagents':
+            return t('Brok Agents');
         case 'diagnostics':
             return t('Diagnostics');
         case 'report':
@@ -2963,6 +3093,8 @@ function sectionDescription(section: SettingsSection): string {
             );
         case 'agents':
             return t('Brokspace in the coding agents you already use.');
+        case 'brokagents':
+            return t('The agents Brokspace runs for you in the background: how many work at once, and when you hear about them.');
         case 'diagnostics':
             return t('How Brokspace performs on this machine, what failed lately and what to fix. Metrics stay local.');
         case 'report':

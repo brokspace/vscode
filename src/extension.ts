@@ -19,6 +19,7 @@ import {
     type Readiness,
 } from './core/protocol';
 import { embeddedPercent, type NextStep, nextStep, searchBroken } from './core/readiness';
+import { isActive } from './core/runs';
 import { AGENT_PLAN_ARGS, parseAgentPlan, setupArgs } from './core/setup';
 import { canRemove } from './core/shards';
 import { lastLines } from './core/text';
@@ -27,18 +28,19 @@ import { announcement } from './core/whatsnew';
 import { importSkill } from './import-skill';
 import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
+import { AgentRuns } from './runs';
 import { selectedQuery } from './search';
 import { readinessLines, stepLabel } from './status';
-import { type Item, kindIcon, LinksTree, MembersTree, ShardsTree, SkillsTree } from './views';
+import { AgentsTree, type Item, kindIcon, LinksTree, MembersTree, SkillsTree } from './views';
 import type { SettingsSection, ShowOptions } from './webview-protocol';
-import { ChatPanel, SettingsPanel } from './webviews';
+import { AgentsPanel, ChatPanel, SettingsPanel } from './webviews';
 
 const t = vscode.l10n.t;
 const INSTALL_URL = 'https://brokspace.org/docs/getting-started#1-install-brok';
 const VC_RUNTIME_URL = 'https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist';
 /** The first brok with `brok workspace export`. */
 const HANDOVER_BROK_VERSION = '0.15.0';
-const SECTIONS: SettingsSection[] = ['overview', 'model', 'search', 'memory', 'links', 'agents', 'diagnostics', 'report'];
+const SECTIONS: SettingsSection[] = ['overview', 'model', 'search', 'memory', 'links', 'agents', 'brokagents', 'diagnostics', 'report'];
 
 /** What the extension exposes to other extensions and tests. */
 export interface BrokspaceApi {
@@ -51,8 +53,10 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     const memory = new MemoryStore(model);
     const settings = new SettingsPanel(context, model, memory);
     const chat = new ChatPanel(context, model, memory);
+    const runs = new AgentRuns(model);
+    const agents = new AgentsPanel(context, model, memory, runs);
     const output = vscode.window.createOutputChannel('Brokspace');
-    context.subscriptions.push(model, memory, settings, chat, output);
+    context.subscriptions.push(model, memory, runs, settings, chat, agents, output);
 
     // Older editors have no Secondary Side Bar: the views contributed to the
     // Activity Bar are shown there instead.
@@ -61,12 +65,28 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     const trees: [string, vscode.TreeDataProvider<unknown>][] = [
         ['brokspace.links', new LinksTree(model)],
         ['brokspace.members', new MembersTree(model)],
-        ['brokspace.shards', new ShardsTree(model)],
         ['brokspace.skills', new SkillsTree(model)],
     ];
     for (const [view, tree] of trees) {
         context.subscriptions.push(vscode.window.registerTreeDataProvider(viewId(view, secondary), tree));
     }
+    const agentsTree = vscode.window.createTreeView(viewId('brokspace.agents', secondary), {
+        treeDataProvider: new AgentsTree(model, runs),
+    });
+    const summarize = (): void => {
+        const all = runs.runs();
+        const active = all.filter((run) => isActive(run.state));
+        const running = all.filter((run) => run.state === 'running').length;
+        const waiting = all.filter((run) => run.state === 'queued').length;
+        agentsTree.badge = active.length ? { value: active.length, tooltip: t('{0} agents running or waiting', active.length) } : undefined;
+        agentsTree.description = active.length
+            ? waiting
+                ? t('{0} of {1} running · {2} queued', running, runs.limit, waiting)
+                : t('{0} of {1} running', running, runs.limit)
+            : undefined;
+    };
+    context.subscriptions.push(agentsTree, runs.onDidChange(summarize));
+    summarize();
     registerChatParticipant(context, model, memory);
     registerMcp(context, model);
     context.subscriptions.push(statusBar(model));
@@ -392,6 +412,24 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     register('brokspace.reportBug', (bug?: unknown) =>
         openSettings('report', { bug: typeof bug === 'object' && bug ? (bug as Partial<BugInput>) : { repo: 'vscode' } }),
     );
+
+    // ---------------------------------------------------------------- Brok Agents
+    register('brokspace.openAgents', (arg?: unknown) => agents.show(typeof arg === 'string' ? arg : undefined));
+    register('brokspace.newAgent', () => agents.show(undefined, true));
+    const runOf = (arg: unknown): string | undefined => (typeof arg === 'string' ? arg : (arg as Item | undefined)?.run?.id);
+    for (const [id, action] of [
+        ['brokspace.pauseRun', 'pause'],
+        ['brokspace.resumeRun', 'resume'],
+        ['brokspace.stopRun', 'stop'],
+    ] as const) {
+        register(id, async (arg?: unknown) => {
+            const run = runOf(arg);
+            if (run) {
+                await runs.control(action, run).catch((error) => vscode.window.showErrorMessage(message(error)));
+            }
+        });
+    }
+    register('brokspace.clearRuns', () => runs.clearEnded());
 
     // ---------------------------------------------------------------- service, setup, shards
     let settingUp: Promise<boolean> | undefined;
