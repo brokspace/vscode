@@ -175,6 +175,8 @@ export interface ShardManifest {
         network?: boolean;
         process?: string[];
         env?: string[];
+        /** Secrets of brok's local store the shard may read, once granted. */
+        secrets?: string[];
     };
     subscribes_to?: string[];
     publishes_to?: string[];

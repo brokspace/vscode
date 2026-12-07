@@ -724,6 +724,215 @@ body.page-settings #root {
     outline-offset: 1px;
 }
 
+/* ------------------------------------------------------------ shard hub
+   Installed shards as cards, an install form and the catalog that is coming. */
+
+.bk-hub {
+    display: flex;
+    flex-direction: column;
+    gap: var(--bk-space-4);
+    padding: var(--bk-space-3);
+    line-height: var(--bk-line);
+}
+
+.bk-hub-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--bk-space-2);
+    min-width: 0;
+}
+
+.bk-hub-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--bk-space-2);
+}
+
+.bk-hub-title {
+    margin: 0;
+    font-size: 1.05em;
+    font-weight: 600;
+}
+
+.bk-hub-subtitle {
+    margin: var(--bk-space-2) 0 0;
+    font-size: 0.95em;
+    font-weight: 600;
+}
+
+.bk-hub-note {
+    margin: 0;
+    overflow-wrap: anywhere;
+    color: var(--vscode-descriptionForeground);
+}
+
+.bk-hub-filter,
+.bk-hub-install-row .bk-text {
+    flex: 1 1 8em;
+    min-width: 0;
+}
+
+.bk-hub-install-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--bk-space-2);
+}
+
+.bk-hub-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--bk-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.bk-hub-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--bk-space-1);
+    min-width: 0;
+    padding: var(--bk-space-2) var(--bk-space-3);
+    border: 1px solid var(--bk-border);
+    border-radius: var(--bk-radius);
+    background: var(--vscode-editorWidget-background, transparent);
+}
+
+.bk-hub-card-head {
+    display: flex;
+    align-items: baseline;
+    gap: var(--bk-space-2);
+    max-width: 100%;
+}
+
+.bk-hub-icon {
+    flex: none;
+    align-self: center;
+}
+
+.bk-hub-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+
+.bk-hub-version {
+    color: var(--vscode-descriptionForeground);
+    font-size: 0.9em;
+}
+
+.bk-hub-badges,
+.bk-hub-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--bk-space-1) var(--bk-space-2);
+}
+
+.bk-hub-actions {
+    margin-top: var(--bk-space-1);
+}
+
+.bk-hub-description {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.bk-hub-details {
+    align-self: stretch;
+    min-width: 0;
+    padding-top: var(--bk-space-2);
+    border-top: 1px solid var(--bk-border);
+}
+
+.bk-hub-facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 2px var(--bk-space-3);
+    margin: 0;
+}
+
+.bk-hub-facts dt {
+    color: var(--vscode-descriptionForeground);
+}
+
+.bk-hub-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.bk-hub-permissions {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: var(--bk-space-1) 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.bk-hub-permission {
+    display: flex;
+    align-items: baseline;
+    gap: var(--bk-space-1);
+    overflow-wrap: anywhere;
+}
+
+.bk-hub-permission .codicon {
+    flex: none;
+    font-size: 12px;
+}
+
+.bk-hub-permission-notable .codicon {
+    color: var(--vscode-editorWarning-foreground);
+}
+
+.bk-hub-preview {
+    align-self: stretch;
+}
+
+.bk-hub-soon .bk-hub-icon {
+    align-self: flex-start;
+}
+
+.bk-hub-soon {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: var(--bk-space-2);
+    border-style: dashed;
+    color: var(--vscode-descriptionForeground);
+}
+
+/* A narrow side bar: the facts stack, the buttons take the line, and the placeholder card stacks its icon above the text. */
+@container (max-width: 300px) {
+    .bk-hub {
+        padding: var(--bk-space-2);
+    }
+
+    .bk-hub-soon {
+        flex-direction: column;
+    }
+
+    /* The version drops under the name instead of squeezing it to a few letters a line. */
+    .bk-hub-card-head {
+        flex-wrap: wrap;
+        gap: 0 var(--bk-space-2);
+    }
+
+    .bk-hub-facts {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .bk-hub-facts dd {
+        margin-bottom: var(--bk-space-1);
+    }
+}
+
+body.vscode-high-contrast .bk-hub-card,
+body.vscode-high-contrast-light .bk-hub-card {
+    border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder));
+}
+
 /* ------------------------------------------------------- attached context */
 
 .bk-chips {
@@ -984,6 +1193,11 @@ body.page-settings #root {
     color: var(--vscode-button-secondaryForeground);
 }
 
+/* The Shard Hub's secondary buttons answer the pointer; elsewhere they stay as they were. */
+.bk-hub .bk-button-secondary:hover {
+    background: var(--vscode-button-secondaryHoverBackground);
+}
+
 /* ---------------------------------------------------------------- accessibility baseline
    One focus ring for everything that takes the keyboard, motion that follows
    the system preference, borders where a high-contrast theme needs them, and
@@ -1088,8 +1302,8 @@ body.vscode-high-contrast-light .bk-history-kind-on {
     container-type: inline-size;
 }
 
-/* Four tabs with their names need about 380px. */
-@container (max-width: 380px) {
+/* Five tabs with their names need about 500px. */
+@container (max-width: 500px) {
     .bk-workspace-tab {
         padding: var(--bk-space-1);
         font-size: 0;

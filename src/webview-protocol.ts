@@ -129,6 +129,8 @@ export type HostMessage =
     | { type: 'composer/set'; route: Route; draft?: string }
     /** A command or the editor chat asked for the saved sessions: the sidebar shows its History tab. */
     | { type: 'history/reveal' }
+    /** A command asked for the Shard Hub: the sidebar shows its tab. */
+    | { type: 'hub/reveal' }
     | { type: 'chat/turn'; turn: ChatTurn }
     | { type: 'chat/progress'; id: string; text: string }
     | { type: 'chat/chunk'; id: string; text: string }

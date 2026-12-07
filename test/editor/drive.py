@@ -9,8 +9,9 @@ with brok 0.21.0, and the upgrade hint with an older brok), and the Quick Skills
 name in every place the editor shows it (brokspace/vscode#157), the
 Assistant using the full width it is given (brokspace/vscode#160), the one
 message box for searching and asking with its single History tab
-(brokspace/vscode#161), and Settings > AI Models with a stand-in agent CLI
-(brokspace/vscode#150).
+(brokspace/vscode#161), Settings > AI Models with a stand-in agent CLI
+(brokspace/vscode#150), and the Shard Hub tab with the shards installed here
+and the online catalog marked as coming soon (brokspace/vscode#162).
 
     drive.py <.vsix> <VS Code folder> <brok> <brok-agent>
 
@@ -229,7 +230,7 @@ class Editor:
     def settings(self, section):
         """A section of the Settings tab of the side bar."""
         frame = self.open_chat()
-        frame.locator(".bk-workspace-tab").nth(2).click()
+        frame.locator("#bk-tab-settings").click()
         frame.locator(".bk-settings-nav").get_by_role("button", name=section, exact=True).click()
         return frame
 
@@ -335,8 +336,8 @@ def checks(editor):
         frame = editor.chat()
         got = frame.evaluate("innerWidth")
         check(f"the side bar takes about {target}px", abs(got - target) < 40, got)
-        for index, tab in enumerate(("chat", "history", "settings")):
-            frame.locator(".bk-workspace-tab").nth(index).click()
+        for tab in ("chat", "history", "hub", "settings"):
+            frame.locator(f"#bk-tab-{tab}").click()
             time.sleep(1)
             over = frame.evaluate(OVERFLOW)
             check(f"nothing scrolls sideways in {tab} at {got}px", not over, over)
@@ -434,7 +435,7 @@ def sidebar(editor):
     check("the Overview and Memory views are gone",
           not any(re.search(r"\b(Overview|Memory)\b", h, re.I) for h in headers), headers)
     tabs = frame.locator(".bk-workspace-tab").all_inner_texts()
-    check("Diagnostics is a tab next to Settings", [t.strip() for t in tabs][2:] == ["Settings", "Diagnostics"], tabs)
+    check("Diagnostics is a tab next to Settings", [t.strip() for t in tabs][3:] == ["Settings", "Diagnostics"], tabs)
     nav = frame.locator("#bk-panel-settings .bk-settings-nav").inner_text()
     check("Settings lists neither Diagnostics nor Report a bug", "Diagnostics" not in nav and "Report" not in nav, nav)
     mounted = frame.locator("#bk-panel-diagnostics .bk-settings").count()
@@ -871,6 +872,245 @@ def unified_contrast(editor, user, base):
         shot(page, f"unified-history-{tone}")
         frame.locator("#bk-tab-chat").click()
     settings.write_text(json.dumps(base))
+
+
+def code_editor(page):
+    """Puts the keyboard in a code editor, opening a file when none is."""
+    lines = page.locator(".editor-instance .monaco-editor .view-lines")
+    if not lines.count():
+        page.keyboard.press("Control+p")
+        page.keyboard.type("main.py")
+        time.sleep(1)
+        page.keyboard.press("Enter")
+        until(lambda: lines.count(), 15)
+    lines.first.click()
+
+
+def hub_shard(ws):
+    """A skill shard on disk, as someone developing one has it, asking for a few permissions."""
+    folder = ws.parent / "shards" / "hub-demo"
+    (folder / "skills/demo").mkdir(parents=True, exist_ok=True)
+    (folder / "skills/demo/SKILL.md").write_text("---\nname: demo\ndescription: A demo Quick Skill.\n---\n\nSay hello.\n")
+    (folder / "shard.json").write_text(json.dumps({
+        "name": "hub-demo", "version": "0.3.1", "description": "A demo shard installed from a folder.",
+        "license": "MIT", "brok": ">=0.1.0", "skills": ["skills"],
+        # What a person should weigh before installing: the network, other programs and writes are marked.
+        "permissions": {"network": True, "process": ["git"], "filesystem": {"read": ["src"], "write": ["dist"]}},
+    }, indent=2) + "\n")
+    return folder
+
+
+def ghost_shard(ws, env):
+    """A shard with a program, installed and then its program deleted: brok says its state is missing-binary."""
+    folder = ws.parent / "shards" / "ghost"
+    (folder / "bin").mkdir(parents=True, exist_ok=True)
+    (folder / "bin/ghost").write_text("#!/bin/sh\nexit 0\n")
+    (folder / "bin/ghost").chmod(0o755)
+    (folder / "shard.json").write_text(json.dumps({
+        "name": "ghost", "version": "0.1.0", "description": "A shard whose program went missing.",
+        "license": "MIT", "brok": ">=0.1.0", "entrypoint": "bin/ghost", "runtime": "native",
+    }, indent=2) + "\n")
+    subprocess.run(["brok", "shard", "install", "--yes", str(folder)], cwd=ws, env=env, check=True, capture_output=True)
+    for binary in pathlib.Path(env["BROKSPACE_HOME"]).glob("workspaces/*/shards/ghost/bin/ghost"):
+        binary.unlink()
+
+
+def malformed_shard(ws):
+    """A shard.json from a folder nobody vetted: every field the tab draws is the wrong type."""
+    folder = ws.parent / "shards" / "malformed"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "shard.json").write_text(json.dumps({
+        "name": "malformed", "version": "1.0.0", "description": {"text": "an object"}, "authors": [{"name": "x"}],
+        "license": {"id": "MIT"}, "permissions": {"network": "yes", "process": {"0": "git"}, "filesystem": 3},
+    }))
+    return folder
+
+
+def shard_hub(editor, ws, user):
+    """The Shard Hub tab: installed shards, install from a folder, enable, remove, and the catalog coming soon (#162)."""
+    page = editor.page
+    code_editor(page)
+    frame = editor.open_chat()
+    tabs = [t.strip() for t in frame.locator(".bk-workspace-tab").all_inner_texts()]
+    check("Shard Hub is the tab after History", tabs[:3] == ["Assistant", "History", "Shard Hub"], tabs)
+    editor.command("Brokspace: Show the Shard Hub")
+    check("Show the Shard Hub opens its tab",
+          until(lambda: frame.locator("#bk-tab-hub").get_attribute("aria-selected") == "true", 10))
+    panel = frame.locator("#bk-panel-hub")
+    check("the Installed part lists the shard that ships with brok",
+          until(lambda: panel.locator('[data-shard="brok-agent"]').count(), 20), panel.inner_text())
+    check("it is marked as built in and cannot be removed",
+          "Built in" in panel.locator('[data-shard="brok-agent"]').inner_text()
+          and not panel.locator('[data-shard="brok-agent"]').get_by_role("button", name="Remove").count())
+    soon = panel.locator("#bk-hub-online").locator("xpath=..")
+    check("the online catalog says Coming soon", "Coming soon" in soon.inner_text(), soon.inner_text())
+    external = frame.evaluate("""() => performance.getEntriesByType('resource').map((e) => e.name)
+        .filter((n) => /^https?:/.test(n) && !/vscode-cdn|127[.]0[.]0[.]1|localhost/.test(n))""")
+    check("the tab asks the network for nothing", not external, external)
+    shot(page, "hub-installed")
+
+    # Details of a shard: what it asks for.
+    agent = panel.locator('[data-shard="brok-agent"]')
+    agent.get_by_role("button", name="Details").click()
+    check("Details lists the permissions of a shard",
+          until(lambda: "Permissions" in agent.inner_text(), 20), agent.inner_text())
+    shot(page, "hub-details")
+    check("the built-in source is said in words", "Built in with brok" in agent.inner_text() and "builtin" not in agent.inner_text(),
+          agent.inner_text())
+    agent.get_by_role("button", name="Details of brok-agent").click()
+    # The shard that ships with brok is not switched off by one click.
+    config = ws / ".brokspace/brok.yml"
+    agent.get_by_role("button", name="Disable brok-agent").click()
+    dialog = page.locator(".monaco-dialog-box")
+    check("Disable asks first for the shard that ships with brok",
+          until(lambda: dialog.is_visible() and "brok-agent" in dialog.inner_text(), 20))
+    shot(page, "hub-disable-builtin")
+    dialog.get_by_role("button", name="Cancel").click()
+    time.sleep(1)
+    check("Cancel leaves it on", "Disabled" not in agent.inner_text()
+          and not re.search(r"brok-agent:\s*\n\s*enabled: false", config.read_text() if config.exists() else ""), agent.inner_text())
+    check("no restart is offered for a change that was not made", "Restart Brokspace" not in panel.inner_text(), panel.inner_text()[:200])
+
+    # Install from a folder: the permissions are shown first, then the dialog asks.
+    folder = hub_shard(ws)
+    field = panel.get_by_label("Folder with a shard.json")
+    field.fill(str(ws.parent / "shards" / "missing"))
+    check("a folder that is not there is said so",
+          until(lambda: "not a folder" in panel.inner_text(), 10), panel.inner_text()[-300:])
+    field.fill(str(ws.parent / "shards"))
+    check("a folder without shard.json is said so",
+          until(lambda: "no shard.json" in panel.inner_text(), 10), panel.inner_text()[-300:])
+    field.fill(str(folder))
+    preview = panel.locator(".bk-hub-preview")
+    check("the folder's shard is previewed before anything is installed",
+          until(lambda: preview.count() and "hub-demo" in preview.inner_text(), 10), panel.inner_text()[-300:])
+    check("nothing is installed yet", not panel.locator('[data-shard="hub-demo"]').count())
+    notable = preview.locator(".bk-hub-permission-notable")
+    check("the network, the program and the write are marked", notable.count() == 3, preview.inner_text())
+    check("a marked permission says Warning for a screen reader",
+          all("Warning:" in text for text in notable.all_inner_texts()) and "Warning:" not in preview.locator("li").last.inner_text(),
+          preview.inner_text())
+    shot(page, "hub-preview")
+    # Install only ever installs what the field shows: editing the path takes the old preview away at once.
+    field.press_sequentially("x")
+    check("the preview and its Install button go as soon as the path is edited",
+          not preview.count() and not panel.get_by_role("button", name="Install", exact=True).count(),
+          panel.inner_text()[-200:])
+    field.fill(str(folder))
+    check("the preview comes back for the path that is shown", until(lambda: preview.count(), 10))
+    preview.get_by_role("button", name="Install").click()
+    check("Install asks first", until(lambda: dialog.is_visible() and "hub-demo" in dialog.inner_text(), 20),
+          dialog.inner_text() if dialog.count() else "")
+    dialog.get_by_role("button", name="Cancel").click()
+    time.sleep(1)
+    check("Cancel installs nothing", not panel.locator('[data-shard="hub-demo"]').count())
+    preview.get_by_role("button", name="Install").click()
+    until(lambda: dialog.is_visible(), 20)
+    dialog.get_by_role("button", name="Install").click()
+    row = panel.locator('[data-shard="hub-demo"]')
+    check("the installed shard is listed", until(lambda: row.count(), 90), panel.inner_text()[-300:])
+    check("the field is empty again", field.input_value() == "", field.input_value())
+    check("a skill shard says it only has Quick Skills", "Quick Skills only" in row.inner_text(), row.inner_text())
+    check("it shows its version and description", "0.3.1" in row.inner_text() and "A demo shard" in row.inner_text(), row.inner_text())
+    check("the tab offers to restart", "Restart Brokspace" in panel.inner_text(), panel.inner_text()[:300])
+    shot(page, "hub-installed-demo")
+
+    # Enable state goes through brok config.
+    check("its buttons say which shard they act on",
+          all(row.get_by_role("button", name=f"{label} hub-demo").count() == 1 for label in ("Details of", "Disable", "Remove")),
+          row.inner_html()[:400])
+    row.get_by_role("button", name="Disable hub-demo").click()
+    check("Disable switches it off in brok.yml",
+          until(lambda: re.search(r"hub-demo:\s*\n\s*enabled: false", config.read_text()), 20), config.read_text()[-300:])
+    check("its badge says Disabled", until(lambda: "Disabled" in row.inner_text(), 20), row.inner_text())
+    row.get_by_role("button", name="Enable hub-demo").click()
+    check("Enable turns it on again in brok.yml and the badge",
+          until(lambda: re.search(r"hub-demo:\s*\n\s*enabled: true", config.read_text())
+                and "Disabled" not in row.inner_text() and "Quick Skills only" in row.inner_text(), 20),
+          (config.read_text()[-120:], row.inner_text()))
+    row.get_by_role("button", name="Details of hub-demo").click()
+    check("Details of an installed folder shows its source and Quick Skills",
+          until(lambda: "hub-demo" in row.inner_text() and "Source" in row.inner_text() and "Quick Skills" in row.inner_text(), 20),
+          row.inner_text())
+    shot(page, "hub-demo-details")
+
+    # Remove asks first.
+    row.get_by_role("button", name="Remove hub-demo").click()
+    check("Remove asks first", until(lambda: dialog.is_visible() and "hub-demo" in dialog.inner_text(), 20))
+    dialog.get_by_role("button", name="Cancel").click()
+    time.sleep(1)
+    check("Cancel keeps the shard", row.count() == 1)
+    row.get_by_role("button", name="Remove hub-demo").click()
+    until(lambda: dialog.is_visible(), 20)
+    dialog.get_by_role("button", name="Remove").click()
+    check("Remove takes it off the list", until(lambda: not row.count(), 30), panel.inner_text()[:300])
+    check("the removal is announced", "hub-demo is removed" in panel.locator('[role="status"]').first.text_content(),
+          panel.locator('[role="status"]').first.text_content())
+    check("the folder itself is untouched", (folder / "shard.json").is_file())
+
+    # A shard.json with the wrong types is shown as far as it can be, and the other tabs stay.
+    field.fill(str(malformed_shard(ws)))
+    check("a shard.json with objects for its text is previewed, not fatal",
+          until(lambda: preview.count() and "malformed" in preview.inner_text(), 10), panel.inner_text()[-300:])
+    check("the other tabs are still there", frame.locator(".bk-workspace-tab").count() == 5
+          and frame.locator("#bk-tab-chat").is_visible(), frame.locator(".bk-workspace-tab").count())
+    shot(page, "hub-malformed")
+    field.fill("")
+
+
+def hub_looks(editor, ws, env, user):
+    """The Shard Hub tab with a shard installed: narrow and wide, dark and light (#162)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    code_editor(page)
+    # A second shard, installed from a terminal as a developer would: the tab shows it when it opens.
+    folder = hub_shard(ws)
+    subprocess.run(["brok", "shard", "install", "--yes", str(folder)], cwd=ws, env=env, check=True, capture_output=True)
+    ghost_shard(ws, env)
+    for theme in ("Default Dark Modern", "Default Light Modern"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        tone = "light" if "Light" in theme else "dark"
+        for width in (170, 520):
+            editor.resize(width)
+            frame = editor.open_chat()
+            frame.locator("#bk-tab-hub").click()
+            panel = frame.locator("#bk-panel-hub")
+            until(lambda: panel.locator(".bk-hub-card").count(), 20)
+            ghost = panel.locator('[data-shard="ghost"]')
+            check(f"a shard without its program says so ({theme}, {width}px)",
+                  "Program missing" in ghost.inner_text() and ghost.locator(".codicon-warning").count() == 1, ghost.inner_text())
+            panel.locator(".bk-hub-card [aria-expanded]").first.click()
+            time.sleep(1)
+            panel.evaluate("(e) => e.scrollTo(0, 0)")
+            shot(page, f"hub-{tone}-{width}")
+            # The marked permissions of a shard about to be installed.
+            panel.get_by_label("Folder with a shard.json").fill(str(folder))
+            until(lambda: panel.locator(".bk-hub-preview").count(), 10)
+            panel.locator(".bk-hub-preview").scroll_into_view_if_needed()
+            time.sleep(0.3)
+            shot(page, f"hub-{tone}-{width}-preview")
+            panel.evaluate("(e) => e.scrollTo(0, e.scrollHeight)")
+            time.sleep(0.3)
+            shot(page, f"hub-{tone}-{width}-end")
+            over = frame.evaluate(OVERFLOW)
+            check(f"the Shard Hub scrolls no sideways at {width}px ({theme})", not over, over)
+            edge = panel.evaluate("(e) => e.getBoundingClientRect().left + e.clientWidth")
+            cut = panel.locator(".bk-hub button, .bk-hub input, .bk-hub-card, .bk-badge").evaluate_all(
+                "(all, edge) => all.filter((e) => e.getBoundingClientRect().right > edge + 1 || e.getBoundingClientRect().width < 8)"
+                ".map((e) => e.tagName + '.' + e.className)", edge)
+            check(f"no control or card of the Shard Hub is cut at {width}px ({theme})", not cut, cut)
+            clipped = frame.locator(".bk-workspace-tab").evaluate_all(
+                "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 10 || r.right > innerWidth; }).length")
+            check(f"no side bar tab is clipped with five tabs at {width}px ({theme})", clipped == 0, clipped)
+            panel.get_by_label("Folder with a shard.json").fill("")
+            panel.locator(".bk-hub-card [aria-expanded]").first.click()
+            frame.locator("#bk-tab-chat").click()
+    settings.write_text(json.dumps(base))
+    for name in ("hub-demo", "ghost"):
+        subprocess.run(["brok", "shard", "remove", name], cwd=ws, env=env, capture_output=True)
+    editor.resize(320)
 
 
 def levels(editor, ws, env):
@@ -1537,6 +1777,8 @@ def main():
                     "layout": lambda editor: assistant_layout(editor, user),
                     "unified": lambda editor: unified_assistant(editor, ws, user),
                     "ai_models": lambda editor: ai_models(editor, ws, user),
+                    "hub": lambda editor: shard_hub(editor, ws, user),
+                    "hub_looks": lambda editor: hub_looks(editor, ws, env, user),
                 }
                 only = [name for name in os.environ.get("BROKSPACE_ONLY", "").split(",") if name]
                 for name, phase in phases.items():

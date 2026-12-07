@@ -30,6 +30,7 @@ Literal colors are not allowed except the brand token and a fallback inside `var
 | Tab            | `bk-workspace-tab` in a `role="tablist"` | Arrow keys move; icon only when the sidebar is narrow, the name stays                  |
 | Context chip   | `bk-chip`                                | Shows what is attached and what was done to it                                         |
 | Session row    | `bk-history-item`                        | History tab                                                                            |
+| Shard card     | `bk-hub-card`                            | Shard Hub: name, state, actions; a dashed one is coming soon                           |
 | Route toggle   | `bk-route` in a `role="radiogroup"`      | Auto, Ask, Search above the message box; arrow keys move; icons only below 300px       |
 | Kind filter    | `bk-history-kind` (`aria-pressed`)       | History: All, Questions, Searches, Memories; wraps, never scrolls                      |
 | Activity step  | `bk-step`                                | A step of an answer: kind, state, duration                                             |

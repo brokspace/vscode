@@ -19,6 +19,8 @@ import { isAgentCli, knownCliPath, llmName, loginCommand } from './core/models';
 import { emptyProgress, type Progress, readProgress } from './core/onboarding';
 import type { BugInput, LinkInput } from './core/protocol';
 import { markInterrupted, readHistory, remove, rename, type StoredSession, titleFrom, upsert, writeHistory } from './core/sessions';
+import { previewShard } from './core/shard-folder';
+import { enabledKey, isBuiltin } from './core/shards';
 import { cite, parseRequest, type SessionTurn } from './core/text';
 import { chooseLevel, currentLevel, levelSupport, upgradeHint } from './levels';
 import type { MemoryStore } from './memory';
@@ -293,6 +295,47 @@ abstract class BrokspaceWebview implements vscode.Disposable {
                 loginTerminals.set(login.provider, terminal);
                 terminal.show();
                 return undefined;
+            }
+            case 'shardInfo':
+                needsRoot();
+                return brok.shardInfo(root, params[0] as string);
+            case 'previewShard':
+                return previewShard(root, params[0] as string);
+            case 'chooseShardFolder': {
+                const picked = await vscode.window.showOpenDialog({
+                    canSelectFolders: true,
+                    canSelectFiles: false,
+                    defaultUri: root ? vscode.Uri.file(root) : undefined,
+                    openLabel: t('Choose'),
+                });
+                return picked?.[0]?.fsPath;
+            }
+            // The commands ask first, and show brok's output; they say whether it was done.
+            case 'installShard':
+                needsRoot();
+                return vscode.commands.executeCommand('brokspace.installShard', params[0]);
+            case 'removeShard':
+                needsRoot();
+                return vscode.commands.executeCommand('brokspace.removeShard', params[0]);
+            case 'setShardEnabled': {
+                needsRoot();
+                const [name, enabled] = params as [string, boolean];
+                // The shard that ships with brok runs the agent: switching it off is asked first.
+                const builtin = this.model.ready?.status.shards?.find((shard) => shard.name === name);
+                if (!enabled && builtin && isBuiltin(builtin)) {
+                    const disable = t('Disable');
+                    const answer = await vscode.window.showWarningMessage(
+                        t('Disable {0}? It ships with brok, and the agent features of Brokspace depend on it.', name),
+                        { modal: true },
+                        disable,
+                    );
+                    if (answer !== disable) {
+                        return false;
+                    }
+                }
+                await brok.setConfig(root, enabledKey(name), enabled);
+                await this.model.refresh();
+                return true;
             }
             case 'config':
                 return brok.config(root);
@@ -762,6 +805,18 @@ export class ChatPanel extends BrokspaceWebview {
                 void this.pickSession();
             } else {
                 this.toSidebar({ type: 'history/reveal' });
+            }
+        });
+    }
+
+    /** Opens the sidebar on its Shard Hub tab. An editor with no side bar gets the Shards view. */
+    showShardHub(): void {
+        const commands = openChatCommands(hasSecondarySidebar(vscode.version));
+        void runFirst(commands, (command) => vscode.commands.executeCommand(command)).then((opened) => {
+            if (opened) {
+                this.toSidebar({ type: 'hub/reveal' });
+            } else {
+                void vscode.commands.executeCommand('brokspace.shards.focus');
             }
         });
     }
