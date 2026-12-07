@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { Brok } from '../../src/core/brok';
 import {
     checkState,
+    cliNameTaken,
     fallbackChoices,
     filterProviders,
     isLocal,
@@ -150,6 +151,13 @@ test('a CLI location is accepted when the user picked it or a provider names it'
     assert.equal(knownCliPath('/x', new Set(), c), false);
     assert.equal(knownCliPath('/etc/passwd', new Set(), c), false);
     assert.equal(knownCliPath('/etc/passwd', new Set(), undefined), false);
+});
+
+test('a CLI is not added over a provider that already has its name', () => {
+    const c = config({ gemini: api('https://example.invalid/v1'), claude: cli('claude') }, 'gemini');
+    assert.equal(cliNameTaken(c, 'gemini'), true);
+    assert.equal(cliNameTaken(c, 'claude'), true);
+    assert.equal(cliNameTaken(c, 'codex'), false);
 });
 
 /** A Brok whose commands are recorded and answer from a script, no process started. */

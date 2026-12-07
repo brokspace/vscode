@@ -26,6 +26,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Settings > AI Models could replace an API model with an agent CLI of the same name when `brok.yml` had changed after the page was drawn (edited by hand, or `brok setup llm` in a terminal): the page still offered **Add**. Opening a Settings section now reads `brok.yml` again, and **Add** checks the file as it is at that moment and refuses.
+- Tests: the real-editor check no longer fails at startup with `no workbench` (it never saw a window that opened after it connected), tries the start again with a clean profile and prints diagnostics if a window still does not show, and its Brok Agents phases no longer depend on the runs earlier phases left behind ([#181](https://github.com/brokspace/vscode/issues/181)).
 - Settings > Coding agents and AI Models lost part of their layout outside a very narrow side bar: a stylesheet block was left open, so the rules after it (lists of servers and exports, rows, status labels) only applied below 300px. They now apply at every width, and a unit test checks that every webview stylesheet closes its blocks.
 
 ## [0.12.0] - 2026-12-06

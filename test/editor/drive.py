@@ -21,7 +21,9 @@ them: the strip, `/agent` and `/agents`, the runs in the conversation and `@agen
 Needs Linux, a display (`xvfb-run -a`) and `pip install playwright`. The model
 is a stand-in in this process: no key, and no model is downloaded. Buttons that
 open external links are never pressed. On failure, screenshots and the editor's
-log are left in out/editor. BROKSPACE_ONLY=unified (a name of `PHASES` in
+log are left in out/editor. An editor that does not show its window is launched
+again, with a new profile, up to `STARTS` times (only the start is repeated, never
+a check). BROKSPACE_ONLY=unified (a name of `PHASES` in
 `main`, comma separated) runs just those, to iterate on one change.
 """
 import json
@@ -36,9 +38,11 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import sync_playwright
 
 VSIX, CODE, BROK, AGENT = (pathlib.Path(arg).resolve() for arg in sys.argv[1:5])
@@ -70,6 +74,9 @@ OVERFLOW = """() => [...document.querySelectorAll('*')].filter((e) => {
     const x = getComputedStyle(e).overflowX;
     return e.clientWidth > 30 && e.scrollWidth > e.clientWidth + 1 && (x === 'auto' || x === 'scroll');
 }).map((e) => `${e.className} ${e.scrollWidth}>${e.clientWidth}`)"""
+
+# Launches of the editor before giving up on a window.
+STARTS = 3
 
 failures = []
 # What the stand-in model was asked: the collaboration policy rides on the request.
@@ -145,6 +152,103 @@ def workspace(root, env, model_port):
     config.write_text(text.replace("http://localhost:11434/v1", f"http://127.0.0.1:{model_port}/v1"))
     subprocess.run(["brok", "start"], cwd=ws, env=env, check=True, capture_output=True)
     return ws
+
+
+def workbench(browser, seconds=60):
+    """The editor's window, or None after the time.
+
+    The sync API of Playwright only hears of a new window inside a call to it: reading
+    `pages` between `time.sleep` calls never sees a window that opened after the
+    connection, which was the "no workbench" failure on VS Code 1.94.
+    """
+    context = browser.contexts[0]
+    deadline = time.time() + seconds
+    while True:
+        page = next((p for p in context.pages if "workbench" in p.url), None)
+        if page or time.time() > deadline:
+            return page
+        try:
+            context.wait_for_event("page", timeout=250)
+        except PlaywrightTimeout:
+            pass
+
+
+def tail(path, lines=40):
+    try:
+        text = path.read_text(errors="replace").splitlines()[-lines:]
+    except OSError as error:
+        return f"    (not read: {error})"
+    return "\n".join(f"    {line}" for line in text) or "    (empty)"
+
+
+def start_diagnostics(attempt, process, port, browser, user, log):
+    """What is known about an editor that showed no window, printed and kept in out/editor."""
+    code = process.poll()
+    print(f"  the editor {'is still running' if code is None else f'exited with {code}'}", flush=True)
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5) as response:
+            targets = [f"{target.get('type')} {target.get('url')}" for target in json.load(response)]
+        print(f"  CDP targets: {targets}", flush=True)
+    except (OSError, ValueError) as error:
+        print(f"  CDP targets: not listed ({error})", flush=True)
+    if browser:
+        print(f"  pages Playwright knows: {[p.url for p in browser.contexts[0].pages]}", flush=True)
+    print(f"  editor output:\n{tail(log)}", flush=True)
+    for main_log in sorted(user.glob("logs/*/main.log")):
+        print(f"  {main_log.name}:\n{tail(main_log)}", flush=True)
+    shutil.copy(log, OUT / f"{VERSION}-start-{attempt}.log")
+    if (user / "logs").is_dir():
+        shutil.copytree(user / "logs", OUT / f"{VERSION}-start-{attempt}-logs", dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("*.sock"))
+
+
+def kill_editor(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    process.wait()
+
+
+def start_editor(playwright, command, env, profile):
+    """Launches the editor until its window shows: (process, browser, window, profile folder).
+
+    Only this is repeated. `command(user, port)` is the command line, `profile(attempt)` a user data folder.
+    """
+    log = OUT / f"{VERSION}.log"
+    for attempt in range(1, STARTS + 1):
+        user = profile(attempt)
+        port = free_port()
+        with log.open("w") as output:
+            process = subprocess.Popen(command(user, port), env=env, stdout=output, stderr=subprocess.STDOUT,
+                                       start_new_session=True)
+        browser = None
+        try:
+            # Stops waiting at once when the editor has exited.
+            connected = until(lambda: process.poll() is not None
+                              or playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}"), 60)
+            problem = "the editor did not start"
+            if connected and process.poll() is None:
+                browser, problem = connected, "no workbench"
+                page = workbench(browser)
+                if page:
+                    return process, browser, page, user
+        except Exception as error:  # a connection lost while the editor starts
+            problem = str(error)
+        except BaseException:
+            kill_editor(process)
+            raise
+        # GitHub shows a warning on the run, so that a start that needed another try is not lost in a green job.
+        prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") else ""
+        print(f"{prefix}editor start {attempt} of {STARTS} failed: {problem}", flush=True)
+        start_diagnostics(attempt, process, port, browser, user, log)
+        if browser:
+            try:
+                browser.close()
+            except Exception:
+                pass
+        kill_editor(process)
+    sys.exit(f"the editor showed no window in {STARTS} tries")
 
 
 class Editor:
@@ -1457,6 +1561,9 @@ def new_agent(editor, frame, name, prompt, skills=()):
         editor.command("Notifications: Clear All Notifications")
     frame.get_by_role("button", name="New agent").first.click()
     frame.locator("#bk-ag-prompt").wait_for(state="visible")
+    # The form takes the focus to the question a frame after it opens: typing the name before that can land in the
+    # question, and the agent then gets a name made from it.
+    until(lambda: frame.evaluate("document.activeElement?.id") == "bk-ag-prompt", 5)
     frame.locator("#bk-ag-name").fill(name)
     frame.locator("#bk-ag-prompt").fill(prompt)
     for skill in skills:
@@ -1536,6 +1643,12 @@ def brok_agents(editor, ws, user, env):
             page.set_viewport_size(drawn)
 
 
+def clear_agent_runs(editor):
+    """Empties the runs of Brok Agents. With a brok that announces its answers (brok#452) the phases before
+    leave finished runs in the list, which no later phase may depend on (brokspace/vscode#181)."""
+    editor.command("Brokspace: Clear Finished Agents")
+
+
 def brok_agents_in_window(editor, ws, user, env):
     """Brok Agents: the sidebar list, the editor page, the limit, pause, resume, stop and the settings (#151)."""
     page = editor.page
@@ -1550,6 +1663,7 @@ def brok_agents_in_window(editor, ws, user, env):
     toasts = page.locator(".notifications-toasts")
     toast_text = lambda: toasts.inner_text() if toasts.count() else ""  # noqa: E731 - absent when nothing shows
 
+    clear_agent_runs(editor)
     # The side bar shows Brok Agents where Shards used to be.
     editor.view("Brok Agents")
     panes = page.locator(".pane-header").all_inner_texts()
@@ -1842,14 +1956,16 @@ def assistant_agents_in_window(editor, ws, user, env):
         check("/agents explains it too", "too old to run agents" in turn.inner_text(), turn.inner_text())
         return
 
-    # Phases before this one may have raised the limit or left runs behind: a fresh brok-agent runs with the default limit of two.
+    # Phases before this one may have raised the limit or left runs behind: a fresh brok-agent runs with the default limit of two,
+    # and the finished runs are cleared.
     subprocess.run(["brok", "stop"], cwd=ws, env=env, capture_output=True)
     subprocess.run(["brok", "start"], cwd=ws, env=env, capture_output=True)
     time.sleep(5)
+    clear_agent_runs(editor)
+    frame = editor.open_chat()
     # Empty state, and the commands in the popup.
     turn = agents_say(editor, "/agents")
-    check("/agents says when no agent has run, or lists the ones that did",
-          "No agents have run yet" in turn.inner_text() or turn.locator(".bk-agent-card").count() >= 1, turn.inner_text())
+    check("/agents says when no agent has run", "No agents have run yet" in turn.inner_text(), turn.inner_text())
     shot(page, "assistant-agents-empty")
     editor.box().fill("/agent")
     popup = frame.locator("#bk-slash-menu")
@@ -2185,6 +2301,17 @@ def ai_models(editor, ws, user):
     probe = subprocess.run([str(root / "bin" / "brok"), "llm", "check", "--json"], cwd=ws, capture_output=True)
     detect = subprocess.run([str(root / "bin" / "brok"), "setup", "llm", "--detect", "--json"], cwd=ws, capture_output=True)
     modern = probe.returncode == 0 and detect.returncode == 0
+    # Opened while nothing in a webview has the focus, which would take the shortcut and the typing.
+    if not page.locator(".editor-instance .monaco-editor .view-lines").count():
+        page.keyboard.press("Control+p")
+        page.keyboard.type("main.py")
+        time.sleep(1)
+        page.keyboard.press("Enter")
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    # The page is drawn before brok.yml changes, as when a model is added by hand or in a terminal: opening
+    # the section again reads it. Without this the phase passed or failed with what ran before it.
+    editor.settings("AI Models")
+    until(lambda: "API-based models" in editor.text(), 20)
     # More models than the picker shows without a filter, one that does not answer, and an API model named
     # like an agent CLI that is on the PATH (Add must not replace it).
     head = re.search(r"^( *)providers:[ \t]*\n", original, re.M)
@@ -2193,12 +2320,6 @@ def ai_models(editor, ws, user):
     extra = "".join(f"{pad}{name}:\n{pad}  base_url: http://127.0.0.1:9/v1\n{pad}  model: {model}\n"
                     for name, model in (("broken", "nothing"), ("spare-a", "a"), ("spare-b", "b"), ("gemini", "x")))
     config.write_text(original[:head.end()] + extra + original[head.end():])
-    if not page.locator(".editor-instance .monaco-editor .view-lines").count():
-        page.keyboard.press("Control+p")
-        page.keyboard.type("main.py")
-        time.sleep(1)
-        page.keyboard.press("Enter")
-    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
     editor.resize(520)
     frame = editor.settings("AI Models")
     for words in ("Default model", "CLI-based models", "API-based models", "Detected agent CLIs", "Check Connection"):
@@ -2249,6 +2370,24 @@ def ai_models_full(editor, frame, root, ws, config, original, settings, base):
           until(lambda: gemini.count() and gemini.get_by_role("button", name="Add Gemini CLI", exact=True).is_disabled(), 20)
           and "already exists" in gemini.inner_text(), gemini.inner_text() if gemini.count() else "")
     shot(page, "ai-models-detected")
+
+    # A model with a CLI's name that the page has not seen yet: the extension refuses too, and writes nothing.
+    before = config.read_text()
+    head = re.search(r"^( *)providers:[ \t]*\n", before, re.M)
+    pad = head.group(1) + "  "
+    unseen = before[:head.end()] + f"{pad}claude:\n{pad}  base_url: http://127.0.0.1:9/v1\n{pad}  model: mine\n" + before[head.end():]
+    config.write_text(unseen)
+    detected.get_by_role("button", name="Add Claude Code", exact=True).click()
+    check("Add does not replace a model added to brok.yml behind the page",
+          until(lambda: "A model named claude already exists" in editor.text(), 20) and config.read_text() == unseen,
+          (config.read_text(), editor.text()[-600:]))
+    config.write_text(before)
+    frame = editor.settings("AI Models")
+    detected = frame.locator('[data-cli="claude"]')
+    gemini = frame.locator('[data-cli="gemini"]')
+    check("opening the section again reads brok.yml",
+          until(lambda: detected.count() and detected.get_by_role("button", name="Add Claude Code", exact=True).is_enabled(), 30),
+          editor.text()[:600])
 
     # Installed elsewhere: the user picks an executable that is not on PATH.
     frame.get_by_role("button", name="Installed elsewhere? Choose its executable…").click()
@@ -2470,47 +2609,53 @@ def main():
     ws = None
     try:
         ws = workspace(root, env, server.server_port)
-        user = root / "user"
-        (user / "User").mkdir(parents=True)
-        (user / "User/settings.json").write_text(json.dumps({
-            "brokspace.brokPath": str(root / "bin/brok"),
-            "brokspace.updates.check": False,
-            "brokspace.chat.saveSessions": False,  # History then shows its longest note
-            "chat.disableAIFeatures": True,
-            "extensions.ignoreRecommendations": True,
-            "security.workspace.trust.enabled": False,
-            "update.mode": "none",
-            "window.dialogStyle": "custom",
-            "files.simpleDialog.enable": True,
-            "workbench.startupEditor": "none",
-        }))
-        folders = [f"--user-data-dir={user}", f"--extensions-dir={root / 'extensions'}"]
-        subprocess.run([str(CODE / "bin/code"), *folders, "--install-extension", str(VSIX)],
-                       env=env, check=True, capture_output=True)
-        if LOCALE and os.environ.get("BROKSPACE_LANGPACK"):
-            # An editor only runs in a language when a pack for it is installed; any pack for the locale will do (the pages are the extension's own).
-            subprocess.run([str(CODE / "bin/code"), *folders, "--install-extension", os.environ["BROKSPACE_LANGPACK"]],
+        extensions = f"--extensions-dir={root / 'extensions'}"
+
+        def settings(user):
+            (user / "User").mkdir(parents=True, exist_ok=True)
+            (user / "User/settings.json").write_text(json.dumps({
+                "brokspace.brokPath": str(root / "bin/brok"),
+                "brokspace.updates.check": False,
+                "brokspace.chat.saveSessions": False,  # History then shows its longest note
+                "chat.disableAIFeatures": True,
+                "extensions.ignoreRecommendations": True,
+                "security.workspace.trust.enabled": False,
+                "update.mode": "none",
+                "window.dialogStyle": "custom",
+                "files.simpleDialog.enable": True,
+                "workbench.startupEditor": "none",
+            }))
+
+        def install(user, what):
+            subprocess.run([str(CODE / "bin/code"), f"--user-data-dir={user}", extensions, "--install-extension", str(what)],
                            env=env, check=True, capture_output=True)
-            pack = next((root / "extensions").glob("*language-pack*"))
-            (user / "languagepacks.json").write_text(json.dumps({LOCALE.lower(): {
-                "hash": "0" * 32,
-                "extensions": [{"extensionIdentifier": {"id": pack.name.rsplit("-", 1)[0]}, "version": "1.0.0"}],
-                "translations": {"vscode": str(pack / "translations" / "main.i18n.json")},
-                "label": "Portuguese (Brazil)",
-            }}))
-        port = free_port()
-        with (OUT / f"{VERSION}.log").open("w") as log:
-            editor_process = subprocess.Popen(
-                [str(CODE / "code"), "--no-sandbox", "--disable-gpu", "--skip-welcome", *folders,
-                 *([f"--locale={LOCALE}"] if LOCALE else []),
-                 f"--remote-debugging-port={port}", str(ws)],
-                env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
-            )
+
+        settings(root / "user-1")
+        install(root / "user-1", VSIX)
+        if LOCALE and os.environ.get("BROKSPACE_LANGPACK"):
+            install(root / "user-1", os.environ["BROKSPACE_LANGPACK"])
+
+        def profile(attempt):
+            """A clean user data folder for each start."""
+            user = root / f"user-{attempt}"
+            settings(user)
+            if LOCALE and os.environ.get("BROKSPACE_LANGPACK"):
+                # An editor only runs in a language when a pack for it is installed; any pack for the locale will do (the pages are the extension's own).
+                pack = next((root / "extensions").glob("*language-pack*"))
+                (user / "languagepacks.json").write_text(json.dumps({LOCALE.lower(): {
+                    "hash": "0" * 32,
+                    "extensions": [{"extensionIdentifier": {"id": pack.name.rsplit("-", 1)[0]}, "version": "1.0.0"}],
+                    "translations": {"vscode": str(pack / "translations" / "main.i18n.json")},
+                    "label": "Portuguese (Brazil)",
+                }}))
+            return user
+
+        def command(user, port):
+            return [str(CODE / "code"), "--no-sandbox", "--disable-gpu", "--skip-welcome", f"--user-data-dir={user}",
+                    extensions, *([f"--locale={LOCALE}"] if LOCALE else []), f"--remote-debugging-port={port}", str(ws)]
+
         with sync_playwright() as playwright:
-            browser = until(lambda: playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}"), 60)
-            assert browser, "the editor did not start"
-            page = until(lambda: next((p for p in browser.contexts[0].pages if "workbench" in p.url), None), 60)
-            assert page, "no workbench"
+            editor_process, _, page, user = start_editor(playwright, command, env, profile)
             page.set_default_timeout(20_000)
             page.set_viewport_size({"width": 1400, "height": 900})
             try:
@@ -2547,7 +2692,7 @@ def main():
                 page.screenshot(path=str(OUT / f"{VERSION}-failure.png"))
     finally:
         if editor_process:
-            os.killpg(editor_process.pid, signal.SIGKILL)
+            kill_editor(editor_process)
         if ws:
             subprocess.run(["brok", "stop"], cwd=ws, env=env, capture_output=True)
         server.shutdown()

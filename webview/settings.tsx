@@ -18,6 +18,7 @@ import { memoryScopes } from '../src/core/isolation';
 import {
     checkState,
     checksById,
+    cliNameTaken,
     fallbackChoices,
     filterProviders,
     isLocal,
@@ -220,6 +221,8 @@ export class SettingsApp extends React.Component<{
         if (options.addMemory) {
             this.showDraft = true;
         }
+        // brok.yml may have changed since the page was drawn (edited by hand, `brok setup llm` in a terminal).
+        void this.loadConfig();
         if (options.bug) {
             this.bug = { ...this.bug, ...options.bug };
             this.prepared = undefined;
@@ -617,8 +620,7 @@ export class SettingsApp extends React.Component<{
                     <ul className="bk-rows">
                         {fresh.map((cli) => {
                             const busy = this.busy.has(`cli:${cli.id}`);
-                            // `brok setup llm --cli` names the provider after the CLI: it would replace an API provider of that name.
-                            const clash = config.llm.providers[cli.id] !== undefined;
+                            const clash = cliNameTaken(config, cli.id);
                             const picked = this.models.pick.get(cli.id) ?? '';
                             return (
                                 <li key={cli.id} className="bk-row bk-row-cli" data-cli={cli.id}>
