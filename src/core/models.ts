@@ -97,6 +97,29 @@ export function filterProviders(providers: [string, LlmProvider][], query: strin
     return providers.filter(([name, p]) => [name, p.model, p.command ?? '', providerKind(p)].some((s) => s.toLowerCase().includes(q)));
 }
 
+/** `llm.fallback` as brok.yml holds it, one name or several, as the names in order. */
+export function fallbackList(config: BrokConfig): string[] {
+    const written = config.llm.fallback;
+    return (Array.isArray(written) ? written : [written]).filter((name): name is string => !!name);
+}
+
+/**
+ * What to write back: nothing for no fallback, one name as a name (every brok
+ * reads that), and a list only for several.
+ */
+export function fallbackValue(names: string[]): string | string[] | undefined {
+    return names.length > 1 ? names : names[0];
+}
+
+/** `names` with the one at `index` asked one place earlier. */
+export function movedUp(names: string[], index: number): string[] {
+    const moved = [...names];
+    if (index > 0 && index < moved.length) {
+        moved.splice(index - 1, 0, ...moved.splice(index, 1));
+    }
+    return moved;
+}
+
 /** Fallbacks stay on this machine: only local providers, never the default itself. */
 export function fallbackChoices(config: BrokConfig): string[] {
     return Object.entries(config.llm.providers)

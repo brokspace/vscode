@@ -524,7 +524,6 @@
   "cloned by brok": "clonado pelo brok",
   "searchable": "pesquisável",
   "not searched: set it up first": "não pesquisado: configure-o primeiro",
-  "{0} is out of quota or rate limited, so your fallback model answered.": "{0} está sem cota ou com limite de requisições, então o seu modelo reserva respondeu.",
   "Brokspace was updated to {0}.": "O Brokspace foi atualizado para a versão {0}.",
   "See what changed": "Ver o que mudou",
   "not cloned yet": "ainda não clonado",
@@ -760,7 +759,6 @@
   "Use {0}": "Usar {0}",
   "None": "Nenhum",
   "Fallback": "Alternativa",
-  "Answers when the default is out of quota or rate limited. Only models on this machine are listed.": "Responde quando o padrão está sem cota ou com limite de taxa. Só aparecem modelos desta máquina.",
   "Roles": "Papéis",
   "Same as the default": "Igual ao padrão",
   "Used by review and panel workflows.": "Usado pelos fluxos de revisão e painel.",
@@ -967,5 +965,11 @@
   "llm.fallback \"{0}\" must run on this machine (a localhost address).": "llm.fallback \"{0}\" precisa rodar nesta máquina (um endereço localhost).",
   "llm.fallback lists \"{0}\" more than once.": "llm.fallback lista \"{0}\" mais de uma vez.",
   "llm.roles.{0} is not a role. Use one of: {1}.": "llm.roles.{0} não é um papel. Use um destes: {1}.",
-  "llm.roles.{0} names \"{1}\", which is not in llm.providers.": "llm.roles.{0} cita \"{1}\", que não está em llm.providers."
+  "llm.roles.{0} names \"{1}\", which is not in llm.providers.": "llm.roles.{0} cita \"{1}\", que não está em llm.providers.",
+  "{0} did not answer (out of quota, rate limited, unreachable or timed out), so your fallback model answered.": "{0} não respondeu (sem cota, com limite de requisições, inacessível ou sem resposta a tempo), então o seu modelo alternativo respondeu.",
+  "Answers when the default is out of quota or rate limited, and with a newer brok-agent also when it cannot be reached or does not respond in time. Only models on this machine are listed.": "Responde quando o padrão está sem cota ou com limite de requisições e, com um brok-agent mais novo, também quando ele está inacessível ou não responde a tempo. Só modelos nesta máquina são listados.",
+  "Asked in this order when the model before is out of quota or rate limited, cannot be reached or does not respond in time. An older brok-agent uses only the first.": "Consultados nesta ordem quando o modelo anterior está sem cota ou com limite de requisições, inacessível ou não responde a tempo. Um brok-agent mais antigo usa só o primeiro.",
+  "Ask {0} earlier": "Consultar {0} antes",
+  "Remove {0} from the fallback": "Remover {0} das alternativas",
+  "Add a fallback": "Adicionar uma alternativa"
 }

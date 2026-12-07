@@ -302,7 +302,8 @@ export interface BrokConfig {
     embeddings: { enabled: boolean; model: string; variant: string; dimensions: number; device: string; batch_size: number };
     search: { limit: number; cold_weight: number; link_weight: number };
     memory: { enabled: boolean; sessions: boolean; global: boolean };
-    llm: { default: string; providers: Record<string, LlmProvider>; fallback?: string; roles?: Record<string, string> };
+    /** `fallback`: one provider, or several tried in order (brok#454). */
+    llm: { default: string; providers: Record<string, LlmProvider>; fallback?: string | string[]; roles?: Record<string, string> };
     /** `skills.export`: Quick Skill folder per code agent (brok#444). */
     skills?: { export?: Record<string, string> };
     [section: string]: unknown;

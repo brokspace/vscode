@@ -7,12 +7,15 @@ import {
     checkState,
     cliNameTaken,
     fallbackChoices,
+    fallbackList,
+    fallbackValue,
     filterProviders,
     isLocal,
     knownCliPath,
     llmName,
     loginCommand,
     modelChoices,
+    movedUp,
     providerKind,
     recommendedDefault,
     sortedProviders,
@@ -158,6 +161,23 @@ test('a CLI is not added over a provider that already has its name', () => {
     assert.equal(cliNameTaken(c, 'gemini'), true);
     assert.equal(cliNameTaken(c, 'claude'), true);
     assert.equal(cliNameTaken(c, 'codex'), false);
+});
+
+test('a fallback list keeps its order, and one name stays a name', () => {
+    const with_ = (fallback?: string | string[]) => {
+        const c = config({}, 'ollama');
+        c.llm.fallback = fallback;
+        return fallbackList(c);
+    };
+    assert.deepEqual(with_(), []);
+    assert.deepEqual(with_(''), []);
+    assert.deepEqual(with_('lmstudio'), ['lmstudio']);
+    assert.deepEqual(with_(['b', 'a']), ['b', 'a']);
+    assert.equal(fallbackValue([]), undefined);
+    assert.equal(fallbackValue(['a']), 'a');
+    assert.deepEqual(fallbackValue(['b', 'a']), ['b', 'a']);
+    assert.deepEqual(movedUp(['a', 'b', 'c'], 2), ['a', 'c', 'b']);
+    assert.deepEqual(movedUp(['a', 'b'], 0), ['a', 'b']);
 });
 
 /** A Brok whose commands are recorded and answer from a script, no process started. */
