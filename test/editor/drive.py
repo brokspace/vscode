@@ -62,6 +62,8 @@ answer = [ANSWER]
 # Seconds the stand-in model takes to answer, so that agents can be seen running, queued and paused (#151).
 delay = [0.0]
 FAIL_ON = "FAIL-ON-PURPOSE"
+# BROKSPACE_LOCALE=pt-br runs the editor in Brazilian Portuguese; only the `pt_br` phase fits it (BROKSPACE_ONLY=pt_br).
+LOCALE = os.environ.get("BROKSPACE_LOCALE", "")
 ACTIONS = ["Getting started", "Session history", "New session"]
 # Every element of a webview that scrolls sideways.
 OVERFLOW = """() => [...document.querySelectorAll('*')].filter((e) => {
@@ -1768,6 +1770,20 @@ def card_state(frame, name):
     return card.locator(".bk-agent-badge").inner_text().strip() if card.count() else ""
 
 
+def watch_status(frame):
+    """Keeps every text the strip's status region ever held, so that a short-lived announcement cannot be missed by a poll."""
+    frame.evaluate("""() => {
+        if (window.__said) return;
+        window.__said = [];
+        const node = document.querySelector('.bk-agents > [role=status]');
+        new MutationObserver(() => { if (node.textContent) window.__said.push(node.textContent); }).observe(node, { childList: true, characterData: true, subtree: true });
+    }""")
+
+
+def said(frame):
+    return " | ".join(frame.evaluate("() => window.__said || []"))
+
+
 def agents_say(editor, text, wait=True):
     """A message to the Assistant; waits for its turn to end."""
     frame = editor.chat()
@@ -1892,10 +1908,11 @@ def assistant_agents_in_window(editor, ws, user, env):
 
     # Pause the sequence from the strip: it stops between Quick Skills.
     status = frame.locator(".bk-agents > [role=status]")
+    watch_status(frame)
     pause = strip_row(frame, seq).get_by_role("button", name=re.compile(r"^Pause"))
     check("a running row has a Pause button with the run's name", pause.count() == 1)
     pause.click()
-    check("a paused run is announced once", until(lambda: "paused" in status.inner_text(), 40), status.inner_text())
+    check("a paused run is announced", until(lambda: f"{seq} paused" in said(frame), 40), said(frame))
     check("the sequence pauses between Quick Skills", until(lambda: strip_state(frame, seq) == "Paused", 40), strip_state(frame, seq))
     check("the paused row offers Resume", strip_row(frame, seq).get_by_role("button", name=re.compile(r"^Resume")).count() == 1)
     check("the card in the conversation says paused too", until(lambda: card_state(frame, seq) == "Paused", 10), card_state(frame, seq))
@@ -1903,7 +1920,8 @@ def assistant_agents_in_window(editor, ws, user, env):
     strip_row(frame, seq).get_by_role("button", name=re.compile(r"^Resume")).click()
     check("a resumed run goes on and finishes", until(lambda: card_state(frame, seq) == "Done", 60), card_state(frame, seq))
     check("a finished run leaves the strip", until(lambda: not strip_row(frame, seq).count(), 15))
-    check("a finished run is announced", "finished" in status.inner_text(), status.inner_text())
+    check("a finished run is announced", until(lambda: f"{seq} finished" in said(frame), 10), said(frame))
+    check("an announcement is a state, never a step", "Quick Skill" not in said(frame) and "Search the workspace" not in said(frame), said(frame))
 
     # The result is in the conversation.
     until(lambda: card_state(frame, name) == "Done", 60)
@@ -1944,7 +1962,7 @@ def assistant_agents_in_window(editor, ws, user, env):
     failing = f"{FAIL_ON} please"
     check("a failed run shows in the conversation", until(lambda: card_state(frame, failing) == "Failed", 40), card_state(frame, failing))
     check("with its reason", "model" in card_of(frame, failing).inner_text().lower(), card_of(frame, failing).inner_text())
-    check("and is announced", until(lambda: "failed" in status.inner_text(), 15), status.inner_text())
+    check("and is announced", until(lambda: f"{failing} failed" in said(frame), 15), said(frame))
     if page.locator(".notifications-toasts .notification-toast").count():
         editor.command("Notifications: Clear All Notifications")
 
@@ -2054,6 +2072,86 @@ def assistant_agents_in_window(editor, ws, user, env):
     time.sleep(5)
     turn = agents_say(editor, "/agents")
     check("after the restart /agents lists the earlier runs again or says none", turn.inner_text().strip() != "", turn.inner_text())
+    editor.resize(320)
+
+
+def pt_br(editor, ws, user):
+    """The places the revamp touched, in Brazilian Portuguese: names and screenshots (needs BROKSPACE_LOCALE=pt-br).
+
+    Without a language pack the palette and the view titles (package.nls) stay English; the pages are the extension's own.
+    """
+    page = editor.page
+    check("the editor runs in Portuguese", LOCALE.lower() == "pt-br", LOCALE)
+    answer[0] = ANSWER
+    delay[0] = 6.0
+    page.keyboard.press("Control+p")
+    page.keyboard.type("main.py")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    editor.resize(420)
+    editor.command("Brokspace: Open the Assistant")
+    frame = until(editor.chat)
+    check("the Assistant opens", frame)
+    tabs = frame.locator(".bk-workspace-tab").evaluate_all("(all) => all.map((e) => e.getAttribute('title'))")
+    check("the tabs are Assistente, Histórico, Shard Hub, Configurações and Diagnóstico",
+          tabs == ["Assistente", "Histórico", "Shard Hub", "Configurações", "Diagnóstico"], tabs)
+    header = frame.locator(".bk-chat-head button").evaluate_all("(all) => all.map((e) => e.getAttribute('aria-label'))")
+    check("the header icons are named in Portuguese", header == ["Primeiros passos", "Histórico de sessões", "Nova sessão"], header)
+    routes = frame.get_by_role("radio").evaluate_all("(all) => all.map((e) => e.getAttribute('aria-label'))")
+    check("the message box offers Auto, Perguntar and Buscar", routes == ["Auto", "Perguntar", "Buscar"], routes)
+    editor.action("Nova sessão").click()
+    shot(page, "pt-assistant")
+    # Agents in the Assistant.
+    turn = agents_say(editor, "/agents")
+    check("/agents says so in Portuguese when none ran", "Nenhum agente rodou ainda" in turn.inner_text(), turn.inner_text())
+    turn = agents_say(editor, "/agent o que check_session faz?")
+    check("/agent starts a run and says so", "foi iniciado" in turn.inner_text(), turn.inner_text())
+    check("the strip counts in Portuguese", until(lambda: "1 rodando" in strip_of(frame).inner_text(), 20),
+          strip_of(frame).inner_text() if strip_of(frame).count() else "")
+    check("the buttons carry the agent's name", strip_of(frame).get_by_role("button", name=re.compile(r"^Pausar: ")).count() == 1
+          and strip_of(frame).get_by_role("button", name=re.compile(r"^Parar: ")).count() == 1)
+    shot(page, "pt-agents-strip")
+    until(lambda: turn.locator(".bk-agent-badge").inner_text() == "Concluído" or turn.locator(".bk-agent-badge").inner_text() == "Pronto", 40)
+    shot(page, "pt-agents-done")
+    delay[0] = 0.0
+    # The other tabs.
+    frame.locator("#bk-tab-history").click()
+    time.sleep(0.5)
+    shot(page, "pt-history")
+    frame.locator("#bk-tab-hub").click()
+    time.sleep(1)
+    hub = frame.locator("#bk-panel-hub").inner_text()
+    check("the Shard Hub says the online catalog is coming soon, in Portuguese", "Em breve" in hub and "Instalados neste workspace" in hub, hub[:300])
+    shot(page, "pt-hub")
+    frame.locator("#bk-tab-diagnostics").click()
+    time.sleep(2)
+    check("Diagnostics has the bug report in Portuguese", until(lambda: "Relatar um bug" in frame.locator("#bk-panel-diagnostics").inner_text(), 20),
+          frame.locator("#bk-panel-diagnostics").inner_text()[:300])
+    shot(page, "pt-diagnostics")
+    frame.locator("#bk-tab-settings").click()
+    nav = frame.locator(".bk-settings-nav button").evaluate_all("(all) => all.map((e) => e.getAttribute('aria-label') || e.innerText)")
+    check("Settings lists its sections in Portuguese", all(name in nav for name in ["Modelos de IA", "Agentes de código", "Brok Agents", "Workspaces vinculados"]), nav)
+    for section, shot_name, expect in (
+        ("Modelos de IA", "pt-models", ["Modelos via CLI", "Modelos via API", "Verificar conexão"]),
+        ("Agentes de código", "pt-codeagents", ["Servidor MCP", "Conectar agentes de código", "Exportar Skills rápidas para agentes de código"]),
+        ("Brok Agents", "pt-brokagents-settings", ["Agentes ao mesmo tempo"]),
+    ):
+        frame.locator(".bk-settings-nav").get_by_role("button", name=section, exact=True).click()
+        time.sleep(1.5)
+        body = frame.locator("#bk-panel-settings").inner_text()
+        check(f"{section} is in Portuguese", all(text in body for text in expect), [text for text in expect if text not in body])
+        shot(page, shot_name)
+    # Link a Workspace opens its form in Settings.
+    editor.command("Brokspace: Link a Workspace")
+    time.sleep(2)
+    check("Link a Workspace opens the form in Portuguese", until(lambda: "Workspaces vinculados" in editor.text(), 15), editor.text()[:200])
+    shot(page, "pt-link")
+    # The Quick Skills view and Brok Agents page.
+    editor.command("Brokspace: Open Brok Agents")
+    pf = until(lambda: agents_frame(editor), 20)
+    check("the Brok Agents page is in Portuguese", pf and until(lambda: "Novo agente" in pf.locator("body").inner_text(), 15))
+    shot(page, "pt-agents-page")
     editor.resize(320)
 
 
@@ -2384,10 +2482,22 @@ def main():
         folders = [f"--user-data-dir={user}", f"--extensions-dir={root / 'extensions'}"]
         subprocess.run([str(CODE / "bin/code"), *folders, "--install-extension", str(VSIX)],
                        env=env, check=True, capture_output=True)
+        if LOCALE and os.environ.get("BROKSPACE_LANGPACK"):
+            # An editor only runs in a language when a pack for it is installed; any pack for the locale will do (the pages are the extension's own).
+            subprocess.run([str(CODE / "bin/code"), *folders, "--install-extension", os.environ["BROKSPACE_LANGPACK"]],
+                           env=env, check=True, capture_output=True)
+            pack = next((root / "extensions").glob("*language-pack*"))
+            (user / "languagepacks.json").write_text(json.dumps({LOCALE.lower(): {
+                "hash": "0" * 32,
+                "extensions": [{"extensionIdentifier": {"id": pack.name.rsplit("-", 1)[0]}, "version": "1.0.0"}],
+                "translations": {"vscode": str(pack / "translations" / "main.i18n.json")},
+                "label": "Portuguese (Brazil)",
+            }}))
         port = free_port()
         with (OUT / f"{VERSION}.log").open("w") as log:
             editor_process = subprocess.Popen(
                 [str(CODE / "code"), "--no-sandbox", "--disable-gpu", "--skip-welcome", *folders,
+                 *([f"--locale={LOCALE}"] if LOCALE else []),
                  f"--remote-debugging-port={port}", str(ws)],
                 env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
             )
@@ -2419,10 +2529,12 @@ def main():
                     "hub_looks": lambda editor: hub_looks(editor, ws, env, user),
                     "brok_agents": lambda editor: brok_agents(editor, ws, user, env),
                     "assistant_agents": lambda editor: assistant_agents(editor, ws, user, env),
+                    "pt_br": lambda editor: pt_br(editor, ws, user),
                 }
                 only = [name for name in os.environ.get("BROKSPACE_ONLY", "").split(",") if name]
                 for name, phase in phases.items():
-                    if not only or name in only:
+                    # The Portuguese pass checks the same places by their Portuguese names: it only runs when asked for.
+                    if name in only or (not only and name != "pt_br"):
                         phase(Editor(page))
             except Exception as error:
                 check("the run finished", False, error)

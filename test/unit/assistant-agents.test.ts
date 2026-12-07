@@ -17,7 +17,9 @@ import {
     doingText,
     matchRuns,
     parseAgentCommand,
+    type RunBrief,
     STRIP_ROWS,
+    speak,
     summaryText,
     uniqueName,
     visible,
@@ -170,6 +172,22 @@ describe('what a screen reader hears', () => {
         assert.deepEqual(said('running', 'done'), ['alpha finished']);
         assert.deepEqual(said('running', 'failed', 'boom'), ['alpha failed: boom']);
         assert.deepEqual(said('running', 'stopped'), ['alpha stopped']);
+    });
+
+    it('says one text per burst: the latest change of each run, what needs the person first, and counts the rest', () => {
+        const runs = [
+            briefOf(must(table(runEvent(run('a', 'alpha', 'running'))).all()[0]), []),
+            briefOf(must(table(runEvent(run('a', 'alpha', 'paused'))).all()[0]), []),
+        ];
+        // Started and paused in one burst: paused is what is said.
+        const burst = [...announcements([], [runs[0] as RunBrief], t), ...announcements([runs[0] as RunBrief], [runs[1] as RunBrief], t)];
+        assert.equal(speak(burst, t), 'alpha paused');
+        const many = ['b', 'c', 'd', 'e', 'f'].flatMap((id) => announcements([], [brief(id, `run ${id}`, 'running')], t));
+        const failure = announcements([brief('z', 'zed', 'running')], [brief('z', 'zed', 'failed', 'boom')], t);
+        const text = speak([...many, ...failure], t);
+        assert.ok(text.startsWith('zed failed: boom. '), text);
+        assert.ok(text.endsWith(', and 3 more changes'), text);
+        assert.equal(speak([], t), '');
     });
 
     it('is silent while a state holds, for steps, and for an old run seen for the first time', () => {

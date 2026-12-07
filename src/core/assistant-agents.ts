@@ -168,6 +168,29 @@ export function doingText(run: RunBrief, t: Translate): string {
 export interface Announcement {
     id: string;
     text: string;
+    /** What matters most is said first: 0 needs the person (a failure, a pause because of one), 4 is routine. */
+    rank: number;
+}
+
+/** What a screen reader gets at most in one announcement. */
+const MAX_SPOKEN = 3;
+
+/**
+ * The announcements of one burst as one text: each run says only its latest change
+ * (one that started and was paused in the same moment is paused), what needs the person
+ * comes first, and past three the rest is counted.
+ */
+export function speak(list: Announcement[], t: Translate): string {
+    const latest = new Map<string, Announcement>();
+    for (const entry of list) {
+        latest.set(entry.id, entry);
+    }
+    const sorted = [...latest.values()].sort((a, b) => a.rank - b.rank);
+    const shown = sorted
+        .slice(0, MAX_SPOKEN)
+        .map((entry) => entry.text)
+        .join('. ');
+    return sorted.length > MAX_SPOKEN ? t('{0}, and {1} more changes', shown, sorted.length - MAX_SPOKEN) : shown;
 }
 
 /**
@@ -190,23 +213,23 @@ export function announcements(before: RunBrief[] | undefined, after: RunBrief[],
         if (was === undefined && !isActive(run.state)) {
             continue;
         }
-        const text = (() => {
+        const [text, rank] = ((): [string, number] => {
             switch (run.state) {
                 case 'queued':
-                    return t('{0} is waiting in the queue', run.name);
+                    return [t('{0} is waiting in the queue', run.name), 4];
                 case 'running':
-                    return was === 'paused' ? t('{0} resumed', run.name) : t('{0} started', run.name);
+                    return [was === 'paused' ? t('{0} resumed', run.name) : t('{0} started', run.name), 3];
                 case 'paused':
-                    return run.error ? t('{0} paused: {1}', run.name, run.error) : t('{0} paused', run.name);
+                    return run.error ? [t('{0} paused: {1}', run.name, run.error), 0] : [t('{0} paused', run.name), 1];
                 case 'done':
-                    return t('{0} finished', run.name);
+                    return [t('{0} finished', run.name), 2];
                 case 'failed':
-                    return run.error ? t('{0} failed: {1}', run.name, run.error) : t('{0} failed', run.name);
+                    return [run.error ? t('{0} failed: {1}', run.name, run.error) : t('{0} failed', run.name), 0];
                 case 'stopped':
-                    return t('{0} stopped', run.name);
+                    return [t('{0} stopped', run.name), 2];
             }
         })();
-        said.push({ id: run.id, text });
+        said.push({ id: run.id, text, rank });
     }
     return said;
 }

@@ -3,6 +3,7 @@
 import MarkdownIt from 'markdown-it';
 import * as React from 'react';
 import {
+    type Announcement,
     type AssistantAgents,
     activeBriefs,
     announcements,
@@ -11,6 +12,7 @@ import {
     NO_AGENTS,
     type RunBrief,
     STRIP_ROWS,
+    speak,
     summaryText,
 } from '../src/core/assistant-agents';
 import { formatDuration, isActive, stateText, stepStateText, stepText, timeline } from '../src/core/runs';
@@ -31,7 +33,7 @@ export function useAgents(host: Host): { agents: AssistantAgents; announcement: 
     const [agents, setAgents] = React.useState<AssistantAgents>(NO_AGENTS);
     const [announcement, setAnnouncement] = React.useState('');
     const before = React.useRef<RunBrief[] | undefined>(undefined);
-    const buffer = React.useRef<string[]>([]);
+    const buffer = React.useRef<Announcement[]>([]);
     const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     React.useEffect(
         () =>
@@ -44,12 +46,10 @@ export function useAgents(host: Host): { agents: AssistantAgents; announcement: 
                 before.current = msg.agents.runs;
                 setAgents(msg.agents);
                 if (said.length) {
-                    buffer.current.push(...said.map((entry) => entry.text));
+                    buffer.current.push(...said);
                     clearTimeout(timer.current);
                     timer.current = setTimeout(() => {
-                        const texts = buffer.current.splice(0);
-                        const shown = texts.slice(0, 3).join('. ');
-                        setAnnouncement(texts.length > 3 ? t('{0}, and {1} more changes', shown, texts.length - 3) : shown);
+                        setAnnouncement(speak(buffer.current.splice(0), t));
                     }, ANNOUNCE_MS);
                 }
             }),
