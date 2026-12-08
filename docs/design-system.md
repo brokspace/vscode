@@ -37,6 +37,8 @@ Literal colors are not allowed except the brand token and a fallback inside `var
 | Checklist step | `bk-guide`                               | Onboarding: done, current, optional, skipped                                                                                            |
 | Agents strip   | `bk-agents-strip`                        | Assistant: running, queued and paused agents, up to three rows, each with named icon buttons; absent when nothing runs                  |
 | Agent card     | `bk-agent-card`                          | A run in the conversation: state, progress, steps, result; the state colors come from the theme's chart colors and the word says it too |
+| Knowledge row  | `bk-knowledge-row`, `bk-state-*`         | A decision or review item: title, badges, reasons, actions; the state is a word, its color from the theme                               |
+| Context Pack   | `bk-pack`                                | Under the pack's chip: index state, notes and a collapsible list of items; scrolls on its own                                           |
 | Empty state    | `bk-chat-empty`                          | A sentence, then suggestions that fill the box and never send                                                                           |
 | Banner         | `bk-error`, `bk-muted`                   | `role="alert"` for errors that need attention                                                                                           |
 

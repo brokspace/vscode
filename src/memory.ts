@@ -2,8 +2,9 @@
 
 import * as vscode from 'vscode';
 import { message } from './core/brok';
-import type { Memory, MemoryInput } from './core/protocol';
+import type { Memory, MemoryInput, ReviewReport } from './core/protocol';
 import { type SessionTurn, sessionMemory } from './core/text';
+import type { Knowledge } from './knowledge';
 import type { BrokspaceModel } from './model';
 
 /**
@@ -21,9 +22,22 @@ export class MemoryStore implements vscode.Disposable {
     protected loaded = false;
     protected loading: Promise<void> | undefined;
     protected counts = '';
+    protected _review: ReviewReport | undefined;
+    protected _reviewError: string | undefined;
 
-    constructor(protected readonly model: BrokspaceModel) {
+    constructor(
+        protected readonly model: BrokspaceModel,
+        readonly knowledge: Knowledge,
+    ) {
         this.disposables.push(
+            // A brok that can review, or the setting turned on: what is shown is read again.
+            knowledge.onDidChange(() => {
+                if (this.loaded) {
+                    void this.refresh();
+                } else {
+                    this.onDidChangeEmitter.fire();
+                }
+            }),
             model.onDidChange((state) => {
                 if (state.kind !== 'ready') {
                     return;
@@ -51,6 +65,15 @@ export class MemoryStore implements vscode.Disposable {
         return this._error;
     }
 
+    /** What brok says may be out of date; `undefined` until read, or with a brok that cannot say. */
+    get review(): ReviewReport | undefined {
+        return this._review;
+    }
+
+    get reviewError(): string | undefined {
+        return this._reviewError;
+    }
+
     get isLoaded(): boolean {
         return this.loaded;
     }
@@ -76,6 +99,12 @@ export class MemoryStore implements vscode.Disposable {
         return this.loading;
     }
 
+    /** A read that starts now: one already under way may be from before a change. */
+    async refresh(): Promise<void> {
+        await this.loading?.catch(() => undefined);
+        await this.reload();
+    }
+
     protected async doReload(): Promise<void> {
         const root = this.model.root;
         if (!root || !this.model.ready || !this.enabled) {
@@ -90,6 +119,28 @@ export class MemoryStore implements vscode.Disposable {
         }
         this.loaded = true;
         this.onDidChangeEmitter.fire();
+        await this.reloadReview(root);
+    }
+
+    /** After the list, which stays quick: reviewing reads the files the memories are about. */
+    protected async reloadReview(root: string | undefined): Promise<void> {
+        const had = this._review || this._reviewError;
+        if (!root || !this.model.ready || !this.enabled || !this.knowledge.state.review) {
+            this._review = undefined;
+            this._reviewError = undefined;
+            if (had) {
+                this.onDidChangeEmitter.fire();
+            }
+            return;
+        }
+        try {
+            this._review = await this.model.brok.memoryReview(root);
+            this._reviewError = undefined;
+        } catch (error) {
+            this._review = undefined;
+            this._reviewError = message(error);
+        }
+        this.onDidChangeEmitter.fire();
     }
 
     async save(memory: MemoryInput): Promise<Memory | undefined> {
@@ -98,7 +149,7 @@ export class MemoryStore implements vscode.Disposable {
             return undefined;
         }
         const saved = await this.model.brok.saveMemory(root, memory);
-        await this.reload();
+        await this.refresh();
         return saved;
     }
 
@@ -106,7 +157,7 @@ export class MemoryStore implements vscode.Disposable {
         const root = this.model.root;
         if (root) {
             await this.model.brok.forgetMemory(root, memory.id, memory.scope);
-            await this.reload();
+            await this.refresh();
         }
     }
 

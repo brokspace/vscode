@@ -6,6 +6,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
 import { parseExportLine, schemaTakesShardRoles, shardRoleKey } from './agents';
+import { confirmArgs, decisionListArgs, decisionShowArgs, dismissArgs, type Features, packArgs, readPack, showArgs } from './knowledge';
 import { type Collaboration, type Flavor, type LevelCurrent, type LevelList, levelArgs, parseLevelCurrent, parseLevelList } from './levels';
 import { cliNameTaken, isAgentCli } from './models';
 import type {
@@ -20,6 +21,9 @@ import type {
     BugInput,
     BugReport,
     CommandResult,
+    ContextPack,
+    Decision,
+    DecisionList,
     DetectedCli,
     DoctorCheck,
     ExportEvent,
@@ -32,6 +36,7 @@ import type {
     MemoryInput,
     MemoryScope,
     Relationship,
+    ReviewReport,
     SearchHit,
     ShardDetails,
     ShardManifest,
@@ -218,6 +223,58 @@ export class Brok {
 
     async forgetMemory(root: string, id: string, scope?: MemoryScope): Promise<void> {
         await this.exec(root, ['memory', 'forget', '--json', ...(scope ? [`--scope=${scope}`] : []), '--', id]);
+    }
+
+    /** One memory with what brok found looking up its evidence and why it is up for review. */
+    memory(root: string, scope: string, id: string): Promise<Memory> {
+        return this.json<Memory>(root, showArgs(scope, id));
+    }
+
+    /** The memories that may be out of date, with brok's reasons. Needs a brok newer than 0.23.0. */
+    memoryReview(root: string): Promise<ReviewReport> {
+        return this.json<ReviewReport>(root, ['memory', 'review', '--json']);
+    }
+
+    /** Confirms a memory. Call only after the person read it and said so. */
+    async confirmMemory(root: string, scope: string, id: string): Promise<void> {
+        await this.exec(root, confirmArgs(scope, id));
+    }
+
+    /** Stops reporting these kinds of signal about a memory, for this person on this machine. */
+    async dismissMemory(root: string, scope: string, id: string, kinds: string[]): Promise<void> {
+        await this.exec(root, dismissArgs(scope, id, kinds));
+    }
+
+    /** All decisions, or with `query` the best matches: decision memories and ADR files. */
+    decisions(root: string, query = ''): Promise<DecisionList> {
+        return this.json<DecisionList>(root, decisionListArgs(query));
+    }
+
+    decision(root: string, ref: string): Promise<Decision> {
+        return this.json<Decision>(root, decisionShowArgs(ref));
+    }
+
+    /** A Context Pack for `task` of at most `maxBytes`. */
+    async contextPack(root: string, task: string, maxBytes: number, signal?: AbortSignal): Promise<ContextPack> {
+        const { stdout } = await this.exec(root, packArgs(task, maxBytes), undefined, signal);
+        return readPack(stdout);
+    }
+
+    /** Which of the Engineering Knowledge commands this brok has, asked of its own help. */
+    async knowledgeFeatures(root: string): Promise<Features> {
+        const has = async (...command: string[]): Promise<boolean> => {
+            try {
+                await this.exec(root, [...command, '--help'], undefined, undefined, VERSION_TIMEOUT_MS);
+                return true;
+            } catch (error) {
+                if (/unrecognized subcommand/.test(message(error))) {
+                    return false;
+                }
+                throw error;
+            }
+        };
+        const [decisions, review, pack] = await Promise.all([has('memory', 'decisions'), has('memory', 'review'), has('pack')]);
+        return { decisions, review, pack };
     }
 
     config(root: string): Promise<BrokConfig> {

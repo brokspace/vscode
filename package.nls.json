@@ -82,5 +82,9 @@
   "config.notificationsSteps.off": "No notifications",
   "config.notificationsSteps.failures": "Only when an agent fails or pauses on a failed Quick Skill",
   "config.notificationsSteps.all": "Every finished step and every finished agent",
-  "config.agentsProvider": "The model new Brok Agents ask, as named in `llm.providers` of brok.yml. Empty uses the default model."
+  "config.agentsProvider": "The model new Brok Agents ask, as named in `llm.providers` of brok.yml. Empty uses the default model.",
+  "cmd.showDecisions": "Show Decisions",
+  "cmd.reviewMemories": "Review Memories",
+  "cmd.buildContextPack": "Build Context for a Task…",
+  "config.engineeringKnowledge": "Show Engineering Knowledge: evidence and status of memories, decisions, the memory review and Context Packs. Needs a brok that has `brok memory review`, `brok memory decisions` and `brok pack` (newer than 0.23.0)."
 }

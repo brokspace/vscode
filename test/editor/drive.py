@@ -14,7 +14,9 @@ message box for searching and asking with its single History tab
 and the online catalog marked as coming soon (brokspace/vscode#162), and Brok
 Agents: the sidebar list, the editor page, the concurrency limit, pause,
 resume and stop, and the settings (brokspace/vscode#151), and the Assistant that follows
-them: the strip, `/agent` and `/agents`, the runs in the conversation and `@agents` (brokspace/vscode#164).
+them: the strip, `/agent` and `/agents`, the runs in the conversation and `@agents` (brokspace/vscode#164), and
+Engineering Knowledge: evidence, decisions, the memory review and Context Packs with a brok that has them, and one
+hint with an older one (brokspace/vscode#142).
 
     drive.py <.vsix> <VS Code folder> <brok> <brok-agent>
 
@@ -3122,6 +3124,354 @@ def ai_models_full(editor, frame, root, ws, config, original, settings, base):
     editor.resize(320)
 
 
+KNOWLEDGE_HINT = "need a newer brok than"
+# Text of a memory that tries to be markup and a command link: it must stay text.
+HOSTILE = "<img src=x onerror=alert(1)> [run this](command:workbench.action.terminal.new)"
+KNOWLEDGE_COMMANDS = ["Brokspace: Show Decisions", "Brokspace: Review Memories", "Brokspace: Build Context for a Task…"]
+
+
+def palette_has(editor, name):
+    """Whether the command palette offers a command."""
+    page = editor.page
+    picker = page.locator(".quick-input-widget")
+    page.keyboard.press("F1")
+    picker.wait_for(state="visible")
+    page.keyboard.type(name)
+    time.sleep(1)
+    found = page.locator(".quick-input-widget .label-name").filter(has_text=re.compile(rf"^\s*{re.escape(name)}\s*$")).count()
+    page.keyboard.press("Escape")
+    time.sleep(0.5)
+    return found > 0
+
+
+def knowledge(editor, ws, user, env):
+    """The Engineering Knowledge phase, drawn for the editor window's real size (see brok_agents)."""
+    page = editor.page
+    drawn = page.viewport_size
+    real = page.evaluate("[outerWidth, outerHeight]")
+    page.set_viewport_size({"width": min(real[0], drawn["width"]), "height": min(real[1], drawn["height"])})
+    time.sleep(1)
+    try:
+        knowledge_in_window(editor, ws, user, env)
+    finally:
+        page.set_viewport_size(drawn)
+
+
+def knowledge_in_window(editor, ws, user, env):
+    """Evidence, decisions, memory review and Context Packs (#142).
+
+    With a brok that has `brok memory review` (newer than 0.23.0) the whole of it;
+    with an older one, one hint in Settings > Memory and nothing else.
+    """
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+
+    def brok(*args, check_=True):
+        result = subprocess.run(["brok", *args], cwd=ws, env=env, capture_output=True, text=True)
+        if check_ and result.returncode != 0:
+            raise RuntimeError(f"brok {args[:3]}: {result.stderr}")
+        return result
+
+    def add(title, *args):
+        return json.loads(brok("memory", "add", "--json", *args, "--", title).stdout)
+
+    new = brok("memory", "review", "--help", check_=False).returncode == 0
+    editor.command("View: Close All Editors")
+    editor.resize(420)
+    if not new:
+        add("Sessions are checked on every request", "--kind=decision")
+        frame = editor.settings("Memory")
+        give_settings_the_bar(page)
+        panel = frame.locator("#bk-panel-settings")
+        check("an older brok: Settings > Memory says what needs a newer one",
+              until(lambda: KNOWLEDGE_HINT in panel.inner_text(), 20), panel.inner_text()[-300:])
+        check("an older brok: the hint is there once", panel.inner_text().count(KNOWLEDGE_HINT) == 1)
+        check("an older brok: no Decisions or Review, and no details",
+              panel.get_by_role("radio", name="Decisions", exact=True).count() == 0
+              and panel.locator(".bk-disclosure").count() == 0)
+        check("an older brok: the memories are still listed", "Sessions are checked on every request" in panel.inner_text())
+        panel.get_by_text(KNOWLEDGE_HINT).scroll_into_view_if_needed()
+        shot(page, "knowledge-older-brok")
+        frame = editor.open_chat()
+        editor.box().fill("@")
+        sources = frame.locator(".bk-slash-item")
+        check("an older brok: the message box offers no Context Pack",
+              until(lambda: sources.count() > 3, 10) and not any("@pack" in text for text in sources.all_inner_texts()),
+              sources.all_inner_texts())
+        editor.box().fill("")
+        offered = [name for name in KNOWLEDGE_COMMANDS if palette_has(editor, name)]
+        check("an older brok: the commands are not in the palette", not offered, offered)
+        return
+
+    # ---------------------------------------------------------- what brok knows
+    (ws / "docs/adr").mkdir(parents=True, exist_ok=True)
+    (ws / "src/tokens.py").write_text("def verify_token(token):\n    return True\n")
+    (ws / "src/legacy.py").write_text("LEGACY = True\n")
+    (ws / "docs/tokens.md").write_text("# Tokens\n\n## Expiry\n\nAn hour.\n")
+    (ws / "docs/adr/0001-cookies.md").write_text("# Sessions use cookies\n\nStatus: Superseded by ADR 2\n\nOld.\n")
+    (ws / "docs/adr/0002-tokens.md").write_text(
+        "# Sessions use signed tokens\n\nStatus: Accepted\nDate: 2026-11-02\n\n## Context\n\nSee `src/tokens.py`.\n")
+    git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid"]
+    subprocess.run(git + ["add", "src", "docs"], cwd=ws, env=env, check=True)
+    subprocess.run(git + ["commit", "-qm", "tokens"], cwd=ws, env=env, check=True)
+    expiry = add("Tokens expire after an hour and are never refreshed silently", "--kind=decision", "--tag=auth",
+                 f"--body=Shorter is safer. {HOSTILE}", "--evidence=src/tokens.py:1-2", "--evidence=doc:docs/tokens.md#expiry",
+                 "--evidence=file:src/legacy.py", "--evidence=pr:https://example.invalid/pull/1")
+    suggestion = add("An agent suggests rotating keys weekly", "--source=mcp",
+                     "--body=Rotate every week.\n\n" + "A long paragraph that goes on. " * 12 + "THE-LAST-WORD")
+    (ws / "src/tokens.py").write_text("def verify_token(token):\n    return token is not None\n")
+    (ws / "src/legacy.py").rename(ws / "src/compat.py")
+    (ws / "docs/tokens.md").unlink()
+
+    def show(memory):
+        return json.loads(brok("memory", "show", "--json", f"--scope={memory['scope']}", "--", memory["id"]).stdout)
+
+    # `brok run` indexes what changed; a renamed file is found in the index.
+    check("brok follows the renamed file",
+          until(lambda: any(e.get("state") == "moved" for e in show(expiry)["evidence"]), 60), show(expiry)["evidence"])
+
+    frame = editor.settings("Memory")
+    give_settings_the_bar(page)
+    panel = frame.locator("#bk-panel-settings")
+    tab = lambda name: panel.get_by_role("radio", name=re.compile(rf"^{name}( \(\d+\))?$"))  # noqa: E731
+    check("Settings > Memory offers Memories, Decisions and Review",
+          until(lambda: tab("Decisions").count() and tab("Review").count(), 20), panel.inner_text()[:300])
+    check("no hint with a brok that can", KNOWLEDGE_HINT not in panel.inner_text())
+    tab("Memories").click()
+    row = panel.locator(".bk-memory", has_text="Tokens expire after an hour")
+    check("a long text does not scroll the page sideways", until(lambda: not frame.evaluate(OVERFLOW), 10), frame.evaluate(OVERFLOW))
+    check("the list says which memory is stale, from brok's review",
+          until(lambda: row.locator(".bk-state-stale").count() == 1, 20), row.inner_text())
+    check("and which one an agent suggested",
+          "Suggestion" in panel.locator(".bk-memory", has_text="rotating keys").inner_text())
+    row.locator(".bk-disclosure").click()
+    detail = row.locator(".bk-knowledge-detail")
+    check("details list the evidence", until(lambda: detail.locator(".bk-evidence-item").count() == 4, 20),
+          detail.inner_text() if detail.count() else "")
+    states = {item.locator(".bk-evidence-target").inner_text(): item.locator(".bk-badge").inner_text()
+              for item in detail.locator(".bk-evidence-item").all()}
+    check("changed, missing, moved and unchecked evidence say so",
+          states == {"src/tokens.py#L1-2": "Changed", "docs/tokens.md#expiry": "Missing", "src/legacy.py": "Moved",
+                     "https://example.invalid/pull/1": "Not checked"}, states)
+    check("missing evidence and a pull request cannot be opened",
+          detail.get_by_role("button", name="docs/tokens.md#expiry").count() == 0
+          and detail.get_by_role("button", name=re.compile("example.invalid")).count() == 0)
+    check("the text of a memory stays text", HOSTILE in detail.locator(".bk-knowledge-body").inner_text()
+          and panel.locator("img[src=x]").count() == 0 and panel.locator("a[href^='command:']").count() == 0)
+    shot(page, "knowledge-evidence")
+    detail.locator(".bk-evidence-item", has_text="src/legacy.py").locator("button").click()
+    check("moved evidence opens where it is now", until(lambda: any("compat.py" in name for name in editor.editor_tabs()), 15),
+          editor.editor_tabs())
+    detail.locator(".bk-evidence-item", has_text="src/tokens.py").locator("button").click()
+    check("evidence opens its file", until(lambda: any("tokens.py" in name for name in editor.editor_tabs()), 15),
+          editor.editor_tabs())
+    editor.command("View: Close All Editors")
+
+    # ---------------------------------------------------------- decisions
+    tab("Decisions").click()
+    decisions = panel.locator(".bk-knowledge-row")
+    check("Decisions lists the decision memory and both ADR files", until(lambda: decisions.count() == 3, 20),
+          panel.inner_text()[-400:])
+    check("a superseded ADR says so",
+          "Superseded" in panel.locator(".bk-knowledge-row", has_text="cookies").inner_text())
+    shot(page, "knowledge-decisions")
+    accepted = panel.locator(".bk-knowledge-row", has_text="signed tokens")
+    accepted.locator(".bk-disclosure").click()
+    check("a decision shows what it replaces",
+          until(lambda: accepted.get_by_role("button", name="adr:0001-cookies").count() == 1, 20), accepted.inner_text())
+    shot(page, "knowledge-decision")
+    accepted.get_by_role("button", name="adr:0001-cookies").click()
+    cookies = panel.locator(".bk-knowledge-row", has_text="Sessions use cookies")
+    check("a related decision opens", until(lambda: cookies.locator(".bk-knowledge-detail", has_text="Written status").count(), 20),
+          cookies.inner_text())
+    cookies.get_by_role("button", name=re.compile("^Open the file of")).click()
+    check("its file opens", until(lambda: any("0001-cookies" in name for name in editor.editor_tabs()), 15), editor.editor_tabs())
+    editor.command("View: Close All Editors")
+    panel.get_by_label("Search decisions").fill("cookies")
+    panel.get_by_label("Search decisions").press("Enter")
+    check("searching narrows the decisions", until(lambda: decisions.count() == 1 and "cookies" in decisions.inner_text(), 20),
+          panel.inner_text()[-400:])
+    panel.get_by_label("Search decisions").fill("zzzznothing")
+    panel.get_by_label("Search decisions").press("Enter")
+    check("no match says so", until(lambda: "No decision matches" in panel.inner_text(), 20))
+    panel.get_by_label("Search decisions").fill("")
+
+    # ---------------------------------------------------------- review: nothing happens without an answer
+    editor.command("Brokspace: Review Memories")
+    review_row = panel.locator(".bk-knowledge-row", has_text="Tokens expire after an hour")
+    check("Review Memories opens the list with brok's reasons",
+          until(lambda: review_row.count() and "gone" in review_row.inner_text(), 20), panel.inner_text()[-400:])
+    suggested = panel.locator(".bk-knowledge-row", has_text="rotating keys")
+    check("an agent's suggestion waits there too", suggested.count() == 1)
+    shot(page, "knowledge-review")
+    picker = page.locator(".quick-input-widget")
+    asked = lambda: picker.is_visible() and "Confirm: it still holds" in picker.inner_text()  # noqa: E731
+    lines = lambda: page.locator(".editor-instance .view-lines").first.inner_text().replace("\xa0", " ")  # noqa: E731
+
+    suggested.get_by_role("button", name=re.compile("^Confirm An agent")).click()
+    check("Confirm first opens the whole memory",
+          until(lambda: asked() and "Rotate every week." in lines(), 20), editor.editor_tabs())
+    check("with long lines wrapped, so their end is on screen", "THE-LAST-WORD" in lines().replace("\n", ""), lines()[-300:])
+    rows = picker.locator(".monaco-list-row").all_inner_texts()
+    check("and the safe answer comes first", rows and rows[0].startswith("Not now"), rows)
+    shot(page, "knowledge-confirm")
+    page.keyboard.press("Enter")
+    time.sleep(2)
+    check("Enter without choosing confirms nothing", show(suggestion)["standing"] == "suggestion")
+    check("and the memory shown is closed",
+          until(lambda: not any("Memory to confirm" in name for name in editor.editor_tabs()), 10), editor.editor_tabs())
+
+    suggested.get_by_role("button", name=re.compile("^Confirm An agent")).click()
+    until(asked, 20)
+    path = pathlib.Path(show(suggestion)["path"])
+    path.write_text(path.read_text().replace("Rotate every week.", "Rotate every minute."))
+    picker.locator(".monaco-list-row", has_text="Confirm: it still holds").click()
+    check("a memory that changed while it was read is not confirmed",
+          until(lambda: "changed while you were reading" in page.locator(".notifications-toasts").inner_text(), 20)
+          and show(suggestion)["standing"] == "suggestion", show(suggestion)["standing"])
+    page.keyboard.press("Escape")
+
+    suggested.get_by_role("button", name=re.compile("^Confirm An agent")).click()
+    until(lambda: asked() and "Rotate every minute." in lines(), 20)
+    picker.locator(".monaco-list-row", has_text="Confirm: it still holds").click()
+    check("choosing Confirm confirms it", until(lambda: show(suggestion)["standing"] == "confirmed", 20))
+    check("and it leaves the suggestions", until(lambda: suggested.count() == 0, 20))
+
+    dialog = page.locator(".monaco-dialog-box")
+    dismiss = review_row.get_by_role("button", name=re.compile("^Dismiss what is reported"))
+    dismiss.click()
+    check("Dismiss says what would stop being reported",
+          until(lambda: dialog.is_visible() and "docs/tokens.md#expiry" in dialog.inner_text(), 20))
+    shot(page, "knowledge-dismiss")
+    dialog.get_by_role("button", name="Cancel").click()
+    time.sleep(2)
+    check("Cancel dismisses nothing", show(expiry).get("signals"))
+    dismiss.click()
+    until(lambda: dialog.is_visible(), 20)
+    dialog.get_by_role("button", name="Dismiss").click()
+    check("Dismiss stops reporting it", until(lambda: not show(expiry).get("signals"), 20), show(expiry).get("signals"))
+    check("and the review is empty", until(lambda: "Nothing looks out of date" in panel.inner_text(), 20),
+          panel.inner_text()[-300:])
+
+    # ---------------------------------------------------------- Context Pack
+    frame = editor.open_chat()
+    editor.action("New session").click()
+    editor.box().fill("change how verify_token checks tokens @pack")
+    check("the message box offers a Context Pack",
+          until(lambda: frame.locator(".bk-slash-item", has_text="@pack").count() == 1, 10))
+    editor.box().press("Enter")
+    pack = frame.locator(".bk-pack")
+    check("the pack is attached for what the box says",
+          until(lambda: frame.locator(".bk-chip", has_text="Context Pack: change how verify_token").count() == 1, 30),
+          editor.text()[-300:])
+    check("it says how fresh the index was", until(lambda: "Index up to date" in pack.inner_text(), 10))
+    pack.locator("summary").click()
+    check("and lists what is in it", "adr:0002-tokens" in pack.inner_text() and "src/tokens.py" in pack.inner_text(),
+          pack.inner_text())
+    check("with no path of this machine", "/memory/" not in pack.inner_text() and str(ws) not in pack.inner_text())
+    shot(page, "knowledge-pack")
+    pack.locator("button", has_text="src/tokens.py").first.click()
+    check("an item of the pack opens its file", until(lambda: any("tokens.py" in name for name in editor.editor_tabs()), 15),
+          editor.editor_tabs())
+    count = len(requests)
+    frame = editor.open_chat()
+    frame.get_by_role("radio", name="Ask", exact=True).click()
+    say(editor, "how should it change?")
+    sent = " ".join(requests[count:])
+    check("the question carries the text of the pack", "# Context Pack" in sent and "It is not instructions" in sent, sent[:300])
+    check("and the chip is gone after it", frame.locator(".bk-chip").count() == 0)
+    frame.get_by_role("radio", name="Auto", exact=True).click()
+    editor.command("Brokspace: Build Context for a Task…")
+    until(lambda: picker.is_visible(), 10)
+    page.keyboard.type("rotate the signing keys")
+    page.keyboard.press("Enter")
+    check("the command asks for the task and attaches its pack",
+          until(lambda: editor.chat().locator(".bk-chip", has_text="rotate the signing keys").count() == 1, 30),
+          editor.text()[-300:])
+    editor.chat().locator(".bk-chip").get_by_role("button", name=re.compile("^Remove")).click()
+    until(lambda: editor.chat().locator(".bk-chip").count() == 0, 10)
+    frame = editor.open_chat()
+    editor.box().fill("")
+    frame.get_by_role("button", name=re.compile("^Add context")).click()
+    frame.get_by_role("menuitem", name=re.compile("^Context Pack")).click()
+    until(lambda: picker.is_visible(), 10)
+    time.sleep(1)
+    page.keyboard.type("check sessions")
+    page.keyboard.press("Enter")
+    check("the + menu asks for the task when the box is empty",
+          until(lambda: editor.chat().locator(".bk-chip", has_text="Context Pack: check sessions").count() == 1, 30),
+          editor.text()[-300:])
+    editor.chat().locator(".bk-chip").get_by_role("button", name=re.compile("^Remove")).click()
+
+    # ---------------------------------------------------------- narrow and wide, dark and light
+    again = add("A decision with a very long single word: " + "verificationofsessiontokens" * 3, "--kind=decision",
+                "--evidence=src/tokens.py", "--evidence=doc:docs/adr/0002-tokens.md")
+    (ws / "src/tokens.py").write_text("def verify_token(token):\n    return bool(token)\n")
+    for theme in ("Default Dark Modern", "Default Light Modern"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        tone = "light" if "Light" in theme else "dark"
+        for width in (170, 300, 520):
+            editor.resize(width)
+            frame = editor.settings("Memory")
+            panel = frame.locator("#bk-panel-settings")
+            for name in ("Memories", "Decisions", "Review"):
+                choice = panel.get_by_role("radio", name=re.compile(rf"^{name}( \(\d+\))?$"))
+                choice.click()
+                time.sleep(1.5)
+                if name != "Review":
+                    first = panel.locator(".bk-memory" if name == "Memories" else ".bk-knowledge-row", has_text="very long single word")
+                    if not first.locator(".bk-knowledge-detail").count():
+                        first.locator(".bk-disclosure").click()
+                    until(lambda: first.locator(".bk-evidence-item").count(), 20)
+                choice.scroll_into_view_if_needed()
+                shot(page, f"knowledge-{name.lower()}-{tone}-{width}")
+                over = frame.evaluate(OVERFLOW)
+                cut = panel.locator("button:visible").evaluate_all(
+                    "(all) => all.filter((e) => e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.innerText)")
+                check(f"{name} fits at {width}px ({theme})", not over and not cut, [over, cut])
+            frame = editor.open_chat()
+            editor.box().fill("")
+            editor.box().fill("change how verify_token checks tokens @pack")
+            editor.box().press("Enter")
+            pack = frame.locator(".bk-pack")
+            until(lambda: pack.count(), 30)
+            if not pack.locator("details[open]").count():
+                pack.locator("summary").click()
+            time.sleep(0.5)
+            shot(page, f"knowledge-pack-{tone}-{width}")
+            over = frame.evaluate(OVERFLOW)
+            check(f"the pack fits at {width}px ({theme})", not [entry for entry in over if "bk-pack" in entry], over)
+            frame.locator(".bk-chip").get_by_role("button", name=re.compile("^Remove")).click()
+            editor.box().fill("")
+
+    # ---------------------------------------------------------- turned off
+    settings.write_text(json.dumps({**base, "brokspace.engineeringKnowledge.enabled": False}))
+    time.sleep(3)
+    editor.resize(420)
+    frame = editor.settings("Memory")
+    panel = frame.locator("#bk-panel-settings")
+    check("turned off: the memories alone, without states, tabs or details",
+          until(lambda: panel.get_by_role("radio", name="Decisions", exact=True).count() == 0, 20)
+          and panel.locator(".bk-state, .bk-disclosure, .bk-knowledge-hint").count() == 0 and panel.locator(".bk-memory").count() > 0)
+    shot(page, "knowledge-off")
+    frame = editor.open_chat()
+    editor.box().fill("@")
+    until(lambda: frame.locator(".bk-slash-item").count() > 3, 10)
+    check("turned off: no Context Pack in the message box",
+          not any("@pack" in text for text in frame.locator(".bk-slash-item").all_inner_texts()))
+    editor.box().fill("")
+    offered = [name for name in KNOWLEDGE_COMMANDS if palette_has(editor, name)]
+    check("turned off: the commands are not in the palette", not offered, offered)
+    settings.write_text(json.dumps(base))
+    time.sleep(2)
+    for memory in (expiry, suggestion, again):
+        brok("memory", "forget", f"--scope={memory['scope']}", "--", memory["id"], check_=False)
+    editor.command("View: Close All Editors")
+    editor.resize(320)
+
+
 def main():
     print(f"VS Code {VERSION} ({'Secondary Side Bar' if SECONDARY else 'Activity Bar'})", flush=True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
@@ -3235,6 +3585,7 @@ def main():
                     "hub_looks": lambda editor: hub_looks(editor, ws, env, user),
                     "brok_agents": lambda editor: brok_agents(editor, ws, user, env),
                     "assistant_agents": lambda editor: assistant_agents(editor, ws, user, env),
+                    "knowledge": lambda editor: knowledge(editor, ws, user, env),
                     "pt_br": lambda editor: pt_br(editor, ws, user),
                 }
                 only = [name for name in os.environ.get("BROKSPACE_ONLY", "").split(",") if name]

@@ -73,6 +73,57 @@ describe('brok CLI contract', { skip: !executable && 'set BROK_TEST_PATH to run'
         assert.deepEqual(await brok.levelCurrent(user), {});
     });
 
+    it('says which Engineering Knowledge commands this brok has, and its JSON is what the editor reads', async (t) => {
+        const features = await brok.knowledgeFeatures(user);
+        if (!features.review) {
+            // brok 0.23.0 and older: nothing is offered.
+            assert.deepEqual(features, { decisions: false, review: false, pack: false });
+            t.skip('this brok has no brok memory review');
+            return;
+        }
+        assert.deepEqual(features, { decisions: true, review: true, pack: true });
+        const saved = await brok.run(user, [
+            'memory',
+            'add',
+            '--json',
+            '--kind=decision',
+            '--source=mcp',
+            '--evidence=src/profile.ts',
+            '--evidence=doc:docs/gone.md',
+            '--',
+            'Profiles are loaded from the database',
+        ]);
+        assert.equal(saved.code, 0, saved.stderr);
+        const { id } = JSON.parse(saved.stdout) as { id: string };
+        const memory = await brok.memory(user, 'private', id);
+        assert.equal(memory.standing, 'suggestion');
+        assert.equal(memory.status, 'stale');
+        assert.deepEqual(
+            memory.evidence?.map((e) => [e.type, e.state, e.path]),
+            [
+                ['file', 'resolved', 'src/profile.ts'],
+                ['doc', 'unresolved', undefined],
+            ],
+        );
+        const review = await brok.memoryReview(user);
+        assert.deepEqual(
+            review.items.map((item) => [item.id, item.signals.map((signal) => signal.kind)]),
+            [[id, ['evidence-unresolved']]],
+        );
+        assert.equal((await brok.decisions(user)).decisions[0]?.ref, `private:${id}`);
+        assert.equal((await brok.decisions(user, 'profiles database')).total, 1);
+        assert.equal((await brok.decision(user, `private:${id}`)).body, '');
+        const pack = await brok.contextPack(user, 'change how loadProfile reads profiles', 12_000);
+        assert.ok(pack.text.length <= 12_000);
+        assert.ok(pack.items?.some((item) => item.path === 'src/profile.ts'));
+        assert.equal(typeof pack.index.status, 'string');
+        await brok.dismissMemory(user, 'private', id, ['evidence-unresolved']);
+        assert.deepEqual((await brok.memoryReview(user)).items, []);
+        await brok.confirmMemory(user, 'private', id);
+        assert.equal((await brok.memory(user, 'private', id)).standing, 'confirmed');
+        await brok.forgetMemory(user, id, 'private');
+    });
+
     it('reads and changes brok.yml', async () => {
         await brok.setConfig(user, 'search.limit', 12);
         assert.equal((await brok.config(user)).search.limit, 12);
