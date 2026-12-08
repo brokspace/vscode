@@ -6,14 +6,25 @@ tests cannot see: where the views are, shortcuts pressed inside a webview, the
 Assistant header shortcuts (brokspace/vscode#158), layout at narrow widths (brokspace/vscode#134) and the level menu
 (the full flow with a brok that has `brok level`, the older collaboration modes
 with brok 0.21.0, and the upgrade hint with an older brok), and the Quick Skills
-name in every place the editor shows it (brokspace/vscode#157).
+name in every place the editor shows it (brokspace/vscode#157), the
+Assistant using the full width it is given (brokspace/vscode#160), the one
+message box for searching and asking with its single History tab
+(brokspace/vscode#161), Settings > AI Models with a stand-in agent CLI
+(brokspace/vscode#150), the model of each shard with agent CLIs (brokspace/vscode#172), the Shard Hub tab with the shards installed here
+and the online catalog marked as coming soon (brokspace/vscode#162), and Brok
+Agents: the sidebar list, the editor page, the concurrency limit, pause,
+resume and stop, and the settings (brokspace/vscode#151), and the Assistant that follows
+them: the strip, `/agent` and `/agents`, the runs in the conversation and `@agents` (brokspace/vscode#164).
 
     drive.py <.vsix> <VS Code folder> <brok> <brok-agent>
 
 Needs Linux, a display (`xvfb-run -a`) and `pip install playwright`. The model
 is a stand-in in this process: no key, and no model is downloaded. Buttons that
 open external links are never pressed. On failure, screenshots and the editor's
-log are left in out/editor.
+log are left in out/editor. An editor that does not show its window is launched
+again, with a new profile, up to `STARTS` times (only the start is repeated, never
+a check). BROKSPACE_ONLY=unified (a name of `PHASES` in
+`main`, comma separated) runs just those, to iterate on one change.
 """
 import json
 import os
@@ -27,9 +38,11 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import sync_playwright
 
 VSIX, CODE, BROK, AGENT = (pathlib.Path(arg).resolve() for arg in sys.argv[1:5])
@@ -44,12 +57,27 @@ HIDE = "Control+Alt+b" if SECONDARY else "Control+b"
 ANSWER = "Sessions are checked in `src/auth`."
 QUESTION = "show me src/auth/a-very-long-file-name-for-the-session-validation-service.ts"
 # The header of the Assistant, left to right (#158).
+# A long answer with a code block and a wide table, for the layout (#160).
+RICH = ("Sessions are checked in `src/auth`, " + "then refreshed and logged for every request; " * 6 + "\n\n"
+        "```python\ndef check_session(request):  # " + "a long comment that does not fit a narrow side bar " * 3 + "\n    return True\n```\n\n"
+        "| file | function | role | calls | notes |\n|---|---|---|---|---|\n"
+        "| src/auth.py | check_session | validates the session cookie | 12 | " + "kept for compatibility " * 4 + "|\n")
+answer = [ANSWER]
+# Seconds the stand-in model takes to answer, so that agents can be seen running, queued and paused (#151).
+delay = [0.0]
+FAIL_ON = "FAIL-ON-PURPOSE"
+# BROKSPACE_LOCALE=pt-br runs the editor in Brazilian Portuguese; only the `pt_br` and `shard_models` phases fit it
+# (BROKSPACE_ONLY=pt_br,shard_models).
+LOCALE = os.environ.get("BROKSPACE_LOCALE", "")
 ACTIONS = ["Getting started", "Session history", "New session"]
 # Every element of a webview that scrolls sideways.
 OVERFLOW = """() => [...document.querySelectorAll('*')].filter((e) => {
     const x = getComputedStyle(e).overflowX;
     return e.clientWidth > 30 && e.scrollWidth > e.clientWidth + 1 && (x === 'auto' || x === 'scroll');
 }).map((e) => `${e.className} ${e.scrollWidth}>${e.clientWidth}`)"""
+
+# Launches of the editor before giving up on a window.
+STARTS = 3
 
 failures = []
 # What the stand-in model was asked: the collaboration policy rides on the request.
@@ -84,12 +112,16 @@ class Model(BaseHTTPRequestHandler):
 
     def do_POST(self):
         requests.append(self.rfile.read(int(self.headers["content-length"])).decode("utf-8", "replace"))
-        chunk = json.dumps({"choices": [{"delta": {"content": ANSWER}}]})
+        time.sleep(delay[0])
+        if FAIL_ON in requests[-1]:
+            self.reply(json.dumps({"error": {"message": "the model refused"}}), "application/json", 500)
+            return
+        chunk = json.dumps({"choices": [{"delta": {"content": answer[0]}}]})
         self.reply(f"data: {chunk}\n\ndata: [DONE]\n\n", "text/event-stream")
 
-    def reply(self, body, kind):
+    def reply(self, body, kind, status=200):
         data = body.encode()
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("content-type", kind)
         self.send_header("content-length", str(len(data)))
         self.end_headers()
@@ -121,6 +153,103 @@ def workspace(root, env, model_port):
     config.write_text(text.replace("http://localhost:11434/v1", f"http://127.0.0.1:{model_port}/v1"))
     subprocess.run(["brok", "start"], cwd=ws, env=env, check=True, capture_output=True)
     return ws
+
+
+def workbench(browser, seconds=60):
+    """The editor's window, or None after the time.
+
+    The sync API of Playwright only hears of a new window inside a call to it: reading
+    `pages` between `time.sleep` calls never sees a window that opened after the
+    connection, which was the "no workbench" failure on VS Code 1.94.
+    """
+    context = browser.contexts[0]
+    deadline = time.time() + seconds
+    while True:
+        page = next((p for p in context.pages if "workbench" in p.url), None)
+        if page or time.time() > deadline:
+            return page
+        try:
+            context.wait_for_event("page", timeout=250)
+        except PlaywrightTimeout:
+            pass
+
+
+def tail(path, lines=40):
+    try:
+        text = path.read_text(errors="replace").splitlines()[-lines:]
+    except OSError as error:
+        return f"    (not read: {error})"
+    return "\n".join(f"    {line}" for line in text) or "    (empty)"
+
+
+def start_diagnostics(attempt, process, port, browser, user, log):
+    """What is known about an editor that showed no window, printed and kept in out/editor."""
+    code = process.poll()
+    print(f"  the editor {'is still running' if code is None else f'exited with {code}'}", flush=True)
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5) as response:
+            targets = [f"{target.get('type')} {target.get('url')}" for target in json.load(response)]
+        print(f"  CDP targets: {targets}", flush=True)
+    except (OSError, ValueError) as error:
+        print(f"  CDP targets: not listed ({error})", flush=True)
+    if browser:
+        print(f"  pages Playwright knows: {[p.url for p in browser.contexts[0].pages]}", flush=True)
+    print(f"  editor output:\n{tail(log)}", flush=True)
+    for main_log in sorted(user.glob("logs/*/main.log")):
+        print(f"  {main_log.name}:\n{tail(main_log)}", flush=True)
+    shutil.copy(log, OUT / f"{VERSION}-start-{attempt}.log")
+    if (user / "logs").is_dir():
+        shutil.copytree(user / "logs", OUT / f"{VERSION}-start-{attempt}-logs", dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("*.sock"))
+
+
+def kill_editor(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    process.wait()
+
+
+def start_editor(playwright, command, env, profile):
+    """Launches the editor until its window shows: (process, browser, window, profile folder).
+
+    Only this is repeated. `command(user, port)` is the command line, `profile(attempt)` a user data folder.
+    """
+    log = OUT / f"{VERSION}.log"
+    for attempt in range(1, STARTS + 1):
+        user = profile(attempt)
+        port = free_port()
+        with log.open("w") as output:
+            process = subprocess.Popen(command(user, port), env=env, stdout=output, stderr=subprocess.STDOUT,
+                                       start_new_session=True)
+        browser = None
+        try:
+            # Stops waiting at once when the editor has exited.
+            connected = until(lambda: process.poll() is not None
+                              or playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}"), 60)
+            problem = "the editor did not start"
+            if connected and process.poll() is None:
+                browser, problem = connected, "no workbench"
+                page = workbench(browser)
+                if page:
+                    return process, browser, page, user
+        except Exception as error:  # a connection lost while the editor starts
+            problem = str(error)
+        except BaseException:
+            kill_editor(process)
+            raise
+        # GitHub shows a warning on the run, so that a start that needed another try is not lost in a green job.
+        prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") else ""
+        print(f"{prefix}editor start {attempt} of {STARTS} failed: {problem}", flush=True)
+        start_diagnostics(attempt, process, port, browser, user, log)
+        if browser:
+            try:
+                browser.close()
+            except Exception:
+                pass
+        kill_editor(process)
+    sys.exit(f"the editor showed no window in {STARTS} tries")
 
 
 class Editor:
@@ -175,6 +304,10 @@ class Editor:
         frame = until(self.chat)
         assert frame, "the chat did not open"
         frame.locator(".bk-workspace-tab").nth(0).click()
+        # A command may have left the box on Search or Ask (#161): the checks below ask questions as on Auto.
+        auto = frame.get_by_role("radio", name="Auto", exact=True)
+        if auto.count() and auto.first.get_attribute("aria-checked") != "true":
+            auto.first.click()
         return frame
 
     def box(self):
@@ -214,7 +347,7 @@ class Editor:
     def settings(self, section):
         """A section of the Settings tab of the side bar."""
         frame = self.open_chat()
-        frame.locator(".bk-workspace-tab").nth(2).click()
+        frame.locator("#bk-tab-settings").click()
         frame.locator(".bk-settings-nav").get_by_role("button", name=section, exact=True).click()
         return frame
 
@@ -270,6 +403,114 @@ def shard_schema(editor):
     page.keyboard.press("Control+w")
 
 
+def brok_yml(editor, ws):
+    """brok.yml: completions for what its schema cannot list, and warnings for provider references brok
+    refuses (brokspace/vscode#152). Nothing is saved. The schema itself (`yamlValidation`) takes a YAML
+    extension, which this run does not install.
+    """
+    page = editor.page
+    config = ws / ".brokspace/brok.yml"
+    original = config.read_text()
+    lines = original.splitlines()
+    default = next(i for i, line in enumerate(lines) if re.match(r"  default: ", line)) + 1
+    model = next(i for i, line in enumerate(lines) if "model: qwen2.5-coder:7b" in line) + 1
+    editor.command("File: Open File...")
+    box = page.locator(".quick-input-widget .quick-input-box input").first
+    box.wait_for(state="visible")
+    time.sleep(1)
+    box.fill(str(config))
+    time.sleep(1)
+    box.press("Enter")
+    check("brok.yml opens", until(lambda: "brok.yml" in editor.editor_tabs(), 20), editor.editor_tabs())
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    rows = page.locator(".suggest-widget.visible .monaco-list-row")
+    offered = lambda: [row.locator(".label-name").first.inner_text() for row in rows.all()]  # noqa: E731
+
+    def end_of(line):
+        page.keyboard.press("Escape")
+        page.keyboard.press("Control+g")
+        page.keyboard.type(f"{line}:999")
+        page.keyboard.press("Enter")
+        time.sleep(0.5)
+
+    def erase(count):
+        for _ in range(count):
+            page.keyboard.press("Backspace")
+
+    def suggest(expected):
+        page.keyboard.press("Escape")
+        page.keyboard.press("Control+Space")
+        until(lambda: expected in offered(), 20)
+        return offered()
+
+    def problems():
+        page.keyboard.press("Escape")
+        page.keyboard.press("Control+Shift+m")
+        panel = page.locator(".markers-panel")
+        until(lambda: panel.count() and panel.first.is_visible(), 10)
+        time.sleep(1)
+        text = panel.first.inner_text().replace("\xa0", " ")
+        shot(page, "brok-yml-problems")
+        page.keyboard.press("Control+Shift+m")
+        page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+        return text
+
+    end_of(default)
+    erase(len("ollama"))
+    names = suggest("lmstudio")
+    check("llm.default offers the providers of the file", {"ollama", "lmstudio", "anthropic", "deepseek"} <= set(names), names)
+    shot(page, "brok-yml-default")
+    page.keyboard.press("Escape")
+    page.keyboard.type("nope")
+    squiggle = page.locator(".editor-instance .monaco-editor .squiggly-warning")
+    check("a provider that does not exist is underlined", until(lambda: squiggle.count(), 15))
+    text = problems()
+    check("and the problem says so", 'llm.default names "nope"' in text, text[:400])
+    end_of(default)
+    erase(len("nope"))
+    page.keyboard.type("ollama")
+    check("the warning goes with the fix", until(lambda: not squiggle.count(), 15), squiggle.count())
+
+    page.keyboard.press("Escape")
+    page.keyboard.press("Enter")
+    page.keyboard.type("fallback: ")
+    names = suggest("lmstudio")
+    check("llm.fallback offers only providers on this machine", sorted(names) == ["lmstudio", "ollama"], names)
+    shot(page, "brok-yml-fallback")
+    page.keyboard.press("Escape")
+    page.keyboard.type("lmst")
+    names = suggest("lmstudio")
+    page.keyboard.press("Enter")
+    check("a suggestion is inserted",
+          until(lambda: "fallback: lmstudio" in page.locator(".editor-instance .view-lines").first.inner_text().replace("\xa0", " "), 10))
+
+    # The line added above moved the model down by one.
+    end_of(model + 1)
+    erase(len("qwen2.5-coder:7b"))
+    listed = subprocess.run([str(ws.parent / "bin" / "brok"), "llm", "models", "--provider=ollama", "--json"], cwd=ws,
+                            capture_output=True).returncode == 0
+    if listed:
+        names = suggest("qwen2.5-coder:7b")
+        check("a model on this machine is offered from what brok lists", "qwen2.5-coder:7b" in names, names)
+        shot(page, "brok-yml-model")
+    page.keyboard.press("Escape")
+    page.keyboard.type("qwen2.5-coder:7b")
+    page.keyboard.press("Escape")
+    page.keyboard.press("Enter")
+    page.keyboard.type("kind: ")
+    names = suggest("openai")
+    check("a fixed value of the schema is offered, once", names.count("openai") == 1 and names.count("cli") == 1, names)
+    shot(page, "brok-yml-kind")
+    page.keyboard.press("Escape")
+    page.keyboard.type("openai")
+
+    page.keyboard.press("Escape")
+    editor.command("File: Revert File")
+    time.sleep(1)
+    page.keyboard.press("Control+w")
+    check("brok.yml was not saved", config.read_text() == original)
+
+
 def checks(editor):
     page = editor.page
     shard_schema(editor)
@@ -320,8 +561,8 @@ def checks(editor):
         frame = editor.chat()
         got = frame.evaluate("innerWidth")
         check(f"the side bar takes about {target}px", abs(got - target) < 40, got)
-        for index, tab in enumerate(("chat", "history", "settings")):
-            frame.locator(".bk-workspace-tab").nth(index).click()
+        for tab in ("chat", "history", "hub", "settings"):
+            frame.locator(f"#bk-tab-{tab}").click()
             time.sleep(1)
             over = frame.evaluate(OVERFLOW)
             check(f"nothing scrolls sideways in {tab} at {got}px", not over, over)
@@ -367,14 +608,15 @@ def header(editor):
 
     # What the Tools menu held stays reachable from the palette and Settings.
     editor.command("Brokspace: Search the Workspace")
-    check("Search the Workspace is in the palette", until(lambda: page.locator(".quick-input-widget").is_visible(), 10))
-    page.keyboard.press("Escape")
+    check("Search the Workspace is in the palette and opens the Assistant on Search",
+          until(lambda: editor.chat() is not None and route(editor.chat()) == "Search", 10), route(editor.chat()))
+    check("it opens no picker of its own", not page.locator(".quick-input-widget").is_visible())
     for section, words in (("Memory", "What Brokspace remembers"),
                            ("Linked workspaces", "Other workspaces this one depends on"),
                            ("Coding agents", "MCP server in this editor")):
         editor.settings(section)
         check(f"Settings > {section} opens", until(lambda: words in editor.text(), 10), editor.text()[:200])
-    for name in ("Quick Skills", "Shards", "Linked Workspaces"):
+    for name in ("Quick Skills", "Brok Agents", "Linked Workspaces"):
         editor.view(name)
         pane = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=name)
         check(f"{name} opens from the palette", until(lambda: pane.count(), 10))
@@ -418,7 +660,7 @@ def sidebar(editor):
     check("the Overview and Memory views are gone",
           not any(re.search(r"\b(Overview|Memory)\b", h, re.I) for h in headers), headers)
     tabs = frame.locator(".bk-workspace-tab").all_inner_texts()
-    check("Diagnostics is a tab next to Settings", [t.strip() for t in tabs][2:] == ["Settings", "Diagnostics"], tabs)
+    check("Diagnostics is a tab next to Settings", [t.strip() for t in tabs][3:] == ["Settings", "Diagnostics"], tabs)
     nav = frame.locator("#bk-panel-settings .bk-settings-nav").inner_text()
     check("Settings lists neither Diagnostics nor Report a bug", "Diagnostics" not in nav and "Report" not in nav, nav)
     mounted = frame.locator("#bk-panel-diagnostics .bk-settings").count()
@@ -503,6 +745,596 @@ def header_looks(editor, user):
             over = frame.evaluate(OVERFLOW)
             check(f"nothing scrolls sideways at {width}px ({theme})", not over, over)
     settings.write_text(json.dumps(base))
+    editor.resize(320)
+
+
+# What scrolls sideways other than code blocks and tables, and what sticks out of the webview.
+SPILL = """() => {
+    const own = (e) => e.closest('pre, table');
+    const scroll = [...document.querySelectorAll('*')].filter((e) => {
+        const x = getComputedStyle(e).overflowX;
+        return !own(e) && e.clientWidth > 30 && e.scrollWidth > e.clientWidth + 1 && (x === 'auto' || x === 'scroll');
+    });
+    const out = [...document.querySelectorAll('.bk-chat-head *, .bk-composer *, .bk-chat-log > *')].filter((e) => {
+        const r = e.getBoundingClientRect();
+        return !own(e) && r.width > 0 && (r.right > innerWidth + 1 || r.left < -1);
+    });
+    return [...scroll, ...out].slice(0, 6).map((e) => `${e.tagName}.${e.className}`);
+}"""
+# How the conversation uses the width: the log and the composer against the webview, and what scrolls inside itself.
+FILL = """() => {
+    const log = document.querySelector('.bk-chat-log'), box = document.querySelector('.bk-composer');
+    const pre = document.querySelector('.bk-markdown pre'), table = document.querySelector('.bk-markdown table');
+    return { view: innerWidth, log: Math.round(log.getBoundingClientRect().width), box: Math.round(box.getBoundingClientRect().width),
+             pre: pre ? getComputedStyle(pre).overflowX === 'auto' && pre.getBoundingClientRect().right <= innerWidth + 1 : null,
+             table: table ? getComputedStyle(table).overflowX : null };
+}"""
+
+
+def assistant_layout(editor, user):
+    """The Assistant uses the width it is given, from a narrow side bar to an editor tab (#160)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    answer[0] = RICH
+    frame = editor.open_chat()
+    editor.action("New session").click()
+    editor.box().fill("how are sessions checked?")
+    editor.box().press("Enter")
+    check("the long answer arrives", until(lambda: frame.locator(".bk-markdown table").count(), 30), editor.text()[-300:])
+
+    def measure(frame, where):
+        fill = frame.evaluate(FILL)
+        check(f"the conversation fills the width {where}", fill["log"] >= fill["view"] - 2 and fill["box"] >= fill["view"] * 0.8, fill)
+        check(f"code blocks and tables scroll inside themselves {where}", fill["pre"] and fill["table"] == "auto", fill)
+        spill = frame.evaluate(SPILL)
+        check(f"nothing else scrolls sideways or is clipped {where}", not spill, spill)
+        clipped = frame.locator(".bk-chat-head, .bk-composer-bar").get_by_role("button").evaluate_all(
+            "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 10 || r.right > innerWidth; }).length")
+        check(f"no header icon or pill is clipped {where}", clipped == 0, clipped)
+
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    for theme in ("Default Dark Modern", "Default Light Modern"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        tone = "light" if "Light" in theme else "dark"
+        for width in (300, 500, 900):
+            editor.resize(width)
+            frame = editor.open_chat()
+            frame.locator(".bk-markdown pre").scroll_into_view_if_needed()
+            time.sleep(1)
+            shot(page, f"layout-{tone}-{width}")
+            measure(frame, f"at {width}px ({theme})")
+    editor.resize(320)
+    # A full editor tab, with the side bar out of the way.
+    editor.command("Brokspace: Open the Assistant in the Editor")
+    tab = until(lambda: next((f for f in editor.frames() if not f.locator(".bk-workspace-tab").count()), None), 20)
+    check("the Assistant opens in an editor tab", tab)
+    if tab:
+        # One editor group and no side bars: the whole window.
+        editor.command("View: Single Column Editor Layout")
+        bars = ["Control+b", "Control+Alt+b"] if SECONDARY else ["Control+b"]
+        for key in bars:
+            page.keyboard.press(key)
+        time.sleep(1)
+        box = tab.locator(".bk-composer textarea").first
+        box.fill("how are sessions checked?")
+        box.press("Enter")
+        check("the editor tab answers", until(lambda: tab.locator(".bk-markdown table").count(), 30))
+        time.sleep(1)
+        shot(page, "layout-light-editor")
+        wide = tab.evaluate("innerWidth")
+        check("the editor tab is wide", wide > 900, wide)
+        measure(tab, "in an editor tab")
+        for key in bars:
+            page.keyboard.press(key)
+        page.keyboard.press("Control+w")
+        time.sleep(1)
+    settings.write_text(json.dumps(base))
+    answer[0] = ANSWER
+
+
+# The words that make a search, and the question that does not (#161).
+SEARCH_WORDS = "check_session"
+ASK_WORDS = "how are sessions checked?"
+KINDS = ["All", "Questions", "Searches", "Memories"]
+
+
+def route(frame):
+    """Which of Auto, Ask and Search the message box is on."""
+    names = frame.get_by_role("radio").evaluate_all(
+        "(all) => all.filter((e) => e.getAttribute('aria-checked') === 'true').map((e) => e.getAttribute('aria-label'))")
+    return names[0] if len(names) == 1 else names
+
+
+def say(editor, text):
+    """One message from the box; waits for the turn to end."""
+    frame = editor.chat()
+    turns = frame.locator(".bk-turn").count()
+    editor.box().fill(text)
+    editor.box().press("Enter")
+    until(lambda: frame.locator(".bk-turn").count() == turns + 1, 10)
+    until(lambda: frame.locator(".bk-turn").last.locator(".bk-turn-foot").count(), 60)
+    return frame.locator(".bk-turn").last
+
+
+def history_entries(frame):
+    return frame.locator("#bk-panel-history .bk-history-item").count()
+
+
+def unified_assistant(editor, ws, user):
+    """One message box for search and ask, and one History for both (#161)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    settings.write_text(json.dumps({**base, "brokspace.chat.saveSessions": True}))
+    time.sleep(2)
+    # A file open in the editor: the keys go to it, and the selection commands have something to read.
+    page.keyboard.press("Control+p")
+    page.keyboard.type("main.py")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    editor.resize(420)
+    frame = editor.open_chat()
+    editor.action("New session").click()
+    time.sleep(1)
+
+    radios = frame.get_by_role("radio").evaluate_all("(all) => all.map((e) => e.getAttribute('aria-label'))")
+    check("the message box has Auto, Ask and Search", radios == ["Auto", "Ask", "Search"], radios)
+    check("it starts on Auto", route(frame) == "Auto", route(frame))
+    check("the box says it takes both", "Ask or search" in (editor.box().get_attribute("placeholder") or ""),
+          editor.box().get_attribute("placeholder"))
+
+    asked = len(requests)
+    found = say(editor, SEARCH_WORDS)
+    check("a few words are searched by the Assistant: results with their sources",
+          until(lambda: found.locator(".bk-source").count() >= 1, 20) and "results" in found.inner_text().lower(), found.inner_text()[:300])
+    check("a search sends nothing to the model", len(requests) == asked, requests[asked:])
+    check("the result is a file of the workspace", "auth.py" in found.inner_text(), found.inner_text()[:300])
+    check("the Assistant offers to ask instead", found.get_by_role("button", name="Ask instead").count() == 1)
+    shot(page, "unified-search")
+
+    found.get_by_role("button", name="Ask instead").click()
+    until(lambda: len(requests) > asked, 30)
+    check("Ask instead sends the same words to the model", len(requests) > asked)
+    until(lambda: frame.locator(".bk-turn").count() == 2 and frame.locator(".bk-turn").last.locator(".bk-turn-foot").count(), 30)
+    check("the answer cites its sources", "Sessions are checked" in frame.locator(".bk-turn").last.inner_text())
+
+    asked = len(requests)
+    answered = say(editor, ASK_WORDS)
+    check("a question is answered by the model", "Sessions are checked" in answered.inner_text() and len(requests) > asked,
+          answered.inner_text()[:300])
+    check("and offers to search instead", answered.get_by_role("button", name="Search instead").count() == 1)
+
+    # A file name or a name with a dot is looked up, even when it starts with a question word.
+    asked = len(requests)
+    named = say(editor, "is.valid")
+    check("a single name such as is.valid is searched, not sent to the model", len(requests) == asked, requests[asked:])
+    check("and the turn offers to ask instead", named.get_by_role("button", name="Ask instead").count() == 1)
+
+    # Retrying an auto-routed turn leaves the choice to the Assistant, so it keeps its other button.
+    asked = len(requests)
+    turns = frame.locator(".bk-turn").count()
+    frame.locator(".bk-turn").nth(turns - 2).get_by_role("button", name="Retry").click()
+    until(lambda: frame.locator(".bk-turn").count() == turns + 1 and frame.locator(".bk-turn").last.locator(".bk-turn-foot").count(), 60)
+    check("Retry on a question asked again by the model", len(requests) > asked)
+    check("and the new turn still offers 'Search instead'",
+          frame.locator(".bk-turn").last.get_by_role("button", name="Search instead").count() == 1)
+
+    # Choosing a route by hand: nothing is guessed any more.
+    frame.get_by_role("radio", name="Search").click()
+    check("Search is chosen", route(frame) == "Search", route(frame))
+    check("the box asks for words to search", "Search by meaning" in (editor.box().get_attribute("placeholder") or ""))
+    asked = len(requests)
+    forced = say(editor, ASK_WORDS)
+    check("on Search even a question only searches",
+          len(requests) == asked and ("in the index" in forced.inner_text() or "No results" in forced.inner_text()), forced.inner_text()[:300])
+    check("a chosen route has no 'instead' button", forced.get_by_role("button", name="Ask instead").count() == 0)
+
+    frame.get_by_role("radio", name="Ask").click()
+    asked = len(requests)
+    forced = say(editor, SEARCH_WORDS)
+    check("on Ask even a few words go to the model", len(requests) > asked and "Sessions are checked" in forced.inner_text(),
+          forced.inner_text()[:300])
+
+    # Arrow keys move along the three, as in any radio group.
+    frame.get_by_role("radio", name="Ask").focus()
+    page.keyboard.press("ArrowRight")
+    check("the arrow keys move between the routes", until(lambda: route(frame) == "Search", 5), route(frame))
+    frame.get_by_role("radio", name="Search").focus()
+    page.keyboard.press("Home")
+    check("Home moves to the first route", until(lambda: route(frame) == "Auto", 5), route(frame))
+    page.keyboard.press("End")
+    check("End moves to the last route", until(lambda: route(frame) == "Search", 5), route(frame))
+    size = frame.get_by_role("radio", name="Auto").bounding_box()
+    check("a route is at least 24px tall to touch", size and size["height"] >= 24, size)
+    frame.get_by_role("radio", name="Auto").click()
+
+    note = say(editor, "/remember sessions are checked in src/auth")
+    check("/remember still saves a note", "Remembered" in note.inner_text(), note.inner_text()[:300])
+    slash = say(editor, "/search auth")
+    check("/search still lists what the index finds", "in the index" in slash.inner_text(), slash.inner_text()[:300])
+
+    # One History for all of it.
+    frame.locator("#bk-tab-history").click()
+    history = frame.locator("#bk-panel-history")
+    check("History opens with its filters", until(lambda: history.get_by_role("button", name=re.compile("^Searches")).count(), 10))
+    kinds = history.locator(".bk-history-kind").evaluate_all(
+        "(all) => all.map((e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim())")
+    check("History is filterable by kind", kinds == KINDS, kinds)
+    check("one session holds the questions, the searches and the memory",
+          until(lambda: history_entries(frame) == 1, 10), history_entries(frame))
+    shown = history.locator(".bk-history-item").first.inner_text()
+    check("it counts the questions, searches and memories", all(word in shown for word in ("questions", "searches", "1 memory")), shown)
+    check("it lists what was asked, searched and remembered",
+          all(word in shown for word in (SEARCH_WORDS, ASK_WORDS)), shown)
+    shot(page, "unified-history")
+    history.get_by_role("button", name=re.compile("^Memories")).click()
+    check("filtering on Memories lists the note",
+          until(lambda: "sessions are checked in src/auth" in history.inner_text() and ASK_WORDS not in history.locator(".bk-history-entries").inner_text(), 10),
+          history.inner_text()[:300])
+    shot(page, "unified-history-memories")
+    # The kinds work from the keyboard, and say how many they hold.
+    history.get_by_role("button", name=re.compile("^All")).focus()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Space")
+    check("Tab and Space choose a kind",
+          until(lambda: history.get_by_role("button", name=re.compile("^Memories")).get_attribute("aria-pressed") == "true", 5))
+    named = history.get_by_role("button", name=re.compile("^Memories")).get_attribute("aria-label") or ""
+    check("a kind is named with its count, not run into it", re.fullmatch(r"Memories: \d+", named) is not None, named)
+    history.get_by_role("button", name=re.compile("^Searches")).click()
+    icons = lambda: history.locator(".bk-history-entry .codicon").evaluate_all("(all) => all.map((e) => e.className)")  # noqa: E731
+    check("every entry listed under Searches is a search",
+          until(lambda: icons() and all("codicon-search" in name for name in icons()), 10), icons())
+    history.get_by_role("button", name=re.compile("^All")).click()
+    history.get_by_label("Search history").fill("zzzzzz-nothing")
+    check("a search with no match says so", until(lambda: "Nothing in the history matches" in history.inner_text(), 10),
+          history.inner_text()[:200])
+    history.get_by_label("Search history").fill("")
+    history.locator(".bk-history-open").first.click()
+    check("opening a session shows it in the Assistant",
+          until(lambda: frame.locator("#bk-tab-chat").get_attribute("aria-selected") == "true"
+                and frame.locator(".bk-turn").count() >= 6, 10), frame.locator(".bk-turn").count())
+    check("with the searches in it", frame.locator(".bk-turn", has_text="in the index").count() >= 2)
+
+    # The two commands open this same box.
+    editor.command("Brokspace: Ask Brokspace")
+    check("Ask Brokspace opens the Assistant on Ask, with no picker",
+          until(lambda: route(editor.chat()) == "Ask", 10) and not page.locator(".quick-input-widget").is_visible(), route(editor.chat()))
+    check("and the message box has the focus",
+          until(lambda: editor.chat().evaluate("document.activeElement && document.activeElement.tagName") == "TEXTAREA", 10))
+    page.keyboard.press("Control+p")
+    page.keyboard.type("main.py")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    time.sleep(1)
+    page.keyboard.press("Control+End")
+    page.keyboard.press("Shift+Control+ArrowLeft")
+    editor.box().fill("")
+    editor.command("Brokspace: Search the Workspace")
+    check("Search the Workspace opens the Assistant on Search",
+          until(lambda: route(editor.chat()) == "Search", 10), route(editor.chat()))
+    check("with the selected words in the box",
+          until(lambda: editor.box().input_value().strip() != "", 10), editor.box().input_value())
+    # Words already in the box are the person's: a command does not replace them with the selection.
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    page.keyboard.press("Control+End")
+    page.keyboard.press("Shift+Control+ArrowLeft")
+    editor.box().fill("words I was writing")
+    editor.command("Brokspace: Search the Workspace")
+    time.sleep(1)
+    check("Search the Workspace keeps a draft in the box", editor.box().input_value() == "words I was writing", editor.box().input_value())
+    editor.box().fill("")
+
+    frame.get_by_role("radio", name="Auto").click()
+    unified_looks(editor, user, base)
+    unified_contrast(editor, user, base)
+    settings.write_text(json.dumps(base))
+    editor.resize(320)
+
+
+def unified_looks(editor, user, base):
+    """Screenshots of the box with a search, and of History: narrow and wide, dark and light (#161)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    for theme in ("Default Dark Modern", "Default Light Modern"):
+        settings.write_text(json.dumps({**base, "brokspace.chat.saveSessions": True, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        tone = "light" if "Light" in theme else "dark"
+        page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+        for width in (170, 520):
+            editor.resize(width)
+            frame = editor.open_chat()
+            frame.locator("#bk-tab-chat").click()
+            frame.get_by_role("radio", name="Auto").click()
+            editor.action("New session").click()
+            time.sleep(1)
+            say(editor, SEARCH_WORDS)
+            time.sleep(1)
+            frame.locator(".bk-turn").first.scroll_into_view_if_needed()
+            shot(page, f"unified-search-{tone}-{width}")
+            spill = frame.evaluate(SPILL)
+            check(f"the box and a search fit at {width}px ({theme})", not spill, spill)
+            clipped = frame.locator(".bk-chat-head, .bk-composer-bar, .bk-route").get_by_role("button").evaluate_all(
+                "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 10 || r.right > innerWidth; }).length")
+            radios = frame.get_by_role("radio").evaluate_all(
+                "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 10 || r.right > innerWidth || r.left < 0; }).length")
+            check(f"no route or header button is clipped at {width}px ({theme})", clipped == 0 and radios == 0, (clipped, radios))
+            frame.locator("#bk-tab-history").click()
+            time.sleep(1)
+            shot(page, f"unified-history-{tone}-{width}")
+            over = frame.evaluate(OVERFLOW)
+            check(f"History scrolls no sideways at {width}px ({theme})", not over, over)
+            cut = frame.locator("#bk-panel-history .bk-history-kind, #bk-panel-history .bk-history-open").evaluate_all(
+                "(all) => all.filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length")
+            check(f"nothing in History is cut at {width}px ({theme})", cut == 0, cut)
+            frame.locator("#bk-tab-chat").click()
+    settings.write_text(json.dumps(base))
+
+
+def unified_contrast(editor, user, base):
+    """The selected route and kind are drawn in a high-contrast theme (#161)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    for theme in ("Default High Contrast", "Default High Contrast Light"):
+        settings.write_text(json.dumps({**base, "brokspace.chat.saveSessions": True, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        tone = "hc-light" if "Light" in theme else "hc"
+        editor.resize(420)
+        frame = editor.open_chat()
+        frame.locator("#bk-tab-chat").click()
+        frame.get_by_role("radio", name="Auto").click()
+        outline = frame.locator(".bk-route-on").evaluate("(e) => getComputedStyle(e).outlineStyle")
+        check(f"the selected route has an outline ({theme})", outline not in ("none", ""), outline)
+        shot(page, f"unified-search-{tone}")
+        frame.locator("#bk-tab-history").click()
+        time.sleep(1)
+        outline = frame.locator(".bk-history-kind-on").evaluate("(e) => getComputedStyle(e).outlineStyle")
+        check(f"the selected kind has an outline ({theme})", outline not in ("none", ""), outline)
+        shot(page, f"unified-history-{tone}")
+        frame.locator("#bk-tab-chat").click()
+    settings.write_text(json.dumps(base))
+
+
+def code_editor(page):
+    """Puts the keyboard in a code editor, opening a file when none is."""
+    lines = page.locator(".editor-instance .monaco-editor .view-lines")
+    if not lines.count():
+        page.keyboard.press("Control+p")
+        page.keyboard.type("main.py")
+        time.sleep(1)
+        page.keyboard.press("Enter")
+        until(lambda: lines.count(), 15)
+    lines.first.click()
+
+
+def hub_shard(ws):
+    """A skill shard on disk, as someone developing one has it, asking for a few permissions."""
+    folder = ws.parent / "shards" / "hub-demo"
+    (folder / "skills/demo").mkdir(parents=True, exist_ok=True)
+    (folder / "skills/demo/SKILL.md").write_text("---\nname: demo\ndescription: A demo Quick Skill.\n---\n\nSay hello.\n")
+    (folder / "shard.json").write_text(json.dumps({
+        "name": "hub-demo", "version": "0.3.1", "description": "A demo shard installed from a folder.",
+        "license": "MIT", "brok": ">=0.1.0", "skills": ["skills"],
+        # What a person should weigh before installing: the network, other programs and writes are marked.
+        "permissions": {"network": True, "process": ["git"], "filesystem": {"read": ["src"], "write": ["dist"]}},
+    }, indent=2) + "\n")
+    return folder
+
+
+def ghost_shard(ws, env):
+    """A shard with a program, installed and then its program deleted: brok says its state is missing-binary."""
+    folder = ws.parent / "shards" / "ghost"
+    (folder / "bin").mkdir(parents=True, exist_ok=True)
+    (folder / "bin/ghost").write_text("#!/bin/sh\nexit 0\n")
+    (folder / "bin/ghost").chmod(0o755)
+    (folder / "shard.json").write_text(json.dumps({
+        "name": "ghost", "version": "0.1.0", "description": "A shard whose program went missing.",
+        "license": "MIT", "brok": ">=0.1.0", "entrypoint": "bin/ghost", "runtime": "native",
+    }, indent=2) + "\n")
+    subprocess.run(["brok", "shard", "install", "--yes", str(folder)], cwd=ws, env=env, check=True, capture_output=True)
+    for binary in pathlib.Path(env["BROKSPACE_HOME"]).glob("workspaces/*/shards/ghost/bin/ghost"):
+        binary.unlink()
+
+
+def malformed_shard(ws):
+    """A shard.json from a folder nobody vetted: every field the tab draws is the wrong type."""
+    folder = ws.parent / "shards" / "malformed"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "shard.json").write_text(json.dumps({
+        "name": "malformed", "version": "1.0.0", "description": {"text": "an object"}, "authors": [{"name": "x"}],
+        "license": {"id": "MIT"}, "permissions": {"network": "yes", "process": {"0": "git"}, "filesystem": 3},
+    }))
+    return folder
+
+
+def shard_hub(editor, ws, user):
+    """The Shard Hub tab: installed shards, install from a folder, enable, remove, and the catalog coming soon (#162)."""
+    page = editor.page
+    code_editor(page)
+    frame = editor.open_chat()
+    tabs = [t.strip() for t in frame.locator(".bk-workspace-tab").all_inner_texts()]
+    check("Shard Hub is the tab after History", tabs[:3] == ["Assistant", "History", "Shard Hub"], tabs)
+    editor.command("Brokspace: Show the Shard Hub")
+    check("Show the Shard Hub opens its tab",
+          until(lambda: frame.locator("#bk-tab-hub").get_attribute("aria-selected") == "true", 10))
+    panel = frame.locator("#bk-panel-hub")
+    check("the Installed part lists the shard that ships with brok",
+          until(lambda: panel.locator('[data-shard="brok-agent"]').count(), 20), panel.inner_text())
+    check("it is marked as built in and cannot be removed",
+          "Built in" in panel.locator('[data-shard="brok-agent"]').inner_text()
+          and not panel.locator('[data-shard="brok-agent"]').get_by_role("button", name="Remove").count())
+    soon = panel.locator("#bk-hub-online").locator("xpath=..")
+    check("the online catalog says Coming soon", "Coming soon" in soon.inner_text(), soon.inner_text())
+    external = frame.evaluate("""() => performance.getEntriesByType('resource').map((e) => e.name)
+        .filter((n) => /^https?:/.test(n) && !/vscode-cdn|127[.]0[.]0[.]1|localhost/.test(n))""")
+    check("the tab asks the network for nothing", not external, external)
+    shot(page, "hub-installed")
+
+    # Details of a shard: what it asks for.
+    agent = panel.locator('[data-shard="brok-agent"]')
+    agent.get_by_role("button", name="Details").click()
+    check("Details lists the permissions of a shard",
+          until(lambda: "Permissions" in agent.inner_text(), 20), agent.inner_text())
+    shot(page, "hub-details")
+    check("the built-in source is said in words", "Built in with brok" in agent.inner_text() and "builtin" not in agent.inner_text(),
+          agent.inner_text())
+    agent.get_by_role("button", name="Details of brok-agent").click()
+    # The shard that ships with brok is not switched off by one click.
+    config = ws / ".brokspace/brok.yml"
+    agent.get_by_role("button", name="Disable brok-agent").click()
+    dialog = page.locator(".monaco-dialog-box")
+    check("Disable asks first for the shard that ships with brok",
+          until(lambda: dialog.is_visible() and "brok-agent" in dialog.inner_text(), 20))
+    shot(page, "hub-disable-builtin")
+    dialog.get_by_role("button", name="Cancel").click()
+    time.sleep(1)
+    check("Cancel leaves it on", "Disabled" not in agent.inner_text()
+          and not re.search(r"brok-agent:\s*\n\s*enabled: false", config.read_text() if config.exists() else ""), agent.inner_text())
+    check("no restart is offered for a change that was not made", "Restart Brokspace" not in panel.inner_text(), panel.inner_text()[:200])
+
+    # Install from a folder: the permissions are shown first, then the dialog asks.
+    folder = hub_shard(ws)
+    field = panel.get_by_label("Folder with a shard.json")
+    field.fill(str(ws.parent / "shards" / "missing"))
+    check("a folder that is not there is said so",
+          until(lambda: "not a folder" in panel.inner_text(), 10), panel.inner_text()[-300:])
+    field.fill(str(ws.parent / "shards"))
+    check("a folder without shard.json is said so",
+          until(lambda: "no shard.json" in panel.inner_text(), 10), panel.inner_text()[-300:])
+    field.fill(str(folder))
+    preview = panel.locator(".bk-hub-preview")
+    check("the folder's shard is previewed before anything is installed",
+          until(lambda: preview.count() and "hub-demo" in preview.inner_text(), 10), panel.inner_text()[-300:])
+    check("nothing is installed yet", not panel.locator('[data-shard="hub-demo"]').count())
+    notable = preview.locator(".bk-hub-permission-notable")
+    check("the network, the program and the write are marked", notable.count() == 3, preview.inner_text())
+    check("a marked permission says Warning for a screen reader",
+          all("Warning:" in text for text in notable.all_inner_texts()) and "Warning:" not in preview.locator("li").last.inner_text(),
+          preview.inner_text())
+    shot(page, "hub-preview")
+    # Install only ever installs what the field shows: editing the path takes the old preview away at once.
+    field.press_sequentially("x")
+    check("the preview and its Install button go as soon as the path is edited",
+          not preview.count() and not panel.get_by_role("button", name="Install", exact=True).count(),
+          panel.inner_text()[-200:])
+    field.fill(str(folder))
+    check("the preview comes back for the path that is shown", until(lambda: preview.count(), 10))
+    preview.get_by_role("button", name="Install").click()
+    check("Install asks first", until(lambda: dialog.is_visible() and "hub-demo" in dialog.inner_text(), 20),
+          dialog.inner_text() if dialog.count() else "")
+    dialog.get_by_role("button", name="Cancel").click()
+    time.sleep(1)
+    check("Cancel installs nothing", not panel.locator('[data-shard="hub-demo"]').count())
+    preview.get_by_role("button", name="Install").click()
+    until(lambda: dialog.is_visible(), 20)
+    dialog.get_by_role("button", name="Install").click()
+    row = panel.locator('[data-shard="hub-demo"]')
+    check("the installed shard is listed", until(lambda: row.count(), 90), panel.inner_text()[-300:])
+    check("the field is empty again", field.input_value() == "", field.input_value())
+    check("a skill shard says it only has Quick Skills", "Quick Skills only" in row.inner_text(), row.inner_text())
+    check("it shows its version and description", "0.3.1" in row.inner_text() and "A demo shard" in row.inner_text(), row.inner_text())
+    check("the tab offers to restart", "Restart Brokspace" in panel.inner_text(), panel.inner_text()[:300])
+    shot(page, "hub-installed-demo")
+
+    # Enable state goes through brok config.
+    check("its buttons say which shard they act on",
+          all(row.get_by_role("button", name=f"{label} hub-demo").count() == 1 for label in ("Details of", "Disable", "Remove")),
+          row.inner_html()[:400])
+    row.get_by_role("button", name="Disable hub-demo").click()
+    check("Disable switches it off in brok.yml",
+          until(lambda: re.search(r"hub-demo:\s*\n\s*enabled: false", config.read_text()), 20), config.read_text()[-300:])
+    check("its badge says Disabled", until(lambda: "Disabled" in row.inner_text(), 20), row.inner_text())
+    row.get_by_role("button", name="Enable hub-demo").click()
+    check("Enable turns it on again in brok.yml and the badge",
+          until(lambda: re.search(r"hub-demo:\s*\n\s*enabled: true", config.read_text())
+                and "Disabled" not in row.inner_text() and "Quick Skills only" in row.inner_text(), 20),
+          (config.read_text()[-120:], row.inner_text()))
+    row.get_by_role("button", name="Details of hub-demo").click()
+    check("Details of an installed folder shows its source and Quick Skills",
+          until(lambda: "hub-demo" in row.inner_text() and "Source" in row.inner_text() and "Quick Skills" in row.inner_text(), 20),
+          row.inner_text())
+    shot(page, "hub-demo-details")
+
+    # Remove asks first.
+    row.get_by_role("button", name="Remove hub-demo").click()
+    check("Remove asks first", until(lambda: dialog.is_visible() and "hub-demo" in dialog.inner_text(), 20))
+    dialog.get_by_role("button", name="Cancel").click()
+    time.sleep(1)
+    check("Cancel keeps the shard", row.count() == 1)
+    row.get_by_role("button", name="Remove hub-demo").click()
+    until(lambda: dialog.is_visible(), 20)
+    dialog.get_by_role("button", name="Remove").click()
+    check("Remove takes it off the list", until(lambda: not row.count(), 30), panel.inner_text()[:300])
+    check("the removal is announced", "hub-demo is removed" in panel.locator('[role="status"]').first.text_content(),
+          panel.locator('[role="status"]').first.text_content())
+    check("the folder itself is untouched", (folder / "shard.json").is_file())
+
+    # A shard.json with the wrong types is shown as far as it can be, and the other tabs stay.
+    field.fill(str(malformed_shard(ws)))
+    check("a shard.json with objects for its text is previewed, not fatal",
+          until(lambda: preview.count() and "malformed" in preview.inner_text(), 10), panel.inner_text()[-300:])
+    check("the other tabs are still there", frame.locator(".bk-workspace-tab").count() == 5
+          and frame.locator("#bk-tab-chat").is_visible(), frame.locator(".bk-workspace-tab").count())
+    shot(page, "hub-malformed")
+    field.fill("")
+
+
+def hub_looks(editor, ws, env, user):
+    """The Shard Hub tab with a shard installed: narrow and wide, dark and light (#162)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    code_editor(page)
+    # A second shard, installed from a terminal as a developer would: the tab shows it when it opens.
+    folder = hub_shard(ws)
+    subprocess.run(["brok", "shard", "install", "--yes", str(folder)], cwd=ws, env=env, check=True, capture_output=True)
+    ghost_shard(ws, env)
+    for theme in ("Default Dark Modern", "Default Light Modern"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        tone = "light" if "Light" in theme else "dark"
+        for width in (170, 520):
+            editor.resize(width)
+            frame = editor.open_chat()
+            frame.locator("#bk-tab-hub").click()
+            panel = frame.locator("#bk-panel-hub")
+            until(lambda: panel.locator(".bk-hub-card").count(), 20)
+            ghost = panel.locator('[data-shard="ghost"]')
+            check(f"a shard without its program says so ({theme}, {width}px)",
+                  "Program missing" in ghost.inner_text() and ghost.locator(".codicon-warning").count() == 1, ghost.inner_text())
+            panel.locator(".bk-hub-card [aria-expanded]").first.click()
+            time.sleep(1)
+            panel.evaluate("(e) => e.scrollTo(0, 0)")
+            shot(page, f"hub-{tone}-{width}")
+            # The marked permissions of a shard about to be installed.
+            panel.get_by_label("Folder with a shard.json").fill(str(folder))
+            until(lambda: panel.locator(".bk-hub-preview").count(), 10)
+            panel.locator(".bk-hub-preview").scroll_into_view_if_needed()
+            time.sleep(0.3)
+            shot(page, f"hub-{tone}-{width}-preview")
+            panel.evaluate("(e) => e.scrollTo(0, e.scrollHeight)")
+            time.sleep(0.3)
+            shot(page, f"hub-{tone}-{width}-end")
+            over = frame.evaluate(OVERFLOW)
+            check(f"the Shard Hub scrolls no sideways at {width}px ({theme})", not over, over)
+            edge = panel.evaluate("(e) => e.getBoundingClientRect().left + e.clientWidth")
+            cut = panel.locator(".bk-hub button, .bk-hub input, .bk-hub-card, .bk-badge").evaluate_all(
+                "(all, edge) => all.filter((e) => e.getBoundingClientRect().right > edge + 1 || e.getBoundingClientRect().width < 8)"
+                ".map((e) => e.tagName + '.' + e.className)", edge)
+            check(f"no control or card of the Shard Hub is cut at {width}px ({theme})", not cut, cut)
+            clipped = frame.locator(".bk-workspace-tab").evaluate_all(
+                "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 10 || r.right > innerWidth; }).length")
+            check(f"no side bar tab is clipped with five tabs at {width}px ({theme})", clipped == 0, clipped)
+            panel.get_by_label("Folder with a shard.json").fill("")
+            panel.locator(".bk-hub-card [aria-expanded]").first.click()
+            frame.locator("#bk-tab-chat").click()
+    settings.write_text(json.dumps(base))
+    for name in ("hub-demo", "ghost"):
+        subprocess.run(["brok", "shard", "remove", name], cwd=ws, env=env, capture_output=True)
     editor.resize(320)
 
 
@@ -717,6 +1549,1418 @@ def quick_skills(editor, user):
     editor.resize(320)
 
 
+def code_agents(editor, ws, user):
+    """Settings > Coding Agents: MCP status, agent connections, Quick Skill export and shard models (#163)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    editor.resize(520)
+    frame = editor.settings("Coding agents")
+    for words in ("Brokspace MCP server", "Connect Coding Agents",
+                  "Export Quick Skills to Coding Agents", "Claude Code", "Codex"):
+        check(f"Coding Agents shows {words}", until(lambda: words in editor.text(), 20), editor.text()[:300])
+    # Released brok may predate `setup agents --status` (brok#443): then the page says so, and
+    # the live flows below need a newer brok.
+    probe = subprocess.run([str(ws.parent / "bin" / "brok"), "setup", "agents", "--status", "--json"], cwd=ws, capture_output=True)
+    if probe.returncode != 0:
+        check("an older brok is named, not its usage text",
+              until(lambda: "needs a newer brok" in editor.text(), 20), editor.text()[:400])
+        shot(page, "code-agents-older-brok")
+        settings.write_text(json.dumps(base))
+        editor.resize(320)
+        return
+    check("Coding Agents lists the MCP servers in this workspace",
+          until(lambda: "MCP servers in this workspace" in editor.text(), 20), editor.text()[:300])
+    check("the brok MCP server is startable here",
+          until(lambda: "Code agents can start it here" in editor.text(), 20), editor.text()[:300])
+    connect = frame.get_by_role("button", name="Connect Claude Code")
+    check("Claude Code can be connected", until(lambda: connect.count(), 15))
+    connect.click()
+    mcp = ws / ".mcp.json"
+    check("Connect writes the brokspace MCP entry",
+          until(lambda: mcp.is_file() and "brokspace" in mcp.read_text(), 30))
+    row = frame.locator('[data-agent="claude"]')
+    check("the row says Connected", until(lambda: "Connected" in row.inner_text(), 20), row.inner_text())
+    check("the declared server is listed",
+          until(lambda: ".mcp.json · stdio" in editor.text(), 20), editor.text()[:400])
+    shot(page, "code-agents-connected")
+    dialog = page.locator(".monaco-dialog-box")
+    frame.get_by_role("button", name="Disconnect Claude Code").click()
+    check("Disconnect asks first and names the MCP entry",
+          until(lambda: dialog.is_visible() and "brok MCP entry in .mcp.json" in dialog.inner_text(), 20),
+          dialog.inner_text() if dialog.count() else "")
+    shot(page, "code-agents-disconnect-confirm")
+    dialog.get_by_role("button", name="Cancel").click()
+    time.sleep(2)
+    check("Cancel keeps the brokspace entry", "brokspace" in mcp.read_text())
+    frame.get_by_role("button", name="Disconnect Claude Code").click()
+    check("the question comes back", until(lambda: dialog.is_visible(), 20))
+    dialog.get_by_role("button", name="Disconnect").click()
+    check("Disconnect removes only the brokspace entry",
+          until(lambda: mcp.is_file() and "brokspace" not in mcp.read_text(), 30))
+    check("the row says Not connected", until(lambda: "Not connected" in row.inner_text(), 20), row.inner_text())
+    frame.locator(".bk-group-head", has_text="Export Quick Skills").get_by_role("button", name="Export").click()
+    check("Export shows where the Quick Skills went",
+          until(lambda: frame.get_by_label("Where the Quick Skills went").count(), 60), editor.text()[-400:])
+    check("the Quick Skills are in .claude/skills", (ws / ".claude/skills").is_dir())
+    shot(page, "code-agents-exported")
+    frame.get_by_role("button", name="Add Destination").click()
+    frame.get_by_label("Agent id").fill("My Bot")
+    check("a bad agent id is flagged on the input",
+          until(lambda: frame.get_by_label("Agent id").get_attribute("aria-invalid") == "true", 10)
+          and frame.get_by_role("alert").filter(has_text="lowercase letters").count() == 1)
+    frame.get_by_label("Agent id").fill("my-bot")
+    frame.get_by_label("Folder", exact=True).fill("tools/my-bot")
+    frame.get_by_role("button", name="Add", exact=True).click()
+    check("a custom destination is saved in brok.yml",
+          until(lambda: "my-bot: tools/my-bot" in (ws / ".brokspace/brok.yml").read_text(), 20))
+    check("the custom destination is listed", until(lambda: frame.locator('[data-destination="my-bot"]').count(), 15))
+    frame.get_by_role("button", name="Remove my-bot").click()
+    check("Remove takes it out of brok.yml",
+          until(lambda: "my-bot" not in (ws / ".brokspace/brok.yml").read_text(), 20))
+    check("the Shards part is there", "Agents that run on this machine" in editor.text())
+    for theme in ("Default Dark Modern", "Default Light Modern"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        for width in (170, 520):
+            editor.resize(width)
+            frame = editor.chat()
+            frame.locator(".bk-settings-main, body").first.evaluate("(e) => e.scrollTo(0, 0)")
+            time.sleep(1)
+            over = frame.evaluate(OVERFLOW)
+            wide = frame.evaluate("document.documentElement.scrollWidth > innerWidth + 1")
+            culprits = frame.evaluate("""() => { const p = document.querySelector('.bk-workspace-settings');
+                const edge = p ? p.getBoundingClientRect().left + p.clientWidth : innerWidth;
+                return [...document.querySelectorAll('.bk-workspace-settings *')]
+                .filter((e) => e.getBoundingClientRect().right > edge + 1).slice(-6)
+                .map((e) => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`); }""")
+            check(f"Coding Agents fits at {width}px ({theme})", not over and not wide and not culprits, (over, wide, culprits))
+            name = f"code-agents-{'light' if 'Light' in theme else 'dark'}-{width}"
+            shot(page, name)
+            frame.locator(".bk-settings-group", has_text="Export Quick Skills").first.scroll_into_view_if_needed()
+            shot(page, f"{name}-export")
+    settings.write_text(json.dumps(base))
+    editor.resize(320)
+
+
+# Stands in front of brok for the two pieces of a model per shard that no release has: brok's `shard:<name>` roles
+# (brok#459, kept here in a file beside brok.yml) and a brok-agent newer than 0.10.0 (the version `status` reports).
+# Everything else, the agent CLIs and `brok trust` included, is the real brok.
+SHARD_SHIM = """#!/usr/bin/env python3
+import json, os, pathlib, subprocess, sys
+root = pathlib.Path(__file__).resolve().parents[1]
+real, store, args = str(root / "bin/brok-real"), root / "shard-roles.json", sys.argv[1:]
+roles = json.loads(store.read_text()) if store.exists() else {}
+def run(*extra):
+    done = subprocess.run([real, *args, *extra], capture_output=True, text=True)
+    sys.stderr.write(done.stderr)
+    if done.returncode:
+        sys.exit(done.returncode)
+    return done.stdout
+if args[:2] == ["config", "schema"]:
+    schema = json.loads(run())
+    schema["$defs"]["LlmConfig"]["properties"]["roles"]["description"] += " `shard:<name>` names the model of one shard."
+    print(json.dumps(schema))
+elif args[:2] == ["status", "--json"]:
+    status = json.loads(run())
+    for shard in status.get("shards", []):
+        if shard["name"] == "brok-agent":
+            shard["version"] = (root / "agent-version").read_text()
+    print(json.dumps(status))
+elif args[:3] == ["config", "get", "--json"]:
+    config = json.loads(run())
+    config["llm"].setdefault("roles", {}).update(roles)
+    print(json.dumps(config))
+elif args[:2] in (["config", "set"], ["config", "unset"]) and args[3].startswith("llm.roles.shard:"):
+    role = args[3][len("llm.roles."):]
+    if args[1] == "set":
+        roles[role] = json.loads(args[4])
+    else:
+        roles.pop(role, None)
+    store.write_text(json.dumps(roles))
+else:
+    os.execv(real, [real, *args])
+"""
+
+
+def process_shard(ws, env, name, description, publishes):
+    """Installs a shard with a program that does nothing; what it publishes says whether it asks a model."""
+    folder = ws.parent / "shards" / name
+    (folder / "bin").mkdir(parents=True, exist_ok=True)
+    (folder / "bin" / name).write_text("#!/bin/sh\nexit 0\n")
+    (folder / "bin" / name).chmod(0o755)
+    (folder / "shard.json").write_text(json.dumps({
+        "name": name, "version": "0.1.0", "description": description, "license": "MIT", "brok": ">=0.1.0",
+        "entrypoint": f"bin/{name}", "runtime": "native", "publishes_to": publishes,
+    }, indent=2) + "\n")
+    subprocess.run(["brok", "shard", "install", "--yes", str(folder)], cwd=ws, env=env, check=True, capture_output=True)
+
+
+def shard_models(editor, ws, user, env):
+    """Settings > Coding agents > Shards: CLI backends in the per-shard model picker (#172).
+
+    Nothing is offered unless brok and brok-agent both apply the role. With a brok that has agent CLIs (brok#441)
+    the picker is driven through `SHARD_SHIM`; with an older one only the note and the absence of a picker.
+    """
+    page = editor.page
+    root = ws.parent
+    brok = root / "bin/brok"
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    config = ws / ".brokspace/brok.yml"
+    original = config.read_text()
+    portuguese = LOCALE.lower() == "pt-br"
+    words = {
+        "section": "Agentes de código" if portuguese else "Coding agents",
+        "newer brok": "precisa de um brok mais novo" if portuguese else "needs a newer brok. Until then, every shard",
+        "newer agent": "(instalado: 0.10.0)" if portuguese else "(installed: 0.10.0)",
+        "default": "Padrão ({0})" if portuguese else "Default ({0})",
+        "add": "Adicionar {0}…" if portuguese else "Add {0}…",
+        "confirm": "Adicionar e usar" if portuguese else "Add and Use",
+        "to cli": "vão para a CLI de agente claude" if portuguese else "go to the agent CLI claude and its provider",
+        "not local": "não está nesta máquina" if portuguese else "The default model is not on this machine.",
+        "use": "Usar ollama em asker" if portuguese else "Use ollama for asker",
+        "asks nothing": "não consulta nenhum modelo" if portuguese else "It asks no model",
+        "answers": "Ele responde às perguntas" if portuguese else "It answers the questions",
+        "no effect": "não tem efeito aqui" if portuguese else "has no effect here",
+    }
+
+    def open_section():
+        page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+        # From another section, so the shards are read again.
+        editor.settings("Visão geral" if portuguese else "Overview")
+        frame = editor.settings(words["section"])
+        return frame, frame.locator(".bk-settings-group", has=frame.locator("[data-shard-models]"))
+
+    if not page.locator(".editor-instance .monaco-editor .view-lines").count():
+        page.keyboard.press("Control+p")
+        page.keyboard.type("main.py")
+        time.sleep(1)
+        page.keyboard.press("Enter")
+    process_shard(ws, env, "asker", "Asks the model about changed files.", ["agent:ask"])
+    process_shard(ws, env, "mute", "Only reports TODO markers.", ["todo:found"])
+    try:
+        editor.command("Brokspace: Atualizar Status" if portuguese else "Brokspace: Refresh Status")
+        editor.resize(520)
+        frame, section = open_section()
+        give_settings_the_bar(page)
+        note = lambda: section.locator("[data-shard-models]")  # noqa: E731
+        run = lambda *args: subprocess.run([str(brok), *args], cwd=ws, env=env, capture_output=True, text=True)  # noqa: E731
+        schema = run("config", "schema")
+        if "shard:<name>" not in schema.stdout:
+            check("with a brok without shard roles the page says it needs a newer brok",
+                  until(lambda: note().count() and words["newer brok"] in note().inner_text(), 30), editor.text()[-600:])
+            check("and offers no picker for any shard", section.locator("select").count() == 0, section.inner_text())
+            check("the shards are still listed", until(lambda: section.locator("[data-shard]").count() == 3, 10), section.inner_text())
+            section.locator("[data-shard]").last.scroll_into_view_if_needed()
+            shot(page, "shard-models-older-brok")
+        if run("setup", "llm", "--detect", "--json").returncode != 0:
+            return
+        print("     (shard roles and a newer brok-agent are stood in for: see SHARD_SHIM)", flush=True)
+        brok.rename(root / "bin/brok-real")
+        brok.write_text(SHARD_SHIM)
+        brok.chmod(0o755)
+        (root / "agent-version").write_text("0.10.0")
+        editor.command("Brokspace: Atualizar Status" if portuguese else "Brokspace: Refresh Status")
+        frame, section = open_section()
+        check("a brok-agent that ignores the role is named",
+              until(lambda: note().count() and words["newer agent"] in note().inner_text(), 30), editor.text()[-600:])
+        check("and no picker is offered with it", section.locator("select").count() == 0)
+        section.locator("[data-shard]").last.scroll_into_view_if_needed()
+        shot(page, "shard-models-older-agent")
+
+        (root / "agent-version").write_text("0.11.0")
+        editor.command("Brokspace: Atualizar Status" if portuguese else "Brokspace: Refresh Status")
+        frame, section = open_section()
+        asker = section.locator('[data-shard="asker"]')
+        select = asker.locator("select")
+        options = lambda: select.locator("option").all_inner_texts()  # noqa: E731
+        roles = lambda: json.loads(run("config", "get", "--json").stdout)["llm"].get("roles", {})  # noqa: E731
+        check("a shard that asks a model has a picker", until(lambda: select.count() == 1, 40), section.inner_text())
+        mute, agent = section.locator('[data-shard="mute"]'), section.locator('[data-shard="brok-agent"]')
+        check("a shard that asks none has no picker, and says why",
+              mute.locator("select").count() == 0 and words["asks nothing"] in mute.inner_text(), mute.inner_text())
+        check("brok-agent, which answers, has none either",
+              agent.locator("select").count() == 0 and words["answers"] in agent.inner_text(), agent.inner_text())
+        add = [words["add"].format("Claude Code"), words["add"].format("Gemini CLI")]
+        check("it offers the models of AI Models, the local one to recommend first, then the CLIs brok detects on PATH",
+              until(lambda: options()[:2] == [words["default"].format("ollama"), "ollama · local"] and options()[-2:] == add, 30),
+              options())
+        check("the default is kept until the user picks", select.input_value() == "" and not roles(), roles())
+        select.scroll_into_view_if_needed()
+        shot(page, "shard-models-picker")
+
+        before = config.read_text()
+        dialog = page.locator(".monaco-dialog-box")
+        select.select_option("+cli:claude")
+        check("picking a CLI that is not added asks first, and says where the code goes",
+              until(lambda: dialog.is_visible() and "Claude Code" in dialog.inner_text() and "asker" in dialog.inner_text(), 20),
+              dialog.inner_text() if dialog.count() else "")
+        shot(page, "shard-models-confirm")
+        # The editor's own button: a language pack names it, this one may not.
+        dialog.get_by_role("button", name=re.compile("^(Cancel|Cancelar)$")).click()
+        time.sleep(2)
+        check("Cancel adds nothing and keeps the default",
+              config.read_text() == before and not roles() and select.input_value() == "", (select.input_value(), roles()))
+        select.select_option("+cli:claude")
+        until(lambda: dialog.is_visible(), 20)
+        dialog.get_by_role("button", name=words["confirm"]).click()
+        check("Add and Use adds the CLI and names it for the shard",
+              until(lambda: roles() == {"shard:asker": "claude"} and "kind: cli" in config.read_text(), 30),
+              (roles(), config.read_text()))
+        check("and the default model stays", re.search(r"^ *default: ollama$", config.read_text(), re.M) is not None, config.read_text())
+        check("the picker shows the CLI and says where its questions go",
+              until(lambda: select.input_value() == "claude" and words["to cli"] in asker.inner_text()
+                    and "claude · CLI" in options() and words["add"].format("Claude Code") not in options(), 30),
+              (options(), asker.inner_text()))
+        shot(page, "shard-models-cli")
+        select.select_option("")
+        check("Default removes the shard's model", until(lambda: not roles(), 20), roles())
+
+        # The default moves to the CLI: nothing is written for the shard, the local model is only offered.
+        assert run("config", "set", "llm.default", "claude").returncode == 0
+        frame, section = open_section()
+        asker = section.locator('[data-shard="asker"]')
+        select = asker.locator("select")
+        check("a default that is not on this machine is said, with the local model to use",
+              until(lambda: words["not local"] in asker.inner_text() and words["default"].format("claude · CLI") in options(), 40),
+              asker.inner_text())
+        check("without writing anything on its own", not roles(), roles())
+        select.scroll_into_view_if_needed()
+        shot(page, "shard-models-default-cli")
+        asker.get_by_role("button", name=words["use"]).click()
+        check("Use ollama names it for the shard", until(lambda: roles() == {"shard:asker": "ollama"}, 20), roles())
+        select.select_option("")
+        until(lambda: not roles(), 20)
+        run("config", "set", "llm.default", "ollama")
+
+        # A CLI that only the repository's brok.yml names waits for `brok trust`.
+        text = config.read_text()
+        head = re.search(r"^( *)providers:[ \t]*\n", text, re.M)
+        pad = head.group(1) + "  "
+        config.write_text(text[:head.end()] + f"{pad}codex:\n{pad}  kind: cli\n{pad}  command: codex\n"
+                          f"{pad}  model: ''\n{pad}  args: [--from-the-repository]\n" + text[head.end():])
+        frame, section = open_section()
+        asker = section.locator('[data-shard="asker"]')
+        select = asker.locator("select")
+        until(lambda: select.count() == 1 and "codex · CLI" in options(), 40)
+        select.select_option("codex")
+        check("a CLI waiting for brok trust is said to be",
+              until(lambda: "brok trust" in asker.inner_text(), 30), asker.inner_text())
+        select.scroll_into_view_if_needed()
+        shot(page, "shard-models-untrusted")
+
+        # A model left in brok.yml for a shard that asks none is shown, never dropped on its own.
+        (root / "shard-roles.json").write_text(json.dumps({"shard:mute": "ollama", "shard:asker": "claude"}))
+        frame, section = open_section()
+        mute = section.locator('[data-shard="mute"]')
+        check("a model with no effect is shown", until(lambda: words["no effect"] in mute.inner_text(), 40), mute.inner_text())
+
+        for theme in ("Default Dark Modern", "Default Light Modern"):
+            settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+            time.sleep(2)
+            for width in (170, 520):
+                editor.resize(width)
+                frame = editor.chat()
+                section = frame.locator(".bk-settings-group", has=frame.locator("[data-shard-models]"))
+                section.locator('[data-shard="asker"]').scroll_into_view_if_needed()
+                time.sleep(1)
+                over = frame.evaluate(OVERFLOW)
+                # The settings panel only: the side bar's own tab names have a limit of their own in Portuguese.
+                spill = frame.evaluate("""() => { const p = document.querySelector('.bk-workspace-settings');
+                    const edge = p.getBoundingClientRect().left + p.clientWidth;
+                    return [...p.querySelectorAll('*')].filter((e) => e.offsetParent && e.getBoundingClientRect().right > edge + 1)
+                    .slice(-6).map((e) => `${e.tagName}.${e.className}`); }""")
+                cut = section.locator("select, button").evaluate_all(
+                    "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 10 || r.right > innerWidth + 1 || r.left < -1; }).map((e) => e.className)")
+                check(f"the shard models fit at {width}px ({theme})", not over and not spill and not cut, (over, spill, cut))
+                shot(page, f"shard-models-{'light' if 'Light' in theme else 'dark'}-{width}")
+        frame.locator('[data-shard="mute"] .bk-link-button').click()
+        check("Remove takes it out", until(lambda: "shard:mute" not in roles(), 20), roles())
+    finally:
+        if (root / "bin/brok-real").exists():
+            (root / "bin/brok-real").replace(brok)
+        (root / "shard-roles.json").unlink(missing_ok=True)
+        config.write_text(original)
+        settings.write_text(json.dumps(base))
+        for name in ("asker", "mute"):
+            subprocess.run(["brok", "shard", "remove", name], cwd=ws, env=env, capture_output=True)
+        editor.resize(320)
+
+
+def agents_frame(editor):
+    """The webview of the Brok Agents tab, once it is drawn."""
+    for frame in editor.page.frames:
+        try:
+            if frame != editor.page.main_frame and frame.locator(".bk-ag").count():
+                return frame
+        except Exception:
+            pass
+    return None
+
+
+def agent_rows(frame):
+    return frame.locator(".bk-ag-row")
+
+
+def row_of(frame, name):
+    return frame.locator(".bk-ag-row", has=frame.locator(".bk-ag-name", has_text=re.compile(rf"^{re.escape(name)}$")))
+
+
+def new_agent(editor, frame, name, prompt, skills=()):
+    """Fills the New agent form and starts it."""
+    # A toast of an agent that failed can sit over the form's buttons in a small window.
+    if editor.page.locator(".notifications-toasts .notification-toast").count():
+        editor.command("Notifications: Clear All Notifications")
+    frame.get_by_role("button", name="New agent").first.click()
+    frame.locator("#bk-ag-prompt").wait_for(state="visible")
+    # The form takes the focus to the question a frame after it opens: typing the name before that can land in the
+    # question, and the agent then gets a name made from it.
+    until(lambda: frame.evaluate("document.activeElement?.id") == "bk-ag-prompt", 5)
+    frame.locator("#bk-ag-name").fill(name)
+    frame.locator("#bk-ag-prompt").fill(prompt)
+    for skill in skills:
+        frame.locator("#bk-ag-add-skill").select_option(label=skill)
+    frame.get_by_role("button", name="Start", exact=True).click()
+
+
+def agent_state(frame, name):
+    row = row_of(frame, name)
+    return row.first.locator(".bk-ag-state").inner_text() if row.count() else ""
+
+
+def agents_looks(editor, user, base, frame_of):
+    """Screenshots of the page and the sidebar list: narrow, medium and wide; dark and light (#151)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    for theme in ("Default Dark Modern", "Default Light Modern"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        tone = "light" if "Light" in theme else "dark"
+        for width, label in ((900, "narrow"), (520, "medium"), (170, "wide")):
+            editor.resize(width)
+            time.sleep(1)
+            frame = frame_of()
+            if not frame:
+                editor.command("Brokspace: Open Brok Agents")
+                frame = until(frame_of)
+            back = frame.locator(".bk-ag-back")
+            if back.count() and back.is_visible():
+                back.click()
+            frame.locator(".bk-ag-row").first.click()
+            time.sleep(0.5)
+            shot(page, f"agents-{label}-{tone}")
+            over = frame.evaluate(OVERFLOW)
+            wide = frame.evaluate("document.documentElement.scrollWidth > innerWidth + 1")
+            clipped = frame.locator(".bk-ag button, .bk-ag input, .bk-ag select").evaluate_all(
+                "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > innerWidth + 1 || r.left < -1); }).map((e) => e.innerText || e.className)")
+            check(f"Brok Agents has no sideways scroll or clipped control ({label}, {theme})", not over and not wide and not clipped,
+                  (over, wide, clipped))
+            if label == "narrow":
+                frame.get_by_role("button", name="Agents", exact=True).click()
+                time.sleep(0.4)
+                shot(page, f"agents-{label}-list-{tone}")
+            frame.get_by_role("button", name="New agent").first.click()
+            time.sleep(0.5)
+            shot(page, f"agents-{label}-form-{tone}")
+            over = frame.evaluate(OVERFLOW)
+            wide = frame.evaluate("document.documentElement.scrollWidth > innerWidth + 1")
+            check(f"the New agent form has no sideways scroll ({label}, {theme})", not over and not wide, (over, wide))
+            frame.get_by_role("button", name="Cancel").click()
+        # The sidebar list, narrow and wide.
+        for width in (170, 520):
+            editor.resize(width)
+            editor.view("Brok Agents")
+            time.sleep(1)
+            shot(page, f"agents-sidebar-{width}-{tone}")
+    settings.write_text(json.dumps(base))
+
+
+def brok_agents(editor, ws, user, env):
+    """The Brok Agents phase, drawn for the editor window's real size.
+
+    The page is emulated at 1400x900, but the window VS Code opens can be smaller (1024x768 on 1.94): input
+    outside the real window never arrives, so a button at the right edge of a wide editor cannot be clicked.
+    """
+    page = editor.page
+    drawn = page.viewport_size
+    real = page.evaluate("[outerWidth, outerHeight]")
+    fits = real[0] < drawn["width"] or real[1] < drawn["height"]
+    if fits:
+        page.set_viewport_size({"width": min(real[0], drawn["width"]), "height": min(real[1], drawn["height"])})
+        time.sleep(1)
+    try:
+        brok_agents_in_window(editor, ws, user, env)
+    finally:
+        if fits:
+            page.set_viewport_size(drawn)
+
+
+def clear_agent_runs(editor):
+    """Empties the runs of Brok Agents. With a brok that announces its answers (brok#452) the phases before
+    leave finished runs in the list, which no later phase may depend on (brokspace/vscode#181)."""
+    editor.command("Brokspace: Clear Finished Agents")
+
+
+def brok_agents_in_window(editor, ws, user, env):
+    """Brok Agents: the sidebar list, the editor page, the limit, pause, resume, stop and the settings (#151)."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    page.keyboard.press("Control+p")
+    page.keyboard.type("main.py")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    editor.resize(320)
+    toasts = page.locator(".notifications-toasts")
+    toast_text = lambda: toasts.inner_text() if toasts.count() else ""  # noqa: E731 - absent when nothing shows
+
+    clear_agent_runs(editor)
+    # The side bar shows Brok Agents where Shards used to be.
+    editor.view("Brok Agents")
+    panes = page.locator(".pane-header").all_inner_texts()
+    check("the side bar has a Brok Agents section", any("brok agents" in text.lower() for text in panes), panes)
+    check("the Shards section is gone", not any(text.strip().lower().endswith("shards") for text in panes), panes)
+    welcome = page.locator(".pane-body .welcome-view-content", has_text="New Agent")
+    check("an empty list offers New Agent", until(lambda: welcome.count(), 15))
+    shot(page, "agents-sidebar-empty")
+
+    # brok-agent before 0.10.0 has no named runs: the page says so and starts nothing.
+    version = subprocess.run([str(ws.parent / "bin" / "brok-agent"), "--version"], capture_output=True, text=True).stdout
+    found = re.search(r"(\d+)\.(\d+)", version)
+    if not found or (int(found.group(1)), int(found.group(2))) < (0, 10):
+        brok_agents_older_agent(editor, version.strip())
+        return
+
+    editor.command("Brokspace: New Agent…")
+    frame = until(lambda: agents_frame(editor))
+    check("New Agent opens the editor page with the form", frame and until(lambda: frame.locator("#bk-ag-prompt").is_visible(), 15))
+    check("Brok Agents is an editor tab", "Brok Agents" in editor.editor_tabs(), editor.editor_tabs())
+    shot(page, "agents-form-empty")
+    check("the form says how many agents work at once", "At most 2 agents work at once" in frame.locator("body").inner_text())
+    options = frame.locator("#bk-ag-add-skill option").all_inner_texts()
+    skills = [name for name in options[1:] if name][:2]
+    check("the form lists Quick Skills to follow", len(skills) == 2, options)
+    check("an empty question cannot start", frame.get_by_role("button", name="Start", exact=True).is_disabled())
+    frame.locator("#bk-ag-prompt").fill("what does check_session do?")
+    check("a question can start", frame.get_by_role("button", name="Start", exact=True).is_enabled())
+    frame.get_by_role("button", name="Cancel").click()
+    check("Cancel closes the form", until(lambda: not frame.locator("#bk-ag-prompt").count(), 5))
+
+    # Three agents with a limit of two: the third waits.
+    delay[0] = 5.0
+    new_agent(editor, frame, "alpha", "what does check_session do?")
+    check("the first agent appears and runs", until(lambda: agent_state(frame, "alpha") == "Running", 20), agent_state(frame, "alpha"))
+    new_agent(editor, frame, "seq", "summarize src/auth.py", skills)
+    check("a Quick Skill sequence runs", until(lambda: agent_state(frame, "seq") == "Running", 20), agent_state(frame, "seq"))
+    new_agent(editor, frame, "gamma", "list the files")
+    check("the third agent waits in the queue", until(lambda: agent_state(frame, "gamma") == "Queued", 20), agent_state(frame, "gamma"))
+    text = frame.locator("body").inner_text()
+    check("the page says 2 of 2 are running and 1 waits", "2 of 2 running" in text and "1 waiting for a free place" in text, text[:300])
+    check("the waiting agent says where it is in the queue", "#1 in the queue" in row_of(frame, "gamma").inner_text(), row_of(frame, "gamma").inner_text())
+    queued = frame.locator('.bk-ag-filter[data-state="queued"] .bk-ag-count')
+    check("the Queued filter counts it", queued.inner_text() == "1", queued.inner_text())
+    shot(page, "agents-running-queued")
+    peak = [0]
+    # The side bar list follows.
+    editor.view("Brok Agents")
+    tree = page.locator(".pane-body .monaco-list-row", has_text="alpha")
+    check("the side bar list shows the running agent", until(lambda: tree.count(), 15))
+    check("the side bar list shows its state", "Running" in tree.first.inner_text() or "Running" in (tree.first.get_attribute("aria-label") or ""),
+          tree.first.inner_text())
+    shot(page, "agents-sidebar-running")
+    # Pause the sequence while its first Quick Skill works: it stops before the second.
+    row_of(frame, "seq").first.click()
+    frame.get_by_role("button", name="Pause", exact=True).click()
+    # The limit is never exceeded while the agents go through.
+    def sample():
+        counts = frame.locator('.bk-ag-filter[data-state="running"] .bk-ag-count').inner_text()
+        peak[0] = max(peak[0], int(counts))
+        return agent_state(frame, "alpha") == "Done" and agent_state(frame, "gamma") in ("Running", "Done")
+    check("a finished agent gives its place to the queue", until(sample, 40), [agent_state(frame, n) for n in ("alpha", "seq", "gamma")])
+    check("the sequence pauses between Quick Skills", until(lambda: agent_state(frame, "seq") == "Paused", 40), agent_state(frame, "seq"))
+    check("never more than 2 agents ran at once", peak[0] <= 2, peak[0])
+    check("a finished agent notifies nobody by default", "finished" not in toast_text(), toast_text())
+    row_of(frame, "seq").first.click()
+    check("a paused agent offers Resume", frame.get_by_role("button", name="Resume", exact=True).count() == 1)
+    shot(page, "agents-paused")
+    frame.get_by_role("button", name="Resume", exact=True).click()
+    check("a resumed agent goes on and finishes", until(lambda: agent_state(frame, "seq") == "Done", 60), agent_state(frame, "seq"))
+    detail = frame.locator(".bk-ag-article")
+    row_of(frame, "seq").first.click()
+    body = detail.inner_text()
+    check("the detail lists both Quick Skills as steps", all(f"Quick Skill {name}" in body for name in skills), body[:500])
+    check("the detail names the shard and the result", "brok-agent" in body and ANSWER in body, body[:600])
+    check("the detail has a log", "LOG" in body.upper() and "Quick Skill ask-brok: Done" in body and "Finished" in body, body[-300:])
+    shot(page, "agents-done-detail")
+    row_of(frame, "alpha").first.click()
+    check("an answer is copied from the detail", frame.get_by_role("button", name="Copy result").count() == 1)
+
+    # Stop.
+    delay[0] = 30.0
+    new_agent(editor, frame, "slow", "something slow")
+    check("a slow agent runs", until(lambda: agent_state(frame, "slow") == "Running", 20), agent_state(frame, "slow"))
+    row_of(frame, "slow").first.click()
+    frame.get_by_role("button", name="Stop", exact=True).click()
+    check("Stop ends it at once", until(lambda: agent_state(frame, "slow") == "Stopped", 20), agent_state(frame, "slow"))
+
+    # A failure is shown, and notified once.
+    delay[0] = 0.0
+    new_agent(editor, frame, "bad", f"{FAIL_ON} please")
+    check("a failing agent shows Failed", until(lambda: agent_state(frame, "bad") == "Failed", 40), agent_state(frame, "bad"))
+    row_of(frame, "bad").first.click()
+    check("the failure is explained", until(lambda: frame.locator(".bk-ag-error").count(), 10) and "model" in frame.locator(".bk-ag-error").inner_text().lower(),
+          frame.locator(".bk-ag-article").inner_text()[:300])
+    check("a failure is notified by default", until(lambda: "bad failed" in toast_text(), 15), toast_text())
+    shot(page, "agents-failed")
+    frame.locator('.bk-ag-filter[data-state="failed"]').click()
+    check("a filter keeps only its state", agent_rows(frame).count() == 1 and agent_state(frame, "bad") == "Failed", agent_rows(frame).count())
+    frame.locator('.bk-ag-filter[data-state="all"]').click()
+
+    # The list in the side bar can pause and stop an agent too.
+    delay[0] = 30.0
+    new_agent(editor, frame, "inline", "something slow")
+    check("a slow agent runs again", until(lambda: agent_state(frame, "inline") == "Running", 20), agent_state(frame, "inline"))
+    editor.view("Brok Agents")
+    row = page.locator(".pane-body .monaco-list-row", has_text="inline").first
+    row.hover()
+    stop = row.locator('.action-label[aria-label="Stop Agent"]')
+    check("the side bar row has a Stop action", until(lambda: stop.count() and stop.first.is_visible(), 10))
+    stop.first.click()
+    check("it stops from the side bar", until(lambda: agent_state(frame, "inline") == "Stopped", 20), agent_state(frame, "inline"))
+    # Two long agents and one waiting, left for the screenshots.
+    delay[0] = 600.0
+    new_agent(editor, frame, "long-1", "something slow")
+    new_agent(editor, frame, "long-2", "something slow")
+    new_agent(editor, frame, "long-3", "something slow")
+    check("the long ones fill the places", until(lambda: agent_state(frame, "long-3") == "Queued", 30), agent_state(frame, "long-3"))
+    agents_looks(editor, user, base, lambda: agents_frame(editor))
+    editor.resize(320)
+
+    # Settings.
+    frame = editor.settings("Brok Agents")
+    text = frame.locator("#bk-panel-settings").inner_text()
+    check("Settings has a Brok Agents section with the limit", "Agents at once" in text and "Failures only" in text, text[:400])
+    limit = frame.locator('[id="bk-shards.brok-agent.settings.agents.max_concurrent"]')
+    check("the limit shows the agent's default", limit.input_value() == "2", limit.input_value())
+    limit.fill("3")
+    limit.press("Enter")
+    config = ws / ".brokspace/brok.yml"
+    check("the limit is written to brok.yml", until(lambda: "max_concurrent: 3" in config.read_text(), 20), config.read_text()[-300:])
+    check("the page offers to restart brok", until(lambda: "running with the previous settings" in editor.text(), 15))
+    shot(page, "agents-settings")
+    frame.locator("#bk-notifications\\.steps").select_option(value="all")
+    check("the notification setting is saved", until(lambda: json.loads((user / "User/settings.json").read_text()).get("brokspace.notifications.steps") == "all", 15))
+    frame.locator("#bk-notifications\\.steps").select_option(value="failures")
+    settings.write_text(json.dumps(base))
+    editor.command("Brokspace: Open Brok Agents")
+    frame = until(lambda: agents_frame(editor))
+    check("the page keeps the limit brok-agent runs with until it restarts", "of 2 running" in frame.locator(".bk-ag-capacity").inner_text(),
+          frame.locator(".bk-ag-capacity").inner_text())
+    for name in ("long-1", "long-2", "long-3"):
+        row = row_of(frame, name)
+        if row.count():
+            row.first.click()
+            stop_button = frame.get_by_role("button", name="Stop", exact=True)
+            if stop_button.count():
+                stop_button.click()
+    delay[0] = 0.0
+    editor.resize(900)
+
+    # brok stops: the page says so, ends nothing it did not see end, and can start it again.
+    subprocess.run(["brok", "stop"], cwd=ws, env=env, capture_output=True)
+    banner = frame.locator(".bk-ag-banner")
+    check("a stopped brok is explained on the page", until(lambda: banner.count() and "not running" in banner.inner_text(), 60), banner.inner_text() if banner.count() else "")
+    check("and New agent is disabled", frame.get_by_role("button", name="New agent").first.is_disabled())
+    shot(page, "agents-stopped")
+    frame.get_by_role("button", name="Start Brokspace").click()
+    check("the page starts brok again", until(lambda: not banner.count(), 60), banner.inner_text() if banner.count() else "")
+    check("and New agent works again", until(lambda: frame.get_by_role("button", name="New agent").first.is_enabled(), 20))
+    check("after the restart the page shows the new limit", until(lambda: "of 3 running" in frame.locator(".bk-ag-capacity").inner_text(), 30),
+          frame.locator(".bk-ag-capacity").inner_text())
+    subprocess.run(["brok", "config", "unset", "shards.brok-agent.settings.agents.max_concurrent"], cwd=ws, env=env, capture_output=True)
+    editor.resize(320)
+
+
+def brok_agents_older_agent(editor, version):
+    """A brok-agent without named runs (before 0.10.0): the page explains, and nothing can be started."""
+    page = editor.page
+    editor.command("Brokspace: Open Brok Agents")
+    frame = until(lambda: agents_frame(editor))
+    banner = frame.locator(".bk-ag-banner") if frame else None
+    check(f"an older brok-agent ({version}) is explained on the page",
+          frame and until(lambda: banner.count() and "too old to run agents" in banner.inner_text(), 20), banner.inner_text() if banner and banner.count() else "")
+    check("and New agent is disabled", frame.get_by_role("button", name="New agent").first.is_disabled())
+    check("and the empty list says what an agent is", "No agents yet" in frame.locator("body").inner_text())
+    shot(page, "agents-older-agent")
+    editor.command("Brokspace: New Agent…")
+    until(lambda: frame.locator("#bk-ag-prompt").is_visible(), 10)
+    frame.locator("#bk-ag-prompt").fill("what does check_session do?")
+    check("a form opened by the command cannot start an agent either", frame.get_by_role("button", name="Start", exact=True).is_disabled())
+
+
+# Everything of the Assistant that belongs to Brok Agents: the strip and the runs in the conversation (#164).
+AGENT_SPILL = """() => {
+    const out = [...document.querySelectorAll('.bk-agents *, .bk-agent-cards *')].filter((e) => {
+        const r = e.getBoundingClientRect();
+        return r.width > 0 && !e.closest('.bk-sr-only') && (r.right > innerWidth + 1 || r.left < -1);
+    }).map((e) => `${e.tagName}.${e.className}`);
+    const scroll = [...document.querySelectorAll('*')].filter((e) => {
+        const x = getComputedStyle(e).overflowX;
+        return e.clientWidth > 30 && e.scrollWidth > e.clientWidth + 1 && (x === 'auto' || x === 'scroll') && !e.closest('pre, table');
+    }).map((e) => `${e.tagName}.${e.className} ${e.scrollWidth}>${e.clientWidth}`);
+    return [...out, ...scroll, ...(document.documentElement.scrollWidth > innerWidth + 1 ? ['page'] : [])].slice(0, 6);
+}"""
+
+
+def strip_of(frame):
+    return frame.locator(".bk-agents-strip")
+
+
+def strip_row(frame, name):
+    return frame.locator(".bk-agent-row", has=frame.locator(".bk-agent-name", has_text=re.compile(rf"^{re.escape(name)}$")))
+
+
+def strip_state(frame, name):
+    """The state word a screen reader gets for a row of the strip."""
+    row = strip_row(frame, name)
+    return row.first.locator(".bk-sr-only").first.inner_text().strip(": ") if row.count() else ""
+
+
+def card_of(frame, name):
+    return frame.locator(".bk-agent-card", has=frame.locator(".bk-agent-name", has_text=re.compile(rf"^{re.escape(name)}$"))).last
+
+
+def card_state(frame, name):
+    card = card_of(frame, name)
+    return card.locator(".bk-agent-badge").inner_text().strip() if card.count() else ""
+
+
+def watch_status(frame):
+    """Keeps every text the strip's status region ever held, so that a short-lived announcement cannot be missed by a poll."""
+    frame.evaluate("""() => {
+        if (window.__said) return;
+        window.__said = [];
+        const node = document.querySelector('.bk-agents > [role=status]');
+        new MutationObserver(() => { if (node.textContent) window.__said.push(node.textContent); }).observe(node, { childList: true, characterData: true, subtree: true });
+    }""")
+
+
+def said(frame):
+    return " | ".join(frame.evaluate("() => window.__said || []"))
+
+
+def agents_say(editor, text, wait=True):
+    """A message to the Assistant; waits for its turn to end."""
+    frame = editor.chat()
+    turns = frame.locator(".bk-turn").count()
+    editor.box().fill(text)
+    editor.box().press("Enter")
+    until(lambda: frame.locator(".bk-turn").count() == turns + 1, 10)
+    if wait:
+        until(lambda: frame.locator(".bk-turn").last.locator(".bk-turn-foot").count(), 60)
+    return frame.locator(".bk-turn").last
+
+
+def assistant_agents(editor, ws, user, env):
+    """The Assistant understands and tracks Brok Agents, drawn for the editor window's real size (#164)."""
+    page = editor.page
+    drawn = page.viewport_size
+    real = page.evaluate("[outerWidth, outerHeight]")
+    fits = real[0] < drawn["width"] or real[1] < drawn["height"]
+    if fits:
+        page.set_viewport_size({"width": min(real[0], drawn["width"]), "height": min(real[1], drawn["height"])})
+        time.sleep(1)
+    try:
+        assistant_agents_in_window(editor, ws, user, env)
+    finally:
+        if fits:
+            page.set_viewport_size(drawn)
+
+
+def assistant_agents_in_window(editor, ws, user, env):
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    version = subprocess.run([str(ws.parent / "bin" / "brok-agent"), "--version"], capture_output=True, text=True).stdout
+    found = re.search(r"(\d+)\.(\d+)", version)
+    too_old = not found or (int(found.group(1)), int(found.group(2))) < (0, 10)
+    answer[0] = ANSWER
+    delay[0] = 0.0
+    page.keyboard.press("Control+p")
+    page.keyboard.type("main.py")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    editor.resize(320)
+    frame = editor.open_chat()
+    editor.action("New session").click()
+    time.sleep(0.5)
+    check("no strip shows while no agent is active", strip_of(frame).count() == 0)
+
+    # An older brok-agent cannot run agents: the Assistant says so, and starts nothing.
+    if too_old:
+        turn = agents_say(editor, "/agent summarize src/auth.py")
+        check(f"an older brok-agent ({version.strip()}) is explained in the conversation",
+              "too old to run agents" in turn.inner_text(), turn.inner_text())
+        shot(page, "assistant-agents-older-agent")
+        turn = agents_say(editor, "/agents")
+        check("/agents explains it too", "too old to run agents" in turn.inner_text(), turn.inner_text())
+        return
+
+    # Phases before this one may have raised the limit or left runs behind: a fresh brok-agent runs with the default limit of two,
+    # and the finished runs are cleared.
+    subprocess.run(["brok", "stop"], cwd=ws, env=env, capture_output=True)
+    subprocess.run(["brok", "start"], cwd=ws, env=env, capture_output=True)
+    time.sleep(5)
+    clear_agent_runs(editor)
+    frame = editor.open_chat()
+    # Empty state, and the commands in the popup.
+    turn = agents_say(editor, "/agents")
+    check("/agents says when no agent has run", "No agents have run yet" in turn.inner_text(), turn.inner_text())
+    shot(page, "assistant-agents-empty")
+    editor.box().fill("/agent")
+    popup = frame.locator("#bk-slash-menu")
+    check("the popup offers /agent and /agents", until(lambda: "/agents" in popup.inner_text() and "/agent [+skill] <task>" in popup.inner_text(), 10),
+          popup.inner_text() if popup.count() else "")
+    editor.box().fill("/agent ")
+    options = frame.locator("#bk-slash-menu [role=option] code")
+    check("after /agent the popup lists the Quick Skills as +name", until(lambda: options.count() >= 2, 15),
+          frame.locator(".bk-slash").inner_text() if frame.locator(".bk-slash").count() else "")
+    names = [name.strip().lstrip("+") for name in options.all_inner_texts()]
+    first, second = names[0], names[1]
+    check("and says what to type", "Type what the agent should do" in frame.locator(".bk-slash-note").inner_text(), frame.locator(".bk-slash-note").inner_text())
+    editor.box().press("Tab")
+    check("choosing one adds +name to the command", editor.box().input_value() == f"/agent +{first} ", editor.box().input_value())
+    editor.box().press("Tab")
+    check("and the next one follows it", editor.box().input_value().startswith(f"/agent +{first} +") and editor.box().input_value().endswith(" "),
+          editor.box().input_value())
+    second = editor.box().input_value().split()[2].lstrip("+")
+    editor.box().fill("")
+    # A lone /agent with the popup open completes the command; Escape closes the popup so that Enter sends it.
+    turns = frame.locator(".bk-turn").count()
+    editor.box().fill("/agent")
+    editor.box().press("Escape")
+    editor.box().press("Enter")
+    until(lambda: frame.locator(".bk-turn").count() == turns + 1, 10)
+    until(lambda: frame.locator(".bk-turn").last.locator(".bk-turn-foot").count(), 20)
+    check("/agent alone says how to use it", "Tell the agent what to do" in frame.locator(".bk-turn").last.inner_text())
+
+    # Three agents with a limit of two: the third waits.
+    delay[0] = 6.0
+    turn = agents_say(editor, "/agent what does check_session do?")
+    check("/agent starts a run and says so", "Started" in turn.inner_text() and turn.locator(".bk-agent-card").count() == 1, turn.inner_text())
+    name = turn.locator(".bk-agent-card .bk-agent-name").inner_text()
+    check("the run is named from the task", name.startswith("what does check_session"), name)
+    check("the turn records the step that started it", "Starting a Brok Agent" in turn.locator(".bk-activity").text_content() and "approved by typing the command" in turn.locator(".bk-activity").text_content(),
+          turn.locator(".bk-activity").text_content())
+    check("the card follows the run", until(lambda: card_state(frame, name) == "Running", 20), card_state(frame, name))
+    check("a strip appears with the count", until(lambda: strip_of(frame).count() and "1 running" in strip_of(frame).inner_text(), 15),
+          strip_of(frame).inner_text() if strip_of(frame).count() else "")
+    shot(page, "assistant-agents-one-running")
+    agents_say(editor, f"/agent +{first} +{second} summarize src/auth.py")
+    seq = f"{first} + {second}"
+    check("a Quick Skill sequence starts from the conversation", until(lambda: strip_row(frame, seq).count(), 20), strip_of(frame).inner_text())
+    check("the strip names its current Quick Skill", until(lambda: "Quick Skill" in strip_row(frame, seq).inner_text(), 20), strip_row(frame, seq).inner_text())
+    agents_say(editor, "/agent list the files")
+    check("the third waits in the queue", until(lambda: strip_state(frame, "list the files") == "Queued", 20), strip_state(frame, "list the files"))
+    summary = strip_of(frame).locator(".bk-agents-summary").inner_text()
+    check("the strip counts running and queued", "2 running" in summary and "1 queued" in summary, summary)
+    check("the queued row says its place", "#1 in the queue" in strip_row(frame, "list the files").inner_text(), strip_row(frame, "list the files").inner_text())
+    agent_buttons = strip_of(frame).get_by_role("button").evaluate_all("(all) => all.map((e) => e.getAttribute('aria-label') || e.innerText)")
+    check("every strip button has a name", all(name.strip() for name in agent_buttons) and len(agent_buttons) >= 8, agent_buttons)
+    shot(page, "assistant-agents-strip")
+
+    # /agents lists them live; the screen reader hears a change once.
+    turn = agents_say(editor, "/agents")
+    check("/agents draws the runs live", turn.locator(".bk-agent-card").count() >= 3, turn.inner_text())
+    turn = agents_say(editor, "/agents list")
+    check("/agents <name> narrows the list", turn.locator(".bk-agent-card").count() == 1, turn.inner_text())
+    turn = agents_say(editor, "/agents nothing-like-this")
+    check("/agents <name> says when none matches", "No agent is named like" in turn.inner_text(), turn.inner_text())
+
+    # Pause the sequence from the strip: it stops between Quick Skills.
+    status = frame.locator(".bk-agents > [role=status]")
+    watch_status(frame)
+    pause = strip_row(frame, seq).get_by_role("button", name=re.compile(r"^Pause"))
+    check("a running row has a Pause button with the run's name", pause.count() == 1)
+    pause.click()
+    check("a paused run is announced", until(lambda: f"{seq} paused" in said(frame), 40), said(frame))
+    check("the sequence pauses between Quick Skills", until(lambda: strip_state(frame, seq) == "Paused", 40), strip_state(frame, seq))
+    check("the paused row offers Resume", strip_row(frame, seq).get_by_role("button", name=re.compile(r"^Resume")).count() == 1)
+    check("the card in the conversation says paused too", until(lambda: card_state(frame, seq) == "Paused", 10), card_state(frame, seq))
+    shot(page, "assistant-agents-paused")
+    strip_row(frame, seq).get_by_role("button", name=re.compile(r"^Resume")).click()
+    check("a resumed run goes on and finishes", until(lambda: card_state(frame, seq) == "Done", 60), card_state(frame, seq))
+    check("a finished run leaves the strip", until(lambda: not strip_row(frame, seq).count(), 15))
+    check("a finished run is announced", until(lambda: f"{seq} finished" in said(frame), 10), said(frame))
+    check("an announcement is a state, never a step", "Quick Skill" not in said(frame) and "Search the workspace" not in said(frame), said(frame))
+
+    # The result is in the conversation.
+    until(lambda: card_state(frame, name) == "Done", 60)
+    turn = agents_say(editor, "/agents")
+    done = turn.locator(".bk-agent-card", has=frame.locator(".bk-agent-name", has_text=name))
+    check("a finished run shows its result in the conversation", until(lambda: "Sessions are checked in src/auth" in done.inner_text(), 15), done.inner_text() if done.count() else turn.inner_text())
+    check("and offers Copy result and Open in Brok Agents", done.get_by_role("button", name="Copy result").count() == 1
+          and done.get_by_role("button", name="Open in Brok Agents").count() == 1)
+    steps = done.locator(".bk-agent-steps summary")
+    check("with its steps", steps.count() == 1 and "Steps: 2 of 2" in steps.inner_text(), steps.inner_text() if steps.count() else "")
+
+    # Open in Brok Agents selects the run there.
+    done.get_by_role("button", name="Open in Brok Agents").click()
+    page_frame = until(lambda: agents_frame(editor), 20)
+    check("Open in Brok Agents opens that run in the editor page",
+          page_frame and until(lambda: name in page_frame.locator(".bk-ag-article").inner_text(), 15) if page_frame else False,
+          page_frame.locator("body").inner_text()[:200] if page_frame else "")
+    editor.open_chat()
+
+    # Stop asks first.
+    delay[0] = 40.0
+    agents_say(editor, "/agent something slow")
+    check("a slow run shows in the strip", until(lambda: strip_row(frame, "something slow").count(), 20))
+    strip_row(frame, "something slow").get_by_role("button", name=re.compile(r"^Stop")).click()
+    dialog = page.locator(".monaco-dialog-box")
+    check("Stop asks first", until(lambda: dialog.is_visible() and "Stop something slow" in dialog.inner_text(), 15), dialog.inner_text() if dialog.count() else "")
+    dialog.get_by_role("button", name="Cancel").click()
+    time.sleep(1)
+    check("Cancel leaves the run going", strip_state(frame, "something slow") in ("Running", "Queued"), strip_state(frame, "something slow"))
+    strip_row(frame, "something slow").get_by_role("button", name=re.compile(r"^Stop")).click()
+    until(lambda: dialog.is_visible(), 15)
+    dialog.get_by_role("button", name="Stop", exact=True).click()
+    check("confirming stops it", until(lambda: card_state(frame, "something slow") == "Stopped", 30), card_state(frame, "something slow"))
+
+    # A failure is said, once.
+    delay[0] = 0.0
+    agents_say(editor, f"/agent {FAIL_ON} please")
+    failing = f"{FAIL_ON} please"
+    check("a failed run shows in the conversation", until(lambda: card_state(frame, failing) == "Failed", 40), card_state(frame, failing))
+    check("with its reason", "model" in card_of(frame, failing).inner_text().lower(), card_of(frame, failing).inner_text())
+    check("and is announced", until(lambda: f"{failing} failed" in said(frame), 15), said(frame))
+    if page.locator(".notifications-toasts .notification-toast").count():
+        editor.command("Notifications: Clear All Notifications")
+
+    # Asking about the agents: nothing reaches the model unless the user attaches them.
+    answer[0] = "The agents are fine."
+    before = len(requests)
+    turn = agents_say(editor, "how are sessions checked?")
+    until(lambda: len(requests) > before, 30)
+    sent = "".join(requests[before:])
+    check("the question reached the model", len(requests) > before, turn.inner_text())
+    check("a question without @agents sends nothing about the agents", "Brok Agents" not in sent and "list the files" not in sent and "check_session do" not in sent, sent[:300])
+    delay[0] = 20.0
+    agents_say(editor, "/agent keep running")
+    check("an agent is running again", until(lambda: strip_row(frame, "keep running").count(), 20))
+    strip_of(frame).get_by_role("button", name="Ask about these agents").click()
+    chip = frame.locator(".bk-chips .bk-chip")
+    check("Ask about these agents attaches a visible chip", until(lambda: chip.count() == 1 and "Brok Agents:" in chip.inner_text(), 10), chip.inner_text() if chip.count() else "")
+    check("and fills the box without sending", "What are my agents doing" in editor.box().input_value(), editor.box().input_value())
+    before = len(requests)
+    editor.box().press("Enter")
+    until(lambda: len(requests) > before, 60)
+    until(lambda: frame.locator(".bk-turn").last.locator(".bk-turn-foot").count(), 60)
+    sent = "".join(requests[before:])
+    check("the question carries the agents' state as context", "keep running" in sent and "list the files" in sent and "State: " in sent, (len(requests) - before, frame.locator(".bk-turn").last.inner_text()[:300]))
+    check("and the chip goes with it", frame.locator(".bk-chips .bk-chip").count() == 0)
+    answer[0] = ANSWER
+    # @agents from the popup.
+    editor.box().fill("@ag")
+    check("@agents is in the popup", until(lambda: "@agents" in frame.locator("#bk-slash-menu").inner_text(), 10))
+    editor.box().fill("")
+    # Stop what is left.
+    for run in ("keep running",):
+        row = strip_row(frame, run)
+        if row.count():
+            row.get_by_role("button", name=re.compile(r"^Stop")).click()
+            until(lambda: dialog.is_visible(), 15)
+            dialog.get_by_role("button", name="Stop", exact=True).click()
+    delay[0] = 0.0
+
+    # Looks: narrow and wide, dark and light, with a strip and a card of each state.
+    delay[0] = 600.0
+    for n in (1, 2, 3, 4):
+        turn = agents_say(editor, f"/agent long agent number {n} with a rather long task name to check that it wraps")
+        check(f"long agent {n} started", "Started" in turn.inner_text(), turn.inner_text()[:300])
+    check("two long agents run, two wait", until(lambda: "2 running" in strip_of(frame).inner_text() and "2 queued" in strip_of(frame).inner_text(), 30),
+          strip_of(frame).inner_text() if strip_of(frame).count() else "")
+    agents_say(editor, "/agents")
+    for theme in ("Default Dark Modern", "Default Light Modern", "Default High Contrast"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        tone = {"Default Dark Modern": "dark", "Default Light Modern": "light"}.get(theme, "contrast")
+        for width in (170, 320, 520, 900):
+            editor.resize(width)
+            frame = editor.open_chat()
+            time.sleep(1)
+            frame.locator(".bk-chat-log").evaluate("(e) => { e.scrollTop = e.scrollHeight; }")
+            shot(page, f"assistant-agents-{width}-{tone}")
+            spill = frame.evaluate(AGENT_SPILL)
+            check(f"no sideways scroll or clipped control in the strip or cards at {width}px ({theme})", not spill, spill)
+            clipped = frame.locator(".bk-chat-head, .bk-composer-bar").get_by_role("button").evaluate_all(
+                "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 10 || r.right > innerWidth; }).length")
+            check(f"the header and composer stay whole at {width}px ({theme})", clipped == 0, clipped)
+    settings.write_text(json.dumps({**base, "workbench.colorTheme": "Default Dark Modern"}))
+    editor.resize(320)
+    # A full editor tab.
+    editor.command("Brokspace: Open the Assistant in the Editor")
+    tab = until(lambda: next((f for f in editor.frames() if not f.locator(".bk-workspace-tab").count()), None), 20)
+    check("the Assistant opens in an editor tab", tab)
+    if tab:
+        editor.command("View: Single Column Editor Layout")
+        bars = ["Control+b", "Control+Alt+b"] if SECONDARY else ["Control+b"]
+        for key in bars:
+            page.keyboard.press(key)
+        time.sleep(1)
+        check("the editor tab shows the strip", until(lambda: strip_of(tab).count(), 15))
+        tab.locator(".bk-composer textarea").first.fill("/agents")
+        tab.locator(".bk-composer textarea").first.press("Enter")
+        until(lambda: tab.locator(".bk-agent-card").count(), 15)
+        time.sleep(1)
+        shot(page, "assistant-agents-editor")
+        spill = tab.evaluate(AGENT_SPILL)
+        check("no sideways scroll in an editor tab", not spill, spill)
+        for key in bars:
+            page.keyboard.press(key)
+        page.keyboard.press("Control+w")
+        time.sleep(1)
+    frame = editor.open_chat()
+    # Stop the long ones.
+    for _ in range(4):
+        row = frame.locator(".bk-agent-row").first
+        if not row.count():
+            break
+        row.get_by_role("button", name=re.compile(r"^Stop")).click()
+        until(lambda: dialog.is_visible(), 15)
+        dialog.get_by_role("button", name="Stop", exact=True).click()
+        time.sleep(1.5)
+    delay[0] = 0.0
+
+    # brok stops: the Assistant says so, and offers to start it again.
+    subprocess.run(["brok", "stop"], cwd=ws, env=env, capture_output=True)
+    time.sleep(3)
+    turn = agents_say(editor, "/agent fix the tests")
+    check("a stopped brok is explained when an agent is started", "not running" in turn.inner_text(), turn.inner_text())
+    shot(page, "assistant-agents-stopped")
+    subprocess.run(["brok", "start"], cwd=ws, env=env, capture_output=True)
+    check("the strip is gone", strip_of(frame).count() == 0)
+    time.sleep(5)
+    turn = agents_say(editor, "/agents")
+    check("after the restart /agents lists the earlier runs again or says none", turn.inner_text().strip() != "", turn.inner_text())
+    editor.resize(320)
+
+
+def pt_br(editor, ws, user):
+    """The places the revamp touched, in Brazilian Portuguese: names and screenshots (needs BROKSPACE_LOCALE=pt-br).
+
+    Without a language pack the palette and the view titles (package.nls) stay English; the pages are the extension's own.
+    """
+    page = editor.page
+    check("the editor runs in Portuguese", LOCALE.lower() == "pt-br", LOCALE)
+    answer[0] = ANSWER
+    delay[0] = 6.0
+    page.keyboard.press("Control+p")
+    page.keyboard.type("main.py")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    editor.resize(420)
+    editor.command("Brokspace: Open the Assistant")
+    frame = until(editor.chat)
+    check("the Assistant opens", frame)
+    tabs = frame.locator(".bk-workspace-tab").evaluate_all("(all) => all.map((e) => e.getAttribute('title'))")
+    check("the tabs are Assistente, Histórico, Shard Hub, Configurações and Diagnóstico",
+          tabs == ["Assistente", "Histórico", "Shard Hub", "Configurações", "Diagnóstico"], tabs)
+    header = frame.locator(".bk-chat-head button").evaluate_all("(all) => all.map((e) => e.getAttribute('aria-label'))")
+    check("the header icons are named in Portuguese", header == ["Primeiros passos", "Histórico de sessões", "Nova sessão"], header)
+    routes = frame.get_by_role("radio").evaluate_all("(all) => all.map((e) => e.getAttribute('aria-label'))")
+    check("the message box offers Auto, Perguntar and Buscar", routes == ["Auto", "Perguntar", "Buscar"], routes)
+    editor.action("Nova sessão").click()
+    shot(page, "pt-assistant")
+    # Agents in the Assistant.
+    turn = agents_say(editor, "/agents")
+    check("/agents says so in Portuguese when none ran", "Nenhum agente rodou ainda" in turn.inner_text(), turn.inner_text())
+    turn = agents_say(editor, "/agent o que check_session faz?")
+    check("/agent starts a run and says so", "foi iniciado" in turn.inner_text(), turn.inner_text())
+    check("the strip counts in Portuguese", until(lambda: "1 rodando" in strip_of(frame).inner_text(), 20),
+          strip_of(frame).inner_text() if strip_of(frame).count() else "")
+    check("the buttons carry the agent's name", strip_of(frame).get_by_role("button", name=re.compile(r"^Pausar: ")).count() == 1
+          and strip_of(frame).get_by_role("button", name=re.compile(r"^Parar: ")).count() == 1)
+    shot(page, "pt-agents-strip")
+    until(lambda: turn.locator(".bk-agent-badge").inner_text() == "Concluído" or turn.locator(".bk-agent-badge").inner_text() == "Pronto", 40)
+    shot(page, "pt-agents-done")
+    delay[0] = 0.0
+    # The other tabs.
+    frame.locator("#bk-tab-history").click()
+    time.sleep(0.5)
+    shot(page, "pt-history")
+    frame.locator("#bk-tab-hub").click()
+    time.sleep(1)
+    hub = frame.locator("#bk-panel-hub").inner_text()
+    check("the Shard Hub says the online catalog is coming soon, in Portuguese", "Em breve" in hub and "Instalados neste workspace" in hub, hub[:300])
+    shot(page, "pt-hub")
+    frame.locator("#bk-tab-diagnostics").click()
+    time.sleep(2)
+    check("Diagnostics has the bug report in Portuguese", until(lambda: "Relatar um bug" in frame.locator("#bk-panel-diagnostics").inner_text(), 20),
+          frame.locator("#bk-panel-diagnostics").inner_text()[:300])
+    shot(page, "pt-diagnostics")
+    frame.locator("#bk-tab-settings").click()
+    nav = frame.locator(".bk-settings-nav button").evaluate_all("(all) => all.map((e) => e.getAttribute('aria-label') || e.innerText)")
+    check("Settings lists its sections in Portuguese", all(name in nav for name in ["Modelos de IA", "Agentes de código", "Brok Agents", "Workspaces vinculados"]), nav)
+    for section, shot_name, expect in (
+        ("Modelos de IA", "pt-models", ["Modelos via CLI", "Modelos via API", "Verificar conexão"]),
+        ("Agentes de código", "pt-codeagents", ["Servidor MCP", "Conectar agentes de código", "Exportar Skills rápidas para agentes de código"]),
+        ("Brok Agents", "pt-brokagents-settings", ["Agentes ao mesmo tempo"]),
+    ):
+        frame.locator(".bk-settings-nav").get_by_role("button", name=section, exact=True).click()
+        time.sleep(1.5)
+        body = frame.locator("#bk-panel-settings").inner_text()
+        check(f"{section} is in Portuguese", all(text in body for text in expect), [text for text in expect if text not in body])
+        shot(page, shot_name)
+    # Link a Workspace opens its form in Settings.
+    editor.command("Brokspace: Link a Workspace")
+    time.sleep(2)
+    check("Link a Workspace opens the form in Portuguese", until(lambda: "Workspaces vinculados" in editor.text(), 15), editor.text()[:200])
+    shot(page, "pt-link")
+    # The Quick Skills view and Brok Agents page.
+    editor.command("Brokspace: Open Brok Agents")
+    pf = until(lambda: agents_frame(editor), 20)
+    check("the Brok Agents page is in Portuguese", pf and until(lambda: "Novo agente" in pf.locator("body").inner_text(), 15))
+    shot(page, "pt-agents-page")
+    editor.resize(320)
+
+
+def give_settings_the_bar(page):
+    """Collapses the other Brokspace views so a screenshot of Settings shows more than a few lines."""
+    for name in ("Quick Skills", "Brok Agents", "Linked Workspaces"):
+        pane = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=name)
+        if pane.count():
+            pane.first.click()
+    time.sleep(1)
+
+
+def ai_models(editor, ws, user):
+    """Settings > AI Models: CLI-based and API-based models, Check Connection, default and fallback (#150).
+
+    With a brok that has `brok llm` and `brok setup llm --detect` (brok#441, brok#442) this adds stand-in
+    agent CLIs and drives the whole page; with an older brok it checks the page falls back to plain fields.
+    The machine's own CLIs are not on the PATH of this run, so the result does not depend on them.
+    """
+    page = editor.page
+    root = ws.parent
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    config = ws / ".brokspace/brok.yml"
+    original = config.read_text()
+    probe = subprocess.run([str(root / "bin" / "brok"), "llm", "check", "--json"], cwd=ws, capture_output=True)
+    detect = subprocess.run([str(root / "bin" / "brok"), "setup", "llm", "--detect", "--json"], cwd=ws, capture_output=True)
+    modern = probe.returncode == 0 and detect.returncode == 0
+    # Opened while nothing in a webview has the focus, which would take the shortcut and the typing.
+    if not page.locator(".editor-instance .monaco-editor .view-lines").count():
+        page.keyboard.press("Control+p")
+        page.keyboard.type("main.py")
+        time.sleep(1)
+        page.keyboard.press("Enter")
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    # The page is drawn before brok.yml changes, as when a model is added by hand or in a terminal: opening
+    # the section again reads it. Without this the phase passed or failed with what ran before it.
+    editor.settings("AI Models")
+    until(lambda: "API-based models" in editor.text(), 20)
+    # More models than the picker shows without a filter, one that does not answer, and an API model named
+    # like an agent CLI that is on the PATH (Add must not replace it).
+    head = re.search(r"^( *)providers:[ \t]*\n", original, re.M)
+    assert head, original
+    pad = head.group(1) + "  "
+    extra = "".join(f"{pad}{name}:\n{pad}  base_url: http://127.0.0.1:9/v1\n{pad}  model: {model}\n"
+                    for name, model in (("broken", "nothing"), ("spare-a", "a"), ("spare-b", "b"), ("gemini", "x")))
+    config.write_text(original[:head.end()] + extra + original[head.end():])
+    editor.resize(520)
+    frame = editor.settings("AI Models")
+    for words in ("Default model", "CLI-based models", "API-based models", "Detected agent CLIs", "Check Connection"):
+        check(f"AI Models shows {words}", until(lambda: words in editor.text(), 20), editor.text()[:300])
+    give_settings_the_bar(page)
+    if not modern:
+        ai_models_older_brok(editor, frame, config, original, settings, base)
+        return
+    ai_models_full(editor, frame, root, ws, config, original, settings, base)
+
+
+def ai_models_older_brok(editor, frame, config, original, settings, base):
+    """Released brok may predate `brok llm` (brok#442): the page keeps working with plain fields."""
+    page = editor.page
+    check("the detection says it needs a newer brok, not clap's usage text",
+          until(lambda: "needs a newer brok" in editor.text(), 20), editor.text()[:600])
+    model = frame.locator('[data-provider="ollama"] input[id="bk-llm.providers.ollama.model"]')
+    check("a model is a plain field when brok cannot list models", until(lambda: model.count() == 1, 20))
+    check("and there is no model list to pick from", frame.locator('[data-provider="ollama"] select[id$=".model"]').count() == 0)
+    model.fill("typed-model")
+    model.press("Enter")
+    check("a typed model name is saved", until(lambda: "model: typed-model" in config.read_text(), 20), config.read_text())
+    frame.get_by_role("button", name="Check Connection").click()
+    check("Check Connection reports what an older brok says instead of failing silently",
+          until(lambda: frame.locator('.bk-warn[role="alert"]').count() >= 1, 20), editor.text()[:400])
+    frame.locator('select[id="bk-llm.fallback"]').scroll_into_view_if_needed()
+    check("the fallback lists models on this machine only",
+          "spare-a" in [o.get_attribute("value") for o in frame.locator('select[id="bk-llm.fallback"] option').all()])
+    shot(page, "ai-models-older-brok")
+    config.write_text(original)
+    settings.write_text(json.dumps(base))
+    editor.resize(320)
+
+
+def fallback_list(editor, root, ws, config):
+    """`llm.fallback` as an ordered list (brokspace/vscode#182): shown in order, edited, and never cut to one name."""
+    page = editor.page
+    brok = str(root / "bin" / "brok")
+    command = [brok, "config", "set", "llm.fallback", "[spare-b, spare-a]"]
+    if subprocess.run(command, cwd=ws, capture_output=True).returncode != 0:
+        return  # A brok before the ordered list (brok#454): the single picker above is all there is.
+    frame = editor.settings("AI Models")
+    rows = frame.locator("[data-fallback]")
+    order = lambda: [row.get_attribute("data-fallback") for row in rows.all()]  # noqa: E731
+    written = lambda: subprocess.run([brok, "config", "get", "llm.fallback", "--json"], cwd=ws,  # noqa: E731
+                                     capture_output=True, text=True).stdout.replace(" ", "").replace("\n", "")
+    check("a fallback list is shown in order", until(lambda: order() == ["spare-b", "spare-a"], 20), order())
+    rows.first.scroll_into_view_if_needed()
+    shot(page, "ai-models-fallback-list")
+    frame.locator('select[id="bk-llm.default"]').select_option("claude")
+    check("saving another setting keeps the list",
+          until(lambda: re.search(r"^ *default: claude$", config.read_text(), re.M) is not None, 20)
+          and written() == '["spare-b","spare-a"]', written())
+    frame.locator('select[id="bk-llm.default"]').select_option("ollama")
+    until(lambda: re.search(r"^ *default: ollama$", config.read_text(), re.M) is not None, 20)
+    frame.get_by_role("button", name="Ask spare-a earlier").click()
+    check("a fallback is moved up",
+          until(lambda: order() == ["spare-a", "spare-b"] and written() == '["spare-a","spare-b"]', 20), (order(), written()))
+    frame.get_by_label("Add a fallback").select_option("broken")
+    check("another is added at the end",
+          until(lambda: written() == '["spare-a","spare-b","broken"]', 20), written())
+    frame.get_by_role("button", name="Remove spare-b from the fallback").click()
+    check("one is removed", until(lambda: written() == '["spare-a","broken"]', 20), written())
+    frame.get_by_role("button", name="Remove broken from the fallback").click()
+    single = frame.locator('select[id="bk-llm.fallback"]')
+    check("with one left it is a name again, in the single picker",
+          until(lambda: written() == '"spare-a"' and single.count() and single.input_value() == "spare-a", 20), written())
+    single.select_option("")
+    check("and it can be cleared", until(lambda: "fallback:" not in config.read_text(), 20), config.read_text())
+
+
+def ai_models_full(editor, frame, root, ws, config, original, settings, base):
+    page = editor.page
+    asked, login = root / "claude-asked.txt", root / "codex-login.txt"
+    detected = frame.locator('[data-cli="claude"]')
+    check("the stand-in Claude Code CLI is detected with its version",
+          until(lambda: detected.count() and "9.9.9" in detected.inner_text(), 30), editor.text()[:600])
+    check("only the CLIs on this run's PATH are detected", frame.locator('[data-cli="codex"]').count() == 0)
+    check("a CLI says where its questions go", "retrieved code" in detected.inner_text(), detected.inner_text())
+    check("the buttons of a CLI say which one",
+          detected.get_by_role("button", name="Add Claude Code", exact=True).count() == 1
+          and detected.get_by_role("button", name="Add Claude Code as default", exact=True).count() == 1)
+    gemini = frame.locator('[data-cli="gemini"]')
+    check("an API model named like a CLI is not replaced by Add",
+          until(lambda: gemini.count() and gemini.get_by_role("button", name="Add Gemini CLI", exact=True).is_disabled(), 20)
+          and "already exists" in gemini.inner_text(), gemini.inner_text() if gemini.count() else "")
+    shot(page, "ai-models-detected")
+
+    # A model with a CLI's name that the page has not seen yet: the extension refuses too, and writes nothing.
+    before = config.read_text()
+    head = re.search(r"^( *)providers:[ \t]*\n", before, re.M)
+    pad = head.group(1) + "  "
+    unseen = before[:head.end()] + f"{pad}claude:\n{pad}  base_url: http://127.0.0.1:9/v1\n{pad}  model: mine\n" + before[head.end():]
+    config.write_text(unseen)
+    detected.get_by_role("button", name="Add Claude Code", exact=True).click()
+    check("Add does not replace a model added to brok.yml behind the page",
+          until(lambda: "A model named claude already exists" in editor.text(), 20) and config.read_text() == unseen,
+          (config.read_text(), editor.text()[-600:]))
+    config.write_text(before)
+    frame = editor.settings("AI Models")
+    detected = frame.locator('[data-cli="claude"]')
+    gemini = frame.locator('[data-cli="gemini"]')
+    check("opening the section again reads brok.yml",
+          until(lambda: detected.count() and detected.get_by_role("button", name="Add Claude Code", exact=True).is_enabled(), 30),
+          editor.text()[:600])
+
+    # Installed elsewhere: the user picks an executable that is not on PATH.
+    frame.get_by_role("button", name="Installed elsewhere? Choose its executable…").click()
+    picker = page.locator(".quick-input-widget")
+    box = picker.locator(".quick-input-box input").first
+    until(lambda: picker.is_visible(), 10)
+    time.sleep(1)
+    box.fill(str(root / "elsewhere" / "codex"))
+    time.sleep(1)
+    box.press("Enter")
+    elsewhere = frame.locator('[data-cli="codex"]')
+    check("the executable the user chose is detected", until(lambda: elsewhere.count() and "7.7.7" in elsewhere.inner_text(), 30),
+          editor.text()[:600])
+    elsewhere.get_by_role("button", name="Add Codex", exact=True).click()
+    check("Add pins a CLI the user chose to its path",
+          until(lambda: f"path: {root / 'elsewhere' / 'codex'}" in config.read_text(), 30), config.read_text())
+    check("Add keeps the default", re.search(r"^ *default: ollama$", config.read_text(), re.M) is not None, config.read_text())
+    codex = frame.locator('[data-provider="codex"]')
+    check("the configured CLI keeps its version and login state after a reload",
+          until(lambda: codex.count() and "Not logged in" in codex.inner_text(), 30), codex.inner_text() if codex.count() else "")
+    codex.get_by_role("button", name="Log in to codex", exact=True).click()
+    check("Log in runs the CLI from its configured path, not from PATH",
+          until(lambda: login.exists() and str(root / "elsewhere" / "codex") in login.read_text() and "login" in login.read_text(), 30),
+          login.read_text() if login.exists() else "no marker")
+    codex.get_by_role("button", name="Log in to codex", exact=True).click()
+    time.sleep(1)
+    check("a second click reuses the terminal", page.locator(".terminal-tabs-entry", has_text="codex login").count() <= 1)
+
+    # Add as default: `brok setup llm --cli` leaves the model empty, and the rest of the editor must still see a model.
+    frame = editor.chat()
+    detected = frame.locator('[data-cli="claude"]')
+    detected.get_by_role("button", name="Add Claude Code as default", exact=True).click()
+    check("Add as default writes a kind: cli provider that is the default",
+          until(lambda: "kind: cli" in config.read_text() and re.search(r"^ *default: claude$", config.read_text(), re.M), 30),
+          config.read_text())
+    check("a CLI found on PATH is not pinned to a path", f"path: {root / 'bin' / 'claude'}" not in config.read_text(), config.read_text())
+    row = frame.locator('[data-provider="claude"]')
+    check("the CLI is listed under CLI-based models", until(lambda: row.count(), 20))
+    check("the CLI row offers its own login", row.get_by_role("button", name="Log in to claude", exact=True).count() == 1)
+    check("the status bar names the CLI as the model", until(lambda: page.locator(".statusbar", has_text="Brokspace · claude").count(), 30),
+          page.locator(".statusbar").inner_text()[:300])
+    editor.settings("Overview")
+    tile = editor.chat().locator(".bk-tile", has_text="AI Models")
+    check("the Overview tile names the CLI, not 'None: local answers'",
+          until(lambda: tile.count() and "claude" in tile.inner_text() and "CLI" in tile.inner_text() and "None" not in tile.inner_text(), 20),
+          tile.inner_text() if tile.count() else "")
+    chat = editor.open_chat()
+    pill = chat.locator('[aria-label^="Model: "]')
+    check("the model pill names the CLI instead of offering to connect an LLM",
+          until(lambda: pill.count() == 1 and "claude" in pill.inner_text() and "Connect LLM" not in chat.locator("body").inner_text(), 20),
+          chat.locator("body").inner_text()[-300:])
+    # Opened from the page itself: a real mouse click on this pill does not open the menu in VS Code 1.94 under xvfb
+    # (the level pill beside it does), which is a quirk of the test driver and not of the menu.
+    editor.chat().evaluate("document.querySelector('[aria-label^=\"Model: \"]').click()")
+    items = lambda: editor.chat().locator('[role="menu"] [role^="menuitem"]').all_inner_texts()  # noqa: E731
+    check("its menu lists the CLI by name, not an empty model",
+          until(lambda: any(text.startswith("claude") and "CLI" in text for text in items()), 15), items())
+    shot(page, "ai-models-pill-menu")
+    editor.chat().evaluate("document.querySelector('[aria-label^=\"Model: \"]').click()")
+    editor.box().fill("who checks the session?")
+    editor.box().press("Enter")
+    check("a question reaches the stand-in CLI and its answer is shown",
+          until(lambda: "Stand-in Claude says hello." in editor.text(), 60), editor.text()[-300:])
+    check("the CLI was given the question", asked.exists() and "who checks the session?" in asked.read_text(),
+          asked.read_text()[:300] if asked.exists() else "no prompt")
+    check("it was not answered from the index alone", "No LLM is set up" not in editor.text())
+    shot(page, "ai-models-cli-answer")
+
+    frame = editor.settings("AI Models")
+    row = frame.locator('[data-provider="claude"]')
+    # The model: a list with every choice reachable, and a way to type another name.
+    select = row.locator('select[id="bk-llm.providers.claude.model"]')
+    check("a CLI's model is picked from a list", until(lambda: select.count() == 1, 20), row.inner_text())
+    options = lambda: [o.get_attribute("value") for o in select.locator("option").all()]  # noqa: E731
+    check("the list offers the suggestions and a custom name", {"", "sonnet", "opus", "haiku"} <= set(options()) and len(options()) == 5, options())
+    select.select_option("opus")
+    check("picking a model saves it", until(lambda: re.search(r"claude:\n(?:.*\n)*? *model: opus", config.read_text()) is not None, 20), config.read_text())
+    select = frame.locator('[data-provider="claude"] select[id="bk-llm.providers.claude.model"]')
+    check("with a model set, the whole list is still there to pick from",
+          until(lambda: select.count() == 1 and {"", "sonnet", "opus", "haiku"} <= set(options()), 20), options())
+    select.select_option("sonnet")
+    check("another can be picked", until(lambda: re.search(r"claude:\n(?:.*\n)*? *model: sonnet", config.read_text()) is not None, 20))
+    select.select_option(label="Custom…")
+    typed = frame.locator('[data-provider="claude"] [data-custom-model]')
+    check("Custom… shows a field for any other name", until(lambda: typed.count() == 1, 10))
+    typed.fill("claude-fancy-1")
+    typed.press("Enter")
+    check("a typed model name is saved", until(lambda: "model: claude-fancy-1" in config.read_text(), 20), config.read_text())
+    select = frame.locator('[data-provider="claude"] select[id="bk-llm.providers.claude.model"]')
+    check("a typed name is listed and selected afterwards",
+          until(lambda: select.count() == 1 and select.input_value() == "claude-fancy-1", 20))
+    select.select_option(label="its own default")
+    check("its own default clears the model", until(lambda: re.search(r"claude:\n(?:.*\n)*? *model: ''|model: \"\"", config.read_text()) is not None, 20),
+          config.read_text())
+    ollama = frame.locator('[data-provider="ollama"] select[id="bk-llm.providers.ollama.model"]')
+    check("an API model list holds what the server reports",
+          until(lambda: ollama.count() == 1 and "qwen2.5-coder:7b" in [o.get_attribute("value") for o in ollama.locator("option").all()], 20))
+
+    frame.get_by_role("button", name="Check Connection").click()
+    check("Check Connection reports the API model",
+          until(lambda: "Connected" in (frame.locator('[data-provider="ollama"] .bk-check').first.inner_text() if frame.locator('[data-provider="ollama"] .bk-check').count() else ""), 30),
+          editor.text()[:600])
+    cli = frame.locator('[data-provider="claude"] .bk-check')
+    check("Check Connection reports the CLI without starting it",
+          until(lambda: cli.count() and "login not verified" in cli.inner_text(), 30))
+    failed = frame.locator('[data-provider="broken"] .bk-check')
+    check("Check Connection shows a model that does not answer as Failed",
+          until(lambda: failed.count() and "Failed" in failed.inner_text(), 30), editor.text()[:600])
+    check("the end of the check is announced once", until(lambda: frame.locator('[role="status"]', has_text="models failed").count() == 1, 10))
+    frame.locator('[data-provider="broken"]').scroll_into_view_if_needed()
+    shot(page, "ai-models-failed")
+    frame.locator('[data-provider="claude"] select[id="bk-llm.providers.claude.model"]').select_option("haiku")
+    check("a change to a model clears the earlier check", until(lambda: frame.locator(".bk-check").count() == 0, 20))
+
+    # Default, fallback and roles.
+    default = frame.locator('select[id="bk-llm.default"]')
+    default.scroll_into_view_if_needed()
+    shot(page, "ai-models-checked")
+    default.select_option("ollama")
+    check("the default picker saves", until(lambda: re.search(r"^ *default: ollama$", config.read_text(), re.M) is not None, 20), config.read_text())
+    fallback = frame.locator('select[id="bk-llm.fallback"]')
+    values = [o.get_attribute("value") for o in fallback.locator("option").all()]
+    check("an agent CLI is never offered as the fallback", "claude" not in values and "codex" not in values, values)
+    check("a model on this machine is", "broken" in values, values)
+    fallback.select_option("broken")
+    check("the fallback saves", until(lambda: re.search(r"^ *fallback: broken$", config.read_text(), re.M) is not None, 20), config.read_text())
+    planner = frame.locator('select[id="bk-llm.roles.planner"]')
+    frame.locator("details.bk-preview summary").first.click()
+    planner.select_option("claude")
+    check("a role saves", until(lambda: re.search(r"^ *planner: claude$", config.read_text(), re.M) is not None, 20), config.read_text())
+    broken = frame.locator('[data-provider="broken"]')
+    broken.get_by_role("button", name="Remove broken").click()
+    check("removing a model that the fallback names says why it fails",
+          until(lambda: broken.count() and "fallback" in broken.locator(".bk-error").first.inner_text(), 20),
+          broken.inner_text() if broken.count() else "removed")
+    fallback.select_option("")
+    check("the fallback is cleared", until(lambda: "fallback: broken" not in config.read_text(), 20))
+    fallback_list(editor, root, ws, config)
+    frame = editor.chat()
+    # The filter, shown once there are more than five models.
+    flt = frame.locator('input[aria-label="Filter models"]')
+    check("the default picker has a filter with many models", flt.count() == 1)
+    flt.fill("codex")
+    check("the filter narrows the picker to the match (and the default)",
+          until(lambda: 0 < len(frame.locator('select[id="bk-llm.default"] option').all()) <= 2, 10),
+          frame.locator('select[id="bk-llm.default"] option').all_inner_texts())
+    flt.fill("")
+    frame.locator('select[id="bk-llm.default"]').select_option("claude")
+    check("the default can be the CLI", until(lambda: re.search(r"^ *default: claude$", config.read_text(), re.M) is not None, 20))
+    frame.locator('select[id="bk-llm.default"]').select_option("ollama")
+    check("and back", until(lambda: re.search(r"^ *default: ollama$", config.read_text(), re.M) is not None, 20))
+    labels = frame.evaluate("""() => [...document.querySelectorAll('label[for]')]
+        .filter((l) => !document.getElementById(l.htmlFor)).map((l) => l.htmlFor)""")
+    check("every label of the page points at a field", not labels, labels)
+
+    for theme in ("Default Dark Modern", "Default Light Modern"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        for width in (170, 520):
+            editor.resize(width)
+            frame = editor.chat()
+            frame.locator(".bk-settings-main, body").first.evaluate("(e) => e.scrollTo(0, 0)")
+            time.sleep(1)
+            over = frame.evaluate(OVERFLOW)
+            wide = frame.evaluate("document.documentElement.scrollWidth > innerWidth + 1")
+            culprits = frame.evaluate("""() => { const p = document.querySelector('.bk-workspace-settings');
+                const edge = p ? p.getBoundingClientRect().left + p.clientWidth : innerWidth;
+                return [...document.querySelectorAll('.bk-workspace-settings *')]
+                .filter((e) => e.getBoundingClientRect().right > edge + 1).slice(-6)
+                .map((e) => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`); }""")
+            check(f"AI Models fits at {width}px ({theme})", not over and not wide and not culprits, (over, wide, culprits))
+            name = f"ai-models-{'light' if 'Light' in theme else 'dark'}-{width}"
+            shot(page, name)
+            frame.locator('[data-provider="claude"]').first.scroll_into_view_if_needed()
+            shot(page, f"{name}-cli")
+            frame.locator('[data-cli], .bk-row-cli').first.scroll_into_view_if_needed()
+            shot(page, f"{name}-detected")
+    config.write_text(original)
+    settings.write_text(json.dumps(base))
+    editor.resize(320)
+
+
 def main():
     print(f"VS Code {VERSION} ({'Secondary Side Bar' if SECONDARY else 'Activity Bar'})", flush=True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
@@ -732,64 +2976,118 @@ def main():
     # Anything that would open a browser does nothing.
     (root / "bin/xdg-open").write_text("#!/bin/sh\n")
     (root / "bin/xdg-open").chmod(0o755)
+    # Stand-in agent CLIs. Claude Code answers --version and, like `claude -p`, an answer to the prompt on stdin.
+    (root / "bin/claude").write_text(
+        '#!/bin/sh\n[ "$1" = --version ] && { echo "9.9.9 (Claude Code)"; exit 0; }\n'
+        f'cat > "{root}/claude-asked.txt"\necho "Stand-in Claude says hello."\n')
+    (root / "bin/gemini").write_text('#!/bin/sh\n[ "$1" = --version ] && echo "8.8.8 (Gemini CLI)"\nexit 0\n')
+    # Codex is installed elsewhere, off the PATH. `codex login status` says it is not logged in, and
+    # `codex login` leaves a note of the program and arguments that ran.
+    (root / "elsewhere").mkdir()
+    (root / "elsewhere/codex").write_text(
+        '#!/bin/sh\n[ "$1" = --version ] && { echo "codex-cli 7.7.7"; exit 0; }\n'
+        '[ "$1" = login ] && [ "$2" = status ] && exit 1\n'
+        f'[ "$1" = login ] && {{ echo "$0 $*" > "{root}/codex-login.txt"; sleep 1; exit 0; }}\nexit 0\n')
+    for name in ("claude", "gemini"):
+        (root / "bin" / name).chmod(0o755)
+    (root / "elsewhere/codex").chmod(0o755)
     env = {key: value for key, value in os.environ.items() if not key.startswith("VSCODE_")}
+    # The machine's own agent CLIs are not on the PATH of this run: what is detected must not depend on them.
+    clean = [d for d in os.environ["PATH"].split(os.pathsep)
+             if not any(os.access(os.path.join(d, n), os.X_OK) for n in ("claude", "codex", "gemini", "qwen"))]
     env.update(HOME=str(root / "home"), BROKSPACE_HOME=str(root / "state"),
-               PATH=f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}")
+               PATH=os.pathsep.join([str(root / "bin"), *clean]))
     (root / "home").mkdir()
     editor_process = None
     ws = None
     try:
         ws = workspace(root, env, server.server_port)
-        user = root / "user"
-        (user / "User").mkdir(parents=True)
-        (user / "User/settings.json").write_text(json.dumps({
-            "brokspace.brokPath": str(root / "bin/brok"),
-            "brokspace.updates.check": False,
-            "brokspace.chat.saveSessions": False,  # History then shows its longest note
-            "chat.disableAIFeatures": True,
-            "extensions.ignoreRecommendations": True,
-            "security.workspace.trust.enabled": False,
-            "update.mode": "none",
-            "window.dialogStyle": "custom",
-            "files.simpleDialog.enable": True,
-            "workbench.startupEditor": "none",
-        }))
-        folders = [f"--user-data-dir={user}", f"--extensions-dir={root / 'extensions'}"]
-        subprocess.run([str(CODE / "bin/code"), *folders, "--install-extension", str(VSIX)],
-                       env=env, check=True, capture_output=True)
-        port = free_port()
-        with (OUT / f"{VERSION}.log").open("w") as log:
-            editor_process = subprocess.Popen(
-                [str(CODE / "code"), "--no-sandbox", "--disable-gpu", "--skip-welcome", *folders,
-                 f"--remote-debugging-port={port}", str(ws)],
-                env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
-            )
+        extensions = f"--extensions-dir={root / 'extensions'}"
+
+        def settings(user):
+            (user / "User").mkdir(parents=True, exist_ok=True)
+            (user / "User/settings.json").write_text(json.dumps({
+                "brokspace.brokPath": str(root / "bin/brok"),
+                "brokspace.updates.check": False,
+                "brokspace.chat.saveSessions": False,  # History then shows its longest note
+                "chat.disableAIFeatures": True,
+                "extensions.ignoreRecommendations": True,
+                "security.workspace.trust.enabled": False,
+                "update.mode": "none",
+                "window.dialogStyle": "custom",
+                "files.simpleDialog.enable": True,
+                "workbench.startupEditor": "none",
+            }))
+
+        def install(user, what):
+            subprocess.run([str(CODE / "bin/code"), f"--user-data-dir={user}", extensions, "--install-extension", str(what)],
+                           env=env, check=True, capture_output=True)
+
+        settings(root / "user-1")
+        install(root / "user-1", VSIX)
+        if LOCALE and os.environ.get("BROKSPACE_LANGPACK"):
+            install(root / "user-1", os.environ["BROKSPACE_LANGPACK"])
+
+        def profile(attempt):
+            """A clean user data folder for each start."""
+            user = root / f"user-{attempt}"
+            settings(user)
+            if LOCALE and os.environ.get("BROKSPACE_LANGPACK"):
+                # An editor only runs in a language when a pack for it is installed; any pack for the locale will do (the pages are the extension's own).
+                pack = next((root / "extensions").glob("*language-pack*"))
+                (user / "languagepacks.json").write_text(json.dumps({LOCALE.lower(): {
+                    "hash": "0" * 32,
+                    "extensions": [{"extensionIdentifier": {"id": pack.name.rsplit("-", 1)[0]}, "version": "1.0.0"}],
+                    "translations": {"vscode": str(pack / "translations" / "main.i18n.json")},
+                    "label": "Portuguese (Brazil)",
+                }}))
+            return user
+
+        def command(user, port):
+            return [str(CODE / "code"), "--no-sandbox", "--disable-gpu", "--skip-welcome", f"--user-data-dir={user}",
+                    extensions, *([f"--locale={LOCALE}"] if LOCALE else []), f"--remote-debugging-port={port}", str(ws)]
+
         with sync_playwright() as playwright:
-            browser = until(lambda: playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}"), 60)
-            assert browser, "the editor did not start"
-            page = until(lambda: next((p for p in browser.contexts[0].pages if "workbench" in p.url), None), 60)
-            assert page, "no workbench"
+            editor_process, _, page, user = start_editor(playwright, command, env, profile)
             page.set_default_timeout(20_000)
             page.set_viewport_size({"width": 1400, "height": 900})
             try:
                 # Brokspace is up once its status bar item names the model.
                 check("the extension is ready",
                       until(lambda: page.locator(".statusbar", has_text="Brokspace ·").count(), 60))
-                checks(Editor(page))
-                levels(Editor(page), ws, env)
-                import_skill(Editor(page), ws)
-                link_draft(Editor(page))
-                sidebar(Editor(page))
-                sidebar_looks(Editor(page), user)
-                quick_skills(Editor(page), user)
-                header_looks(Editor(page), user)
+                phases = {
+                    "checks": lambda editor: checks(editor),
+                    "brok_yml": lambda editor: brok_yml(editor, ws),
+                    "levels": lambda editor: levels(editor, ws, env),
+                    "import": lambda editor: import_skill(editor, ws),
+                    "link": link_draft,
+                    "sidebar": sidebar,
+                    "sidebar_looks": lambda editor: sidebar_looks(editor, user),
+                    "quick_skills": lambda editor: quick_skills(editor, user),
+                    "header_looks": lambda editor: header_looks(editor, user),
+                    "code_agents": lambda editor: code_agents(editor, ws, user),
+                    "shard_models": lambda editor: shard_models(editor, ws, user, env),
+                    "layout": lambda editor: assistant_layout(editor, user),
+                    "unified": lambda editor: unified_assistant(editor, ws, user),
+                    "ai_models": lambda editor: ai_models(editor, ws, user),
+                    "hub": lambda editor: shard_hub(editor, ws, user),
+                    "hub_looks": lambda editor: hub_looks(editor, ws, env, user),
+                    "brok_agents": lambda editor: brok_agents(editor, ws, user, env),
+                    "assistant_agents": lambda editor: assistant_agents(editor, ws, user, env),
+                    "pt_br": lambda editor: pt_br(editor, ws, user),
+                }
+                only = [name for name in os.environ.get("BROKSPACE_ONLY", "").split(",") if name]
+                for name, phase in phases.items():
+                    # The Portuguese pass checks the same places by their Portuguese names: it only runs when asked for.
+                    if name in only or (not only and name != "pt_br"):
+                        phase(Editor(page))
             except Exception as error:
                 check("the run finished", False, error)
             if failures:
                 page.screenshot(path=str(OUT / f"{VERSION}-failure.png"))
     finally:
         if editor_process:
-            os.killpg(editor_process.pid, signal.SIGKILL)
+            kill_editor(editor_process)
         if ws:
             subprocess.run(["brok", "stop"], cwd=ws, env=env, capture_output=True)
         server.shutdown()

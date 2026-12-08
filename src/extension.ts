@@ -1,12 +1,14 @@
 // Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 import * as vscode from 'vscode';
+import { registerBrokYml } from './brok-yml';
 import { registerChatParticipant } from './chat';
 import { isAtLeast, message } from './core/brok';
 import { assetName, installBrok, lacksAgent, networkCause } from './core/installer';
 import { memoryScopes } from './core/isolation';
 import { containerCommand, hasSecondarySidebar, NO_SECONDARY_SIDEBAR, viewId } from './core/layout';
 import { declaredInWorkspace } from './core/mcp';
+import { llmName } from './core/models';
 import { type TaskDetail, tidy, withLine } from './core/progress';
 import {
     type BrokInfo,
@@ -18,25 +20,28 @@ import {
     type Readiness,
 } from './core/protocol';
 import { embeddedPercent, type NextStep, nextStep, searchBroken } from './core/readiness';
+import { isActive } from './core/runs';
 import { AGENT_PLAN_ARGS, parseAgentPlan, setupArgs } from './core/setup';
+import { canRemove } from './core/shards';
 import { lastLines } from './core/text';
 import { checkDue, latestExtensionRelease, newerRelease } from './core/updates';
 import { announcement } from './core/whatsnew';
 import { importSkill } from './import-skill';
 import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
-import { searchWorkspace } from './search';
+import { AgentRuns } from './runs';
+import { selectedQuery } from './search';
 import { readinessLines, stepLabel } from './status';
-import { type Item, kindIcon, LinksTree, MembersTree, ShardsTree, SkillsTree } from './views';
+import { AgentsTree, type Item, kindIcon, LinksTree, MembersTree, SkillsTree } from './views';
 import type { SettingsSection, ShowOptions } from './webview-protocol';
-import { ChatPanel, SettingsPanel } from './webviews';
+import { AgentsPanel, ChatPanel, SettingsPanel } from './webviews';
 
 const t = vscode.l10n.t;
 const INSTALL_URL = 'https://brokspace.org/docs/getting-started#1-install-brok';
 const VC_RUNTIME_URL = 'https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist';
 /** The first brok with `brok workspace export`. */
 const HANDOVER_BROK_VERSION = '0.15.0';
-const SECTIONS: SettingsSection[] = ['overview', 'model', 'search', 'memory', 'links', 'agents', 'diagnostics', 'report'];
+const SECTIONS: SettingsSection[] = ['overview', 'model', 'search', 'memory', 'links', 'agents', 'brokagents', 'diagnostics', 'report'];
 
 /** What the extension exposes to other extensions and tests. */
 export interface BrokspaceApi {
@@ -48,9 +53,12 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     const model = new BrokspaceModel(context.globalStorageUri.fsPath);
     const memory = new MemoryStore(model);
     const settings = new SettingsPanel(context, model, memory);
-    const chat = new ChatPanel(context, model, memory);
+    const runs = new AgentRuns(model);
+    const chat = new ChatPanel(context, model, memory, runs);
+    const agents = new AgentsPanel(context, model, memory, runs);
     const output = vscode.window.createOutputChannel('Brokspace');
-    context.subscriptions.push(model, memory, settings, chat, output);
+    context.subscriptions.push(model, memory, runs, settings, chat, agents, output);
+    context.subscriptions.push(...registerBrokYml(context, model));
 
     // Older editors have no Secondary Side Bar: the views contributed to the
     // Activity Bar are shown there instead.
@@ -59,12 +67,28 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     const trees: [string, vscode.TreeDataProvider<unknown>][] = [
         ['brokspace.links', new LinksTree(model)],
         ['brokspace.members', new MembersTree(model)],
-        ['brokspace.shards', new ShardsTree(model)],
         ['brokspace.skills', new SkillsTree(model)],
     ];
     for (const [view, tree] of trees) {
         context.subscriptions.push(vscode.window.registerTreeDataProvider(viewId(view, secondary), tree));
     }
+    const agentsTree = vscode.window.createTreeView(viewId('brokspace.agents', secondary), {
+        treeDataProvider: new AgentsTree(model, runs),
+    });
+    const summarize = (): void => {
+        const all = runs.runs();
+        const active = all.filter((run) => isActive(run.state));
+        const running = all.filter((run) => run.state === 'running').length;
+        const waiting = all.filter((run) => run.state === 'queued').length;
+        agentsTree.badge = active.length ? { value: active.length, tooltip: t('{0} agents running or waiting', active.length) } : undefined;
+        agentsTree.description = active.length
+            ? waiting
+                ? t('{0} of {1} running · {2} queued', running, runs.limit, waiting)
+                : t('{0} of {1} running', running, runs.limit)
+            : undefined;
+    };
+    context.subscriptions.push(agentsTree, runs.onDidChange(summarize));
+    summarize();
     registerChatParticipant(context, model, memory);
     registerMcp(context, model);
     context.subscriptions.push(statusBar(model));
@@ -150,13 +174,15 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         return false;
     };
 
-    const runQuiet = async (args: string[], success: string): Promise<void> => {
+    /** Runs brok and shows the outcome in a notification; whether it worked. */
+    const runQuiet = async (args: string[], success: string): Promise<boolean> => {
         const root = model.root;
         if (!root) {
-            return;
+            return false;
         }
         const result = await model.brok.run(root, args);
-        if (result.code === 0) {
+        const ok = result.code === 0;
+        if (ok) {
             void vscode.window.showInformationMessage(success);
         } else {
             const out = (result.stderr || result.stdout).trim();
@@ -167,6 +193,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             });
         }
         await model.refresh();
+        return ok;
     };
 
     const offerReport = async (text: string, bug: Partial<BugInput>): Promise<void> => {
@@ -192,7 +219,17 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         context.subscriptions.push(vscode.commands.registerCommand(id, run as (...args: unknown[]) => unknown));
 
     // ---------------------------------------------------------------- search, chat, reviews
-    register('brokspace.search', () => requireReady() && searchWorkspace(model));
+    // Search and ask are one message box in the Assistant; these two only choose what it starts as.
+    register('brokspace.search', (query?: unknown) => {
+        if (!requireReady()) {
+            return;
+        }
+        if (typeof query === 'string' && query.trim()) {
+            chat.show(query, 'search');
+        } else {
+            chat.compose('search', selectedQuery());
+        }
+    });
     context.subscriptions.push(
         vscode.window.registerWebviewViewProvider(viewId('brokspace.chat', secondary), chat, {
             webviewOptions: { retainContextWhenHidden: true },
@@ -216,17 +253,11 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         chat.getStarted();
         chat.show();
     });
-    register('brokspace.ask', async (prompt?: unknown) => {
+    register('brokspace.ask', (prompt?: unknown) => {
         if (typeof prompt === 'string' && prompt.trim()) {
-            chat.show(prompt);
-            return;
-        }
-        const question = await vscode.window.showInputBox({
-            prompt: t('Ask about this workspace'),
-            placeHolder: t('How does the refresh flow work?'),
-        });
-        if (question !== undefined) {
-            chat.show(question || undefined);
+            chat.show(prompt, 'ask');
+        } else {
+            chat.compose('ask');
         }
     });
     register('brokspace.chooseLevel', () => chat.chooseLevel());
@@ -384,6 +415,24 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         openSettings('report', { bug: typeof bug === 'object' && bug ? (bug as Partial<BugInput>) : { repo: 'vscode' } }),
     );
 
+    // ---------------------------------------------------------------- Brok Agents
+    register('brokspace.openAgents', (arg?: unknown) => agents.show(typeof arg === 'string' ? arg : undefined));
+    register('brokspace.newAgent', () => agents.show(undefined, true));
+    const runOf = (arg: unknown): string | undefined => (typeof arg === 'string' ? arg : (arg as Item | undefined)?.run?.id);
+    for (const [id, action] of [
+        ['brokspace.pauseRun', 'pause'],
+        ['brokspace.resumeRun', 'resume'],
+        ['brokspace.stopRun', 'stop'],
+    ] as const) {
+        register(id, async (arg?: unknown) => {
+            const run = runOf(arg);
+            if (run) {
+                await runs.control(action, run).catch((error) => vscode.window.showErrorMessage(message(error)));
+            }
+        });
+    }
+    register('brokspace.clearRuns', () => runs.clearEnded());
+
     // ---------------------------------------------------------------- service, setup, shards
     let settingUp: Promise<boolean> | undefined;
     const setupWorkspace = async (): Promise<boolean> => {
@@ -466,11 +515,15 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         }
     });
     register('brokspace.importSkill', (arg?: unknown) => requireReady() && importSkill(model, arg));
-    register('brokspace.installShard', async () => {
-        const source = await vscode.window.showInputBox({
-            prompt: t('Install a shard: a git URL or a local folder. Its permissions are listed in the output.'),
-            placeHolder: 'https://github.com/someone/some-shard',
-        });
+    // From the Shard Hub tab the source comes as the argument (a folder it already showed the permissions of).
+    register('brokspace.installShard', async (arg?: unknown): Promise<boolean> => {
+        const source =
+            typeof arg === 'string' && arg.trim()
+                ? arg.trim()
+                : await vscode.window.showInputBox({
+                      prompt: t('Install a shard: a git URL or a local folder. Its permissions are listed in the output.'),
+                      placeHolder: 'https://github.com/someone/some-shard',
+                  });
         const install = t('Install');
         if (
             source &&
@@ -480,24 +533,27 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
                 install,
             )) === install
         ) {
-            await runInOutput(
+            return runInOutput(
                 t('Installing {0}', source),
                 ['shard', 'install', '--yes', source],
                 t('Shard installed. Restart Brokspace to start it.'),
             );
         }
+        return false;
     });
-    register('brokspace.removeShard', async (arg?: unknown) => {
-        let name = (arg as Item | undefined)?.shard?.name;
+    register('brokspace.removeShard', async (arg?: unknown): Promise<boolean> => {
+        let name = typeof arg === 'string' ? arg : (arg as Item | undefined)?.shard?.name;
         if (!name) {
-            const shards = (model.ready?.status.shards ?? []).filter((shard) => shard.source !== 'builtin');
+            const shards = (model.ready?.status.shards ?? []).filter(canRemove);
             name = (await vscode.window.showQuickPick(shards.map((shard) => ({ label: shard.name, description: shard.version }))))?.label;
         }
         const remove = t('Remove');
         if (name && (await vscode.window.showWarningMessage(t('Remove the shard {0}?', name), { modal: true }, remove)) === remove) {
-            await runQuiet(['shard', 'remove', name], t('Removed {0}.', name));
+            return runQuiet(['shard', 'remove', name], t('Removed {0}.', name));
         }
+        return false;
     });
+    register('brokspace.showShardHub', () => chat.showShardHub());
     register('brokspace.addProvider', async () => {
         const root = model.root;
         if (!root || !requireReady()) {
@@ -911,7 +967,8 @@ function statusBar(model: BrokspaceModel): vscode.Disposable {
                 const broken = searchBroken(readiness);
                 const percent = embeddedPercent(readiness);
                 const icon = broken ? 'warning' : running ? 'pulse' : 'circle-slash';
-                const llm = state.status.llm?.model ? ` · ${state.status.llm.model}` : '';
+                const named = llmName(state.status.llm);
+                const llm = named ? ` · ${named}` : '';
                 const progress = percent === undefined ? '' : ` · ${t('{0}% embedded', percent)}`;
                 item.text = `$(${icon}) Brokspace${llm}${progress}`;
                 if (broken) {

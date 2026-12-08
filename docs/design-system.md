@@ -21,19 +21,24 @@ Literal colors are not allowed except the brand token and a fallback inside `var
 
 ## Components
 
-| Component      | Class                                    | Notes                                                                                  |
-| -------------- | ---------------------------------------- | -------------------------------------------------------------------------------------- |
-| Button         | `bk-button` (`bk-button-secondary`)      | Text label always. Settings uses the equivalent `theia-button`                         |
-| Icon button    | `bk-icon-button` + a Codicon             | Needs an `aria-label` and a `title` (tested)                                           |
-| Link button    | `bk-link-button`                         | An inline action that reads as a link                                                  |
-| Field          | `theia-input`, `theia-select`            | Named by a wrapping `<label>` or an `aria-label` (tested); a placeholder is not a name |
-| Tab            | `bk-workspace-tab` in a `role="tablist"` | Arrow keys move; icon only when the sidebar is narrow, the name stays                  |
-| Context chip   | `bk-chip`                                | Shows what is attached and what was done to it                                         |
-| Session row    | `bk-history-item`                        | History tab                                                                            |
-| Activity step  | `bk-step`                                | A step of an answer: kind, state, duration                                             |
-| Checklist step | `bk-guide`                               | Onboarding: done, current, optional, skipped                                           |
-| Empty state    | `bk-chat-empty`                          | A sentence, then suggestions that fill the box and never send                          |
-| Banner         | `bk-error`, `bk-muted`                   | `role="alert"` for errors that need attention                                          |
+| Component      | Class                                    | Notes                                                                                                                                   |
+| -------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Button         | `bk-button` (`bk-button-secondary`)      | Text label always. Settings uses the equivalent `theia-button`                                                                          |
+| Icon button    | `bk-icon-button` + a Codicon             | Needs an `aria-label` and a `title` (tested)                                                                                            |
+| Link button    | `bk-link-button`                         | An inline action that reads as a link                                                                                                   |
+| Field          | `theia-input`, `theia-select`            | Named by a wrapping `<label>` or an `aria-label` (tested); a placeholder is not a name                                                  |
+| Tab            | `bk-workspace-tab` in a `role="tablist"` | Arrow keys move; icon only when the sidebar is narrow, the name stays                                                                   |
+| Context chip   | `bk-chip`                                | Shows what is attached and what was done to it                                                                                          |
+| Session row    | `bk-history-item`                        | History tab                                                                                                                             |
+| Shard card     | `bk-hub-card`                            | Shard Hub: name, state, actions; a dashed one is coming soon                                                                            |
+| Route toggle   | `bk-route` in a `role="radiogroup"`      | Auto, Ask, Search above the message box; arrow keys move; icons only below 300px                                                        |
+| Kind filter    | `bk-history-kind` (`aria-pressed`)       | History: All, Questions, Searches, Memories; wraps, never scrolls                                                                       |
+| Activity step  | `bk-step`                                | A step of an answer: kind, state, duration                                                                                              |
+| Checklist step | `bk-guide`                               | Onboarding: done, current, optional, skipped                                                                                            |
+| Agents strip   | `bk-agents-strip`                        | Assistant: running, queued and paused agents, up to three rows, each with named icon buttons; absent when nothing runs                  |
+| Agent card     | `bk-agent-card`                          | A run in the conversation: state, progress, steps, result; the state colors come from the theme's chart colors and the word says it too |
+| Empty state    | `bk-chat-empty`                          | A sentence, then suggestions that fill the box and never send                                                                           |
+| Banner         | `bk-error`, `bk-muted`                   | `role="alert"` for errors that need attention                                                                                           |
 
 Icons are Codicons (`codicon(name)`); no emoji is used as a control.
 
@@ -48,7 +53,7 @@ Rendered from the extension's own UI with sample data (see [Checking by hand](#c
 ## Accessibility
 
 - **Keyboard:** every control is a real `button`, `a`, field or has a role and a `tabindex`; tabs, the slash menu and prompt recall have arrow-key support. One focus ring (`:focus-visible`, 2 px `--bk-focus`) applies to all of them.
-- **Screen readers:** the conversation is `role="log"` with `aria-live="off"` (a streamed answer would otherwise be read word by word) and `aria-busy` while it writes. A visually hidden `role="status"` region announces the changes: answering, answer ready (with the number of sources), failed, stopped. Errors that block use `role="alert"`.
+- **Screen readers:** the conversation is `role="log"` with `aria-live="off"` (a streamed answer would otherwise be read word by word) and `aria-busy` while it writes. A visually hidden `role="status"` region announces the changes: answering, answer ready (with the number of sources), failed, stopped. The agents strip has a region of its own that says a run started, paused, resumed, finished, failed or stopped, once per burst and never per step. Errors that block use `role="alert"`.
 - **Motion:** `prefers-reduced-motion: reduce` stops transitions and spinners.
 - **Contrast:** high-contrast themes get borders on cards, buttons and suggestions (`--vscode-contrastBorder`) and a thicker active tab; forced-colors mode draws button borders.
 - **Layout:** the sidebar and the editor tab both work. Under 300 px wide the tabs keep their icons, buttons stack and indents shrink (`@container`); from 900 px wide the conversation keeps a readable line length.

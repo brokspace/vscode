@@ -6,11 +6,34 @@ import { AssistantIcon } from './assistanticon';
 import { ChatApp } from './chat';
 import { HistoryApp } from './history';
 import { codicon, type Host, t } from './host';
+import { HubApp } from './hub';
 import { SettingsApp } from './settings';
 
-type View = 'chat' | 'history' | 'settings' | 'diagnostics';
+type View = 'chat' | 'history' | 'hub' | 'settings' | 'diagnostics';
 
-const ORDER: View[] = ['chat', 'history', 'settings', 'diagnostics'];
+const ORDER: View[] = ['chat', 'history', 'hub', 'settings', 'diagnostics'];
+
+/**
+ * A tab that fails to draw (a manifest nobody vetted, say) says so in its own panel
+ * and leaves the other tabs alone, instead of blanking the whole side bar.
+ */
+class Contained extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
+    override state = { failed: false };
+
+    static getDerivedStateFromError(): { failed: boolean } {
+        return { failed: true };
+    }
+
+    override render(): React.ReactNode {
+        return this.state.failed ? (
+            <p className="bk-hub-note" role="alert">
+                {t('This tab could not be shown. Switch to another tab and back, or reload the window.')}
+            </p>
+        ) : (
+            this.props.children
+        );
+    }
+}
 
 /** The tab takes the focus: what had it is hidden with its panel. */
 function focusTab(id: View): void {
@@ -44,6 +67,10 @@ export function WorkspaceApp({ host }: { host: Host }): React.ReactElement {
         setView('history');
         focusTab('history');
     }, []);
+    const showHub = React.useCallback(() => {
+        setView('hub');
+        focusTab('hub');
+    }, []);
     React.useEffect(
         () =>
             host.on((msg) => {
@@ -51,6 +78,8 @@ export function WorkspaceApp({ host }: { host: Host }): React.ReactElement {
                     showChat();
                 } else if (msg.type === 'history/reveal') {
                     showHistory();
+                } else if (msg.type === 'hub/reveal') {
+                    showHub();
                 } else if (msg.type === 'show') {
                     // The page of the tab shows the section itself; this only picks the tab.
                     const next = isDiagnostics(msg.section, msg.options) ? 'diagnostics' : 'settings';
@@ -62,11 +91,12 @@ export function WorkspaceApp({ host }: { host: Host }): React.ReactElement {
                     focusTab(next);
                 }
             }),
-        [host, showChat, showHistory],
+        [host, showChat, showHistory, showHub],
     );
     const views: { id: View; label: string; icon: string }[] = [
         { id: 'chat', label: t('Assistant'), icon: 'assistant' },
         { id: 'history', label: t('History'), icon: 'history' },
+        { id: 'hub', label: t('Shard Hub'), icon: 'extensions' },
         { id: 'settings', label: t('Settings'), icon: 'settings-gear' },
         { id: 'diagnostics', label: t('Diagnostics'), icon: 'pulse' },
     ];
@@ -129,6 +159,17 @@ export function WorkspaceApp({ host }: { host: Host }): React.ReactElement {
                 hidden={view !== 'history'}
             >
                 <HistoryApp host={host} active={view === 'history'} onOpened={showChat} />
+            </section>
+            <section
+                id="bk-panel-hub"
+                role="tabpanel"
+                aria-labelledby="bk-tab-hub"
+                className="bk-workspace-panel bk-workspace-scroll"
+                hidden={view !== 'hub'}
+            >
+                <Contained>
+                    <HubApp host={host} active={view === 'hub'} />
+                </Contained>
             </section>
             <section
                 id="bk-panel-settings"

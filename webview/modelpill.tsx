@@ -1,6 +1,7 @@
 // Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 import * as React from 'react';
+import { providerKind } from '../src/core/models';
 import type { BrokConfig } from '../src/core/protocol';
 import type { SettingsSection } from '../src/webview-protocol';
 import { codicon, type Host, t } from './host';
@@ -64,15 +65,16 @@ export function ModelPill({
     const items: MenuItem[] = [
         ...providers.map(([name, provider]) => ({
             id: `p-${name}`,
-            label: provider.model,
-            hint: name,
+            // An agent CLI with its own default model has no model name: show the provider.
+            label: provider.model || name,
+            hint: provider.model ? name : providerKind(provider) === 'cli' ? t('CLI') : undefined,
             checked: name === config?.default,
             disabled: busy,
             run: () => choose(name),
         })),
         ...(!config && !failed ? [{ id: 'loading', label: t('Loading…'), disabled: true, run: () => undefined }] : []),
         ...(failed ? [{ id: 'failed', label: t('Could not read the models'), disabled: true, run: () => undefined }] : []),
-        { id: 'index', icon: 'search', label: t('Ask the index only, this once'), hint: '/search', divider: true, run: onIndexOnly },
+        { id: 'index', icon: 'search', label: t('Search the index only'), hint: t('No model'), divider: true, run: onIndexOnly },
         { id: 'manage', icon: 'settings-gear', label: t('Manage models…'), run: () => onOpenSettings('model') },
     ];
     return (

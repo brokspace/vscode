@@ -36,7 +36,7 @@ export interface BrokStatus {
     daemon?: { running: boolean };
     backends?: string[];
     embeddings?: { enabled: boolean; model: string; dimensions: number };
-    llm?: { provider: string; model?: string | null; base_url?: string | null };
+    llm?: StatusLlm;
     index?: IndexPartition[];
     shards?: ShardInfo[];
     links?: LinkStatus[];
@@ -175,6 +175,8 @@ export interface ShardManifest {
         network?: boolean;
         process?: string[];
         env?: string[];
+        /** Secrets of brok's local store the shard may read, once granted. */
+        secrets?: string[];
     };
     subscribes_to?: string[];
     publishes_to?: string[];
@@ -214,6 +216,12 @@ export interface SourceRef {
     start_line: number;
     end_line: number;
     symbol?: string;
+    /** What a search found there: the first line of the passage. Not part of brok's answers. */
+    excerpt?: string;
+    /** `memory` for a saved memory; other kinds of passage are code. */
+    kind?: string;
+    /** `@name` of the linked workspace a result comes from; absent for this workspace and for memories. */
+    partition?: string;
 }
 
 export interface ConversationTurn {
@@ -294,16 +302,65 @@ export interface BrokConfig {
     embeddings: { enabled: boolean; model: string; variant: string; dimensions: number; device: string; batch_size: number };
     search: { limit: number; cold_weight: number; link_weight: number };
     memory: { enabled: boolean; sessions: boolean; global: boolean };
-    llm: { default: string; providers: Record<string, LlmProvider> };
+    /** `fallback`: one provider, or several tried in order (brok#454). */
+    llm: { default: string; providers: Record<string, LlmProvider>; fallback?: string | string[]; roles?: Record<string, string> };
+    /** `skills.export`: Quick Skill folder per code agent (brok#444). */
+    skills?: { export?: Record<string, string> };
     [section: string]: unknown;
 }
 
+/** `llm` of `brok status --json`: `model` is empty for an agent CLI on its own default, null when no model resolves. */
+export interface StatusLlm {
+    provider: string;
+    model?: string | null;
+    base_url?: string | null;
+}
+
 export interface LlmProvider {
+    /** `cli`: an agent CLI brok starts (brok#441); absent: an OpenAI-compatible API. */
+    kind?: 'openai' | 'cli';
     base_url: string;
     model: string;
     api_key_env?: string;
     temperature?: number;
     max_tokens?: number;
+    /** `kind: cli`: `claude`, `codex`, `gemini` or `qwen`. */
+    command?: string;
+    /** `kind: cli`: absolute path of the executable when it is not on PATH. */
+    path?: string;
+}
+
+/** A line of `brok llm models --json` (brok#442). */
+export interface LlmCatalog {
+    id: string;
+    kind: 'api' | 'cli';
+    default: boolean;
+    model: string;
+    source: 'reported' | 'suggested';
+    models: string[];
+    error?: string;
+}
+
+/** A line of `brok llm check --json` (brok#442). */
+export interface LlmCheck {
+    id: string;
+    kind: 'api' | 'cli';
+    ok: boolean;
+    latency_ms?: number;
+    error?: string;
+    /** For an agent CLI: `login not verified`. */
+    note?: string;
+}
+
+/** An agent CLI on this machine (`brok setup llm --detect --json`, brok#441). */
+export interface DetectedCli {
+    id: string;
+    name: string;
+    path: string;
+    version?: string;
+    models?: string[];
+    login: 'ok' | 'needed' | 'unknown';
+    login_command: string;
 }
 
 export interface CommandResult {
@@ -311,3 +368,67 @@ export interface CommandResult {
     stdout: string;
     stderr: string;
 }
+
+/** One code agent in `brok setup agents --status --json` (brok#443). */
+export interface AgentStatus {
+    id: string;
+    name: string;
+    detected: boolean;
+    /** `null` when brok cannot tell: the agent keeps MCP servers in user settings (Codex). */
+    connected: boolean | null;
+    config_path: string | null;
+    mcp: boolean;
+    skills_dir: string | null;
+    skills: number;
+}
+
+/** What to do by hand, for an agent whose MCP servers live in user settings (Codex). */
+export interface AgentManual {
+    file: string;
+    snippet?: string;
+    remove?: string;
+}
+
+/** `brok setup agents --enable <id> --json`. */
+export interface AgentEnabled {
+    id: string;
+    status: AgentStatus | null;
+    manual: AgentManual | null;
+}
+
+/** `brok setup agents --disable <id> --json`. */
+export interface AgentDisabled {
+    id: string;
+    removed: { mcp: string | null; skills: number; skills_left: number };
+    manual: AgentManual | null;
+}
+
+/** An MCP server declared in one of the workspace's agent configs. */
+export interface DeclaredServer {
+    name: string;
+    source: string;
+    transport: string;
+    brok: boolean;
+    status: 'available' | 'missing' | 'unchecked' | 'unparsed' | string;
+}
+
+/** `brok mcp status --json`. */
+export interface McpServers {
+    brok: { startable: boolean; command: string; on_path: boolean; workspace: boolean; daemon: boolean };
+    servers: DeclaredServer[];
+}
+
+/** What one agent's folder received from `brok skill export --json`. */
+export interface ExportSummary {
+    agent: string;
+    dir: string;
+    shared_with?: string[];
+    exported: string[];
+    skipped: { skill: string; reason: string }[];
+    errors: { skill: string | null; error: string }[];
+}
+
+/** One line of `brok skill export --json`. */
+export type ExportEvent =
+    | { type: 'progress'; agent: string; skill: string; index: number; total: number }
+    | ({ type: 'summary' } & ExportSummary);

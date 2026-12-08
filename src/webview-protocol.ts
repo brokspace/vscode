@@ -7,10 +7,13 @@
  */
 
 import type { ActivityStep } from './core/activity';
+import type { AssistantAgents } from './core/assistant-agents';
+import type { Route } from './core/composer';
 import type { LevelState } from './core/levels';
 import type { Progress, StepId } from './core/onboarding';
 import type { TaskDetail } from './core/progress';
-import type { BrokInfo, BrokStatus, BugInput, Memory, SourceRef } from './core/protocol';
+import type { BrokInfo, BrokStatus, BugInput, ExportEvent, Memory, SourceRef } from './core/protocol';
+import type { RunRecord } from './core/runs';
 
 export type BrokspaceState =
     | { kind: 'loading' }
@@ -40,9 +43,9 @@ export type McpStatus =
     /** The folder is not ready for brok yet. */
     | 'waiting';
 
-export type Page = 'settings' | 'chat' | 'workspace';
+export type Page = 'settings' | 'chat' | 'workspace' | 'agents';
 
-export type SettingsSection = 'overview' | 'model' | 'search' | 'memory' | 'links' | 'agents' | 'diagnostics' | 'report';
+export type SettingsSection = 'overview' | 'model' | 'search' | 'memory' | 'links' | 'agents' | 'brokagents' | 'diagnostics' | 'report';
 
 /** Diagnostics holds the bug report: `report`, or a bug to fill in, opens it. */
 export function isDiagnostics(section: SettingsSection, options: ShowOptions = {}): boolean {
@@ -75,7 +78,7 @@ export interface ShowOptions {
 /** One piece of attached context as the composer shows it (never its content). */
 export interface ContextChip {
     id: string;
-    kind: 'file' | 'selection' | 'diagnostics' | 'diff';
+    kind: 'file' | 'selection' | 'diagnostics' | 'diff' | 'agents';
     label: string;
     persistent: boolean;
     chars: number;
@@ -86,18 +89,18 @@ export interface ContextChip {
     omitted: boolean;
 }
 
-export type ContextSource = 'file' | 'selection' | 'pick' | 'diagnostics' | 'tabs' | 'folder' | 'diff';
+export type ContextSource = 'file' | 'selection' | 'pick' | 'diagnostics' | 'tabs' | 'folder' | 'diff' | 'agents';
 
 /** One question of the chat panel and its answer. */
 export interface ChatTurn {
     id: string;
     question: string;
-    kind: 'ask' | 'review' | 'skill' | 'search' | 'remember' | 'level';
+    kind: 'ask' | 'review' | 'skill' | 'search' | 'remember' | 'level' | 'agent' | 'agents';
     answer: string;
     sources: SourceRef[];
     /** `provider/model` that answered. */
     model?: string;
-    /** The provider that was out of quota, when the fallback answered. */
+    /** The provider that did not answer, when a fallback answered. */
     fallbackFrom?: string;
     /** Answered from the local index (no LLM). */
     local?: boolean;
@@ -106,22 +109,56 @@ export interface ChatTurn {
     error?: string;
     /** What was attached to this question. */
     context?: string[];
+    /** The Assistant chose between searching and asking, and the other choice was open to it: the turn offers it. */
+    auto?: boolean;
     /** What the assistant did to answer: the steps of this turn. */
     steps?: ActivityStep[];
+    /** Brok Agents runs this turn follows (`/agent`, `/agents`): drawn live while the run is known, `answer` otherwise. */
+    agents?: { ids: string[] };
+}
+
+/** What the Brok Agents page draws: the runs and what limits them. */
+export interface AgentsView {
+    runs: RunRecord[];
+    /** `agents.max_concurrent`: runs that work at once; the rest wait. */
+    limit: number;
+    /** Following the bus: false while brok is stopped. */
+    connected: boolean;
+    /** Why no agent can start now, in words; absent when one can. */
+    unavailable?: string;
+    /** `unavailable` is only that brok is stopped: the page offers to start it. */
+    canStart?: boolean;
+    /** Entries of `llm.providers` a run can ask. */
+    providers: string[];
+    /** The provider a run uses when none is chosen. */
+    defaultProvider: string;
+    /** The default model chosen in Settings, when it is one of `providers`. */
+    chosenProvider: string;
 }
 
 export type HostMessage =
+    | { type: 'agents/state'; view: AgentsView }
+    /** The named runs, for the Assistant: the strip above the message box and the runs in the conversation. */
+    | { type: 'assistant/agents'; agents: AssistantAgents }
+    /** Select this run (when given) and, with `form`, open the New agent form. */
+    | { type: 'agents/show'; run?: string; form?: boolean }
     | { type: 'state'; state: BrokspaceState; root?: string }
     | { type: 'memories'; memories: Memory[]; loaded: boolean; error?: string }
     | { type: 'rpc'; id: number; result?: unknown; error?: string }
     | { type: 'show'; section: SettingsSection; options: ShowOptions }
+    /** A line of `brok skill export --json`, while the settings page exports. */
+    | { type: 'agents/export'; event: ExportEvent }
     | { type: 'context/state'; items: ContextChip[]; limit: number }
     | { type: 'editor/state'; file?: string; selection: boolean; sendWith: 'enter' | 'ctrlEnter' }
     | { type: 'chat/state'; turns: ChatTurn[] }
     /** A command or shortcut asked for the chat: the sidebar leaves other tabs and focuses the message box. */
     | { type: 'chat/reveal' }
+    /** A command asked for the message box: on `route`, with `draft` typed in. The sidebar shows the Assistant. */
+    | { type: 'composer/set'; route: Route; draft?: string }
     /** A command or the editor chat asked for the saved sessions: the sidebar shows its History tab. */
     | { type: 'history/reveal' }
+    /** A command asked for the Shard Hub: the sidebar shows its tab. */
+    | { type: 'hub/reveal' }
     | { type: 'chat/turn'; turn: ChatTurn }
     | { type: 'chat/progress'; id: string; text: string }
     | { type: 'chat/chunk'; id: string; text: string }
@@ -140,7 +177,8 @@ export type WebviewMessage =
     | { type: 'open'; path: string; line?: number; endLine?: number }
     | { type: 'openFile'; path: string }
     | { type: 'openExternal'; url: string }
-    | { type: 'chat/send'; text: string }
+    /** `route`: what to do with text that is no slash command (the Assistant decides when absent). */
+    | { type: 'chat/send'; text: string; route?: Route }
     | { type: 'context/add'; source: ContextSource }
     | { type: 'context/remove'; id: string }
     | { type: 'context/pin'; id: string }

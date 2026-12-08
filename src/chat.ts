@@ -3,9 +3,10 @@
 import * as crypto from 'node:crypto';
 import * as vscode from 'vscode';
 import { CancelledError, message } from './core/brok';
+import { llmName } from './core/models';
 import { resolveHitPath } from './core/paths';
 import type { AnswerDone, AnswerRequest, ConversationTurn, SearchHit, SourceRef } from './core/protocol';
-import { cite, lastCause, llmUnavailable, parseRequest, type SessionTurn } from './core/text';
+import { cite, firstLine, lastCause, llmUnavailable, oneLine, parseRequest, type SessionTurn } from './core/text';
 import type { MemoryStore } from './memory';
 import type { BrokspaceModel } from './model';
 
@@ -41,7 +42,7 @@ export async function answer(
     if (!root || !model.ready) {
         throw new Error(t('Set up Brokspace in this folder first: Brokspace: Set Up Workspace.'));
     }
-    if (request.kind === 'ask' && !model.ready.status.llm?.model) {
+    if (request.kind === 'ask' && !llmName(model.ready.status.llm)) {
         return answerLocally(model, root, request.prompt, sink);
     }
     sink.progress(progressText(request));
@@ -79,7 +80,15 @@ async function answerLocally(model: BrokspaceModel, root: string, prompt: string
 }
 
 export function sourceOf(hit: SearchHit): SourceRef {
-    return { path: hit.path, start_line: hit.start_line, end_line: hit.end_line, symbol: hit.symbol ?? undefined };
+    return {
+        path: hit.path,
+        start_line: hit.start_line,
+        end_line: hit.end_line,
+        symbol: hit.symbol ?? undefined,
+        excerpt: oneLine(firstLine(hit.content ?? ''), 160) || undefined,
+        kind: hit.kind === 'memory' ? 'memory' : undefined,
+        partition: hit.kind !== 'memory' && hit.partition?.startsWith('@') ? hit.partition : undefined,
+    };
 }
 
 function progressText(request: AnswerRequest): string {

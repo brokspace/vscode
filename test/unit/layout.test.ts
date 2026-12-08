@@ -98,8 +98,8 @@ describe('where the views are', () => {
                     fs.readFileSync(path.join(folder, name), 'utf8').match(/brokspace\.\w+\.focus|workbench\.view\.extension\.[\w-]+/g) ??
                     [],
             );
-        // The header revamp left these two; a new one must be added here so it is checked on purpose.
-        assert.deepEqual([...new Set(sent)].sort(), ['brokspace.shards.focus', 'workbench.view.extension.brokspace']);
+        // The header revamp left this one; a new one must be added here so it is checked on purpose.
+        assert.deepEqual([...new Set(sent)].sort(), ['workbench.view.extension.brokspace']);
         for (const command of sent) {
             assert.equal(localCommand(command, true), command);
             const older = localCommand(command, false);

@@ -1,6 +1,10 @@
 // Brokspace for VS Code. SPDX-License-Identifier: MIT
 
-/** The chat composer's pure logic: slash-command matching, local commands and input history. */
+/** The chat composer's pure logic: slash-command matching, local commands, routes and input history. */
+
+import { parseAgentCommand } from './assistant-agents';
+import { parseLevelCommand } from './levels';
+import { parseRequest } from './text';
 
 export interface SlashEntry {
     /** What the composer gets when the entry is chosen (a trailing space when arguments follow). */
@@ -46,6 +50,7 @@ export type SuggestionNote =
     | 'no-command'
     | 'no-source'
     | 'no-skill'
+    | 'agent-task'
     | 'skills-loading'
     | 'skills-failed'
     | 'words'
@@ -96,6 +101,23 @@ export function suggestionNote({ draft, commands, matches, skills, skillsFailed 
         }
         return matches ? undefined : 'no-skill';
     }
+    if (typed.startsWith('/agent ')) {
+        // `/agent +skill +skill task`: Quick Skills first, then what the agent should do.
+        const rest = draft.slice('/agent '.length);
+        if (!/^(?:\+\S+ )*(?:\+\S*)?$/.test(rest)) {
+            return undefined;
+        }
+        if (!rest.includes('+')) {
+            return 'agent-task';
+        }
+        if (skillsFailed) {
+            return 'skills-failed';
+        }
+        if (!skills) {
+            return 'skills-loading';
+        }
+        return matches ? undefined : 'no-skill';
+    }
     const waiting: [string, SuggestionNote][] = [
         ['/search ', 'words'],
         ['/remember ', 'text'],
@@ -109,4 +131,54 @@ export function suggestionNote({ draft, commands, matches, skills, skillsFailed 
         return undefined;
     }
     return commands.some((command) => command.insert.trimEnd().toLowerCase() === typed) ? undefined : 'no-command';
+}
+
+/**
+ * What one message box does with a message: `auto` lets the Assistant decide,
+ * `ask` answers with your LLM from the index, `search` only lists what the
+ * index finds, without the LLM.
+ */
+export type Route = 'auto' | 'ask' | 'search';
+
+export const ROUTES: readonly Route[] = ['auto', 'ask', 'search'];
+
+export function isRoute(value: unknown): value is Route {
+    return typeof value === 'string' && (ROUTES as readonly string[]).includes(value);
+}
+
+/** Words that open a question or a request for an explanation, in English and Portuguese. */
+const ASKING =
+    /^(how|what|whats|why|where|when|who|whom|whose|which|can|could|should|would|will|does|do|did|is|are|was|were|has|have|explain|describe|summari[sz]e|tell|walk|help|give|write|list|compare|suggest|show me|como|o que|que|por ?que|onde|quando|quem|qual|quais|quanto|quantos|posso|pode|devo|existe|explique|descreva|resuma|liste|compare|mostre|me diga|me explique|ajude)(?=$|[\s,:'’])/iu;
+
+/**
+ * Where an Assistant message goes when the person left the choice to it: a
+ * question (a question mark, a question word, or a sentence of five words or
+ * more) is answered by the LLM; a few words, or a single word such as an
+ * identifier or a file name, are looked up in the index. Without an LLM there
+ * is nothing to answer with, so it searches.
+ */
+export function chooseRoute(text: string, llm: boolean): 'ask' | 'search' {
+    const clean = text.trim();
+    if (!clean || !llm) {
+        return 'search';
+    }
+    if (clean.includes('\n') || clean.includes('?')) {
+        return 'ask';
+    }
+    const words = clean.split(/\s+/);
+    // One word is a name to look up (`list.append`, `tell.py`, `help`), never a question: it is tested before the question words.
+    if (words.length === 1) {
+        return 'search';
+    }
+    return ASKING.test(clean) || words.length > 4 ? 'ask' : 'search';
+}
+
+/** Whether a message is one of the slash commands (`/review`, `/skill`, `/search`, `/remember`, `/level`, `/agent`, `/agents`), which no route changes. */
+export function isCommand(text: string): boolean {
+    return (
+        parseLocalCommand(text) !== undefined ||
+        parseLevelCommand(text) !== undefined ||
+        parseAgentCommand(text) !== undefined ||
+        parseRequest(text).kind !== 'ask'
+    );
 }

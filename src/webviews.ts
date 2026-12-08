@@ -6,30 +6,40 @@ import * as vscode from 'vscode';
 import { type Answered, type AnswerSink, answer, sourceOf } from './chat';
 import * as attach from './context';
 import { Activity, ApprovalGate } from './core/activity';
-import { message } from './core/brok';
-import { type LocalCommand, parseLocalCommand } from './core/composer';
+import { destinationValue } from './core/agents';
+import {
+    type AgentCommand,
+    agentsItem,
+    agentUsage,
+    assistantAgents,
+    boundedResult,
+    briefOf,
+    doingText,
+    matchRuns,
+    parseAgentCommand,
+    uniqueName,
+    visible,
+} from './core/assistant-agents';
+import { CancelledError, message } from './core/brok';
+import { chooseRoute, isCommand, isRoute, type LocalCommand, parseLocalCommand, type Route } from './core/composer';
 import { type ContextItem, chipOf, contextTurns, MAX_TOTAL_CHARS, withinBudget } from './core/context';
+import { entryText, groupHistory, isHistoryKind } from './core/history';
+import { Latest } from './core/latest';
 import { hasSecondarySidebar, localCommand, openChatCommands, runFirst } from './core/layout';
 import { type Collaboration, type Flavor, levelLabel, parseLevelCommand } from './core/levels';
 import { declaredInWorkspace, mcpStatus } from './core/mcp';
+import { cliNameTaken, isAgentCli, knownCliPath, llmName, loginCommand } from './core/models';
 import { emptyProgress, type Progress, readProgress } from './core/onboarding';
 import type { BugInput, LinkInput } from './core/protocol';
-import {
-    markInterrupted,
-    readHistory,
-    remove,
-    rename,
-    type StoredSession,
-    search,
-    summarize,
-    titleFrom,
-    upsert,
-    writeHistory,
-} from './core/sessions';
+import { isActive, suggestName as suggestAgentName } from './core/runs';
+import { markInterrupted, readHistory, remove, rename, type StoredSession, titleFrom, upsert, writeHistory } from './core/sessions';
+import { previewShard } from './core/shard-folder';
+import { enabledKey, isBuiltin } from './core/shards';
 import { cite, parseRequest, type SessionTurn } from './core/text';
 import { chooseLevel, currentLevel, levelSupport, upgradeHint } from './levels';
 import type { MemoryStore } from './memory';
 import type { BrokspaceModel } from './model';
+import type { AgentRuns } from './runs';
 import { openHit } from './search';
 import type {
     Busy,
@@ -44,11 +54,22 @@ import type {
 } from './webview-protocol';
 
 const t = vscode.l10n.t;
+/** Agent CLI executables the user picked in the file dialog: the only ones a webview may name. */
+const chosenClis = new Set<string>();
+/** One login terminal per provider: a second click shows it instead of opening another. */
+const loginTerminals = new Map<string, vscode.Terminal>();
+/** Results a search in the Assistant lists (the quick pick it replaced showed 20). */
+const SEARCH_LIMIT = 20;
 
 const HISTORY_KEY = 'brokspace.chat.history';
 const ONBOARDING_KEY = 'brokspace.onboarding';
 /** Read once, in any folder: opening a folder must not start the checklist over. */
 const ACKNOWLEDGED_KEY = 'brokspace.acknowledged';
+
+/** The VS Code settings of Brok Agents the Settings page may read and change. */
+function isAgentSetting(key: string): key is 'notifications.steps' | 'agents.provider' {
+    return key === 'notifications.steps' || key === 'agents.provider';
+}
 
 /** Shared by both webviews: RPC with brok, commands, opening files and links. */
 abstract class BrokspaceWebview implements vscode.Disposable {
@@ -104,7 +125,7 @@ abstract class BrokspaceWebview implements vscode.Disposable {
     protected attach(webview: vscode.Webview, onDispose: (listener: () => void) => vscode.Disposable, page: Page = this.page): void {
         this.webviews.add(webview);
         webview.html = html(webview, this.context.extensionUri, page);
-        webview.onDidReceiveMessage((msg: WebviewMessage) => this.onMessage(msg), undefined, this.disposables);
+        webview.onDidReceiveMessage((msg: WebviewMessage) => this.onMessage(msg, webview), undefined, this.disposables);
         onDispose(() => this.webviews.delete(webview));
     }
 
@@ -122,12 +143,12 @@ abstract class BrokspaceWebview implements vscode.Disposable {
         this.post({ type: 'memories', memories: this.memory.memories, loaded: this.memory.isLoaded, error: this.memory.error });
     }
 
-    protected async onMessage(msg: WebviewMessage): Promise<void> {
+    protected async onMessage(msg: WebviewMessage, from?: vscode.Webview): Promise<void> {
         switch (msg.type) {
             case 'ready':
                 this.postState();
                 this.postMemories();
-                this.onReady();
+                this.onReady(from);
                 return;
             case 'rpc':
                 try {
@@ -155,7 +176,7 @@ abstract class BrokspaceWebview implements vscode.Disposable {
         }
     }
 
-    protected onReady(): void {}
+    protected onReady(_from?: vscode.Webview): void {}
 
     protected onOtherMessage(_msg: WebviewMessage): void {}
 
@@ -186,6 +207,12 @@ abstract class BrokspaceWebview implements vscode.Disposable {
     protected async call(method: string, params: unknown[]): Promise<unknown> {
         const brok = this.model.brok;
         const root = this.model.root ?? '';
+        // Agent configs and Quick Skills are written in the workspace; never in the host's cwd.
+        const needsRoot = () => {
+            if (!root) {
+                throw new Error(t('Open a folder first.'));
+            }
+        };
         switch (method) {
             case 'mcpStatus':
                 return mcpStatus({
@@ -199,6 +226,160 @@ abstract class BrokspaceWebview implements vscode.Disposable {
                 });
             case 'skills':
                 return root ? brok.skills(root) : [];
+            case 'agentStatus':
+                needsRoot();
+                return brok.agentStatus(root);
+            case 'enableAgent':
+                needsRoot();
+                return brok.enableAgent(root, params[0] as string);
+            case 'disableAgent':
+                needsRoot();
+                return brok.disableAgent(root, params[0] as string);
+            case 'mcpServers':
+                needsRoot();
+                return brok.mcpServers(root);
+            case 'exportSkills':
+                needsRoot();
+                return brok.exportSkills(root, params[0] === true, (event) => this.post({ type: 'agents/export', event }));
+            case 'chooseExportFolder': {
+                const picked = await vscode.window.showOpenDialog({
+                    canSelectFolders: true,
+                    canSelectFiles: false,
+                    defaultUri: root ? vscode.Uri.file(root) : undefined,
+                    openLabel: t('Choose'),
+                });
+                return picked?.[0] ? destinationValue(root, picked[0].fsPath) : undefined;
+            }
+            case 'llmModels':
+                needsRoot();
+                return brok.llmModels(root, params[0] as string | undefined);
+            case 'takesShardRoles':
+                needsRoot();
+                return brok.takesShardRoles(root);
+            case 'llmCheck':
+                needsRoot();
+                return brok.llmCheck(root);
+            case 'detectClis': {
+                needsRoot();
+                const location = params[0] as string | undefined;
+                if (location && !knownCliPath(location, chosenClis, await brok.config(root))) {
+                    throw new Error(t('Choose the executable with the file picker.'));
+                }
+                return brok.detectClis(root, location);
+            }
+            case 'addCli': {
+                needsRoot();
+                const [command, location, makeDefault, model] = params as [string, string | undefined, boolean, string | undefined];
+                if (!isAgentCli(command)) {
+                    throw new Error(t('{0} is not an agent CLI brok knows.', String(command)));
+                }
+                // Read now, not as the page last saw it: brok.yml can change while the page is open.
+                const config = await brok.config(root);
+                if (cliNameTaken(config, command)) {
+                    throw new Error(t('A model named {0} already exists: remove or rename it first.', command));
+                }
+                if (location && !knownCliPath(location, chosenClis, config)) {
+                    throw new Error(t('Choose the executable with the file picker.'));
+                }
+                return brok.addCli(root, command, location, makeDefault === true, typeof model === 'string' ? model.trim() : '');
+            }
+            case 'chooseCli': {
+                const picked = await vscode.window.showOpenDialog({
+                    canSelectFolders: false,
+                    canSelectFiles: true,
+                    openLabel: t('Choose'),
+                });
+                const location = picked?.[0]?.fsPath;
+                if (location) {
+                    chosenClis.add(location);
+                }
+                return location;
+            }
+            case 'cliLogin': {
+                // The CLI's own login flow, in a terminal: brok and the extension never see the credentials.
+                // The webview names a configured provider; what runs comes from the configuration and a fixed table.
+                needsRoot();
+                const login = loginCommand(await brok.config(root), String(params[0]));
+                if (!login) {
+                    throw new Error(t('{0} is not an agent CLI provider.', String(params[0])));
+                }
+                const open = loginTerminals.get(login.provider);
+                if (open && open.exitStatus === undefined) {
+                    open.show();
+                    return undefined;
+                }
+                const located = login.pinned
+                    ? ((await brok.detectClis(root, login.program)).find((d) =>
+                          path.normalize(d.path).startsWith(path.normalize(login.program)),
+                      )?.path ?? login.program)
+                    : login.program;
+                // No shell is involved: nothing is parsed or quoted. A Windows npm shim is a .cmd file, which cmd.exe starts.
+                const shim = process.platform === 'win32' && !/\.exe$/i.test(located);
+                const terminal = vscode.window.createTerminal({
+                    name: t('{0} login', login.provider),
+                    shellPath: shim ? (process.env.ComSpec ?? 'cmd.exe') : located,
+                    shellArgs: shim ? ['/d', '/c', located, ...login.args] : login.args,
+                });
+                loginTerminals.set(login.provider, terminal);
+                terminal.show();
+                return undefined;
+            }
+            case 'shardInfo':
+                needsRoot();
+                return brok.shardInfo(root, params[0] as string);
+            case 'previewShard':
+                return previewShard(root, params[0] as string);
+            case 'chooseShardFolder': {
+                const picked = await vscode.window.showOpenDialog({
+                    canSelectFolders: true,
+                    canSelectFiles: false,
+                    defaultUri: root ? vscode.Uri.file(root) : undefined,
+                    openLabel: t('Choose'),
+                });
+                return picked?.[0]?.fsPath;
+            }
+            // The commands ask first, and show brok's output; they say whether it was done.
+            case 'installShard':
+                needsRoot();
+                return vscode.commands.executeCommand('brokspace.installShard', params[0]);
+            case 'removeShard':
+                needsRoot();
+                return vscode.commands.executeCommand('brokspace.removeShard', params[0]);
+            case 'setShardEnabled': {
+                needsRoot();
+                const [name, enabled] = params as [string, boolean];
+                // The shard that ships with brok runs the agent: switching it off is asked first.
+                const builtin = this.model.ready?.status.shards?.find((shard) => shard.name === name);
+                if (!enabled && builtin && isBuiltin(builtin)) {
+                    const disable = t('Disable');
+                    const answer = await vscode.window.showWarningMessage(
+                        t('Disable {0}? It ships with brok, and the agent features of Brokspace depend on it.', name),
+                        { modal: true },
+                        disable,
+                    );
+                    if (answer !== disable) {
+                        return false;
+                    }
+                }
+                await brok.setConfig(root, enabledKey(name), enabled);
+                await this.model.refresh();
+                return true;
+            }
+            case 'brokSetting': {
+                const key = String(params[0]);
+                if (!isAgentSetting(key)) {
+                    throw new Error(`unknown setting ${key}`);
+                }
+                return vscode.workspace.getConfiguration('brokspace').get<string>(key, key === 'agents.provider' ? '' : 'failures');
+            }
+            case 'setBrokSetting': {
+                const [key, value] = params as [string, string];
+                if (!isAgentSetting(key) || (key === 'notifications.steps' && !['off', 'failures', 'all'].includes(value))) {
+                    throw new Error(`unknown setting ${key}`);
+                }
+                await vscode.workspace.getConfiguration('brokspace').update(key, value, vscode.ConfigurationTarget.Global);
+                return undefined;
+            }
             case 'config':
                 return brok.config(root);
             case 'setConfig':
@@ -277,6 +458,103 @@ export class SettingsPanel extends BrokspaceWebview {
     }
 }
 
+/** Brok Agents: run, monitor and manage agents, in an editor tab. */
+export class AgentsPanel extends BrokspaceWebview {
+    protected pending: { run?: string; form?: boolean } | undefined;
+    protected providers: { names: string[]; fallback: string } = { names: [], fallback: '' };
+
+    constructor(
+        context: vscode.ExtensionContext,
+        model: BrokspaceModel,
+        memory: MemoryStore,
+        protected readonly runs: AgentRuns,
+    ) {
+        super(context, model, memory, 'agents', t('Brok Agents'));
+        this.disposables.push(
+            runs.onDidChange(() => this.postAgents()),
+            model.onDidChange(() => void this.loadProviders()),
+            vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration('brokspace.agents') && this.postAgents()),
+        );
+    }
+
+    /** Opens the page; `run` selects a run, `form` opens the New agent form. */
+    show(run?: string, form = false): void {
+        const fresh = !this.panel;
+        this.reveal(vscode.ViewColumn.Active);
+        if (fresh) {
+            this.pending = { run, form };
+        } else {
+            this.post({ type: 'agents/show', run, form });
+        }
+    }
+
+    protected override onReady(): void {
+        void this.loadProviders();
+        this.postAgents();
+        if (this.pending) {
+            this.post({ type: 'agents/show', ...this.pending });
+            this.pending = undefined;
+        }
+    }
+
+    protected async loadProviders(): Promise<void> {
+        const root = this.model.ready ? this.model.root : undefined;
+        if (!root) {
+            return;
+        }
+        try {
+            const config = await this.model.brok.config(root);
+            this.providers = { names: Object.keys(config.llm.providers ?? {}), fallback: config.llm.default };
+            this.postAgents();
+        } catch {
+            // The form offers the default model only.
+        }
+    }
+
+    protected postAgents(): void {
+        const chosen = vscode.workspace.getConfiguration('brokspace').get<string>('agents.provider', '');
+        this.post({
+            type: 'agents/state',
+            view: {
+                runs: this.runs.runs(),
+                limit: this.runs.limit,
+                connected: this.runs.connected,
+                unavailable: this.runs.unavailable(),
+                canStart: this.runs.stopped() || undefined,
+                providers: this.providers.names,
+                defaultProvider: this.providers.fallback,
+                chosenProvider: this.providers.names.includes(chosen) ? chosen : '',
+            },
+        });
+    }
+
+    protected override async call(method: string, params: unknown[]): Promise<unknown> {
+        switch (method) {
+            case 'agentsStart': {
+                const request = params[0] as { name: string; prompt: string; skills: string[]; provider?: string };
+                return this.runs.start({
+                    name: String(request.name ?? ''),
+                    prompt: String(request.prompt ?? ''),
+                    skills: Array.isArray(request.skills) ? request.skills.map(String) : [],
+                    provider: request.provider ? String(request.provider) : undefined,
+                });
+            }
+            case 'agentsControl': {
+                const [action, id] = params as [string, string];
+                if (action !== 'pause' && action !== 'resume' && action !== 'stop') {
+                    throw new Error(`unknown action ${action}`);
+                }
+                return this.runs.control(action, String(id));
+            }
+            case 'agentsClear':
+                this.runs.clearEnded();
+                return undefined;
+            default:
+                return super.call(method, params);
+        }
+    }
+}
+
 /**
  * The Brokspace chat, in an editor tab next to the code: works in every
  * editor (VS Code, Cursor, Windsurf), with or without VS Code's chat.
@@ -286,7 +564,12 @@ export class ChatPanel extends BrokspaceWebview {
     protected sessionId: string = crypto.randomUUID();
     protected running: vscode.CancellationTokenSource | undefined;
 
-    constructor(context: vscode.ExtensionContext, model: BrokspaceModel, memory: MemoryStore) {
+    constructor(
+        context: vscode.ExtensionContext,
+        model: BrokspaceModel,
+        memory: MemoryStore,
+        protected readonly runs: AgentRuns,
+    ) {
         super(context, model, memory, 'chat', t('Brokspace Assistant'));
         this.history = readHistory(context.workspaceState.get(HISTORY_KEY));
         this.progress = readProgress(context.workspaceState.get(ONBOARDING_KEY));
@@ -298,7 +581,28 @@ export class ChatPanel extends BrokspaceWebview {
             vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration('brokspace.mcp') && this.postOnboarding()),
             // A new brok, a folder set up, or `brok level set` in a terminal: the level menu follows.
             model.onDidChange(() => void this.postLevel()),
+            // The named runs, from the table Brok Agents keeps: the strip and the runs in the conversation follow them.
+            runs.onDidChange(() => this.postAgents()),
+            model.onDidChange(() => this.postAgents()),
         );
+    }
+
+    /** What was last sent, so that a burst of answer chunks (which the chat does not show) sends nothing. */
+    protected lastAgents = '';
+
+    /** The named runs for the Assistant; `force` for a page that just opened. */
+    protected postAgents(force = false): void {
+        const agents = assistantAgents(this.runs.runs(), {
+            limit: this.runs.limit,
+            connected: this.runs.connected,
+            unavailable: this.runs.unavailable(),
+            canStart: this.runs.stopped() || undefined,
+        });
+        const key = JSON.stringify(agents);
+        if (force || key !== this.lastAgents) {
+            this.lastAgents = key;
+            this.post({ type: 'assistant/agents', agents });
+        }
     }
 
     /** `/level` in this conversation: passed to `brok ask` and `brok skill run` until `/level default` or a new chat. */
@@ -457,7 +761,7 @@ export class ChatPanel extends BrokspaceWebview {
         }
         const session: StoredSession = {
             id,
-            title: titleFrom(turns[0].question),
+            title: titleFrom(entryText(turns[0])),
             updatedAt: Date.now(),
             turns: structuredClone(turns),
         };
@@ -485,6 +789,31 @@ export class ChatPanel extends BrokspaceWebview {
 
     protected override async call(method: string, params: unknown[]): Promise<unknown> {
         switch (method) {
+            case 'agentsControl': {
+                const [action, id] = params as [string, string];
+                if (action !== 'pause' && action !== 'resume' && action !== 'stop') {
+                    throw new Error(`unknown action ${action}`);
+                }
+                const run = this.runs.table.get(String(id));
+                if (action === 'stop') {
+                    // It ends at once, and a stopped run cannot be continued: asked first.
+                    const stop = t('Stop');
+                    const choice = await vscode.window.showWarningMessage(
+                        t('Stop {0}? It ends at once; what it wrote so far stays in Brok Agents.', run?.name ?? ''),
+                        { modal: true },
+                        stop,
+                    );
+                    if (choice !== stop) {
+                        return false;
+                    }
+                }
+                await this.runs.control(action, String(id));
+                return true;
+            }
+            case 'agentResult': {
+                const run = this.runs.table.get(String(params[0]));
+                return run ? boundedResult(run.answer) : { text: '', truncated: false };
+            }
             case 'levelList': {
                 const support = await levelSupport(this.model);
                 return support === 'none' ? { levels: [], focuses: [] } : this.model.brok.levelList(this.model.root ?? '', support);
@@ -494,8 +823,11 @@ export class ChatPanel extends BrokspaceWebview {
             case 'sessions':
                 return {
                     enabled: this.memory.sessionsEnabled,
-                    total: this.history.length,
-                    sessions: search(this.history, (params[0] as string | undefined) ?? '').map(summarize),
+                    ...groupHistory(
+                        this.history,
+                        (params[0] as string | undefined) ?? '',
+                        isHistoryKind(params[1]) ? params[1] : undefined,
+                    ),
                 };
             case 'openSession': {
                 const session = this.history.find((item) => item.id === params[0]);
@@ -517,7 +849,7 @@ export class ChatPanel extends BrokspaceWebview {
             }
             case 'renameSession': {
                 const session = this.history.find((item) => item.id === params[0]);
-                const title = session && (await vscode.window.showInputBox({ prompt: t('Rename the conversation'), value: session.title }));
+                const title = session && (await vscode.window.showInputBox({ prompt: t('Rename the session'), value: session.title }));
                 if (!session || title === undefined) {
                     return false;
                 }
@@ -527,11 +859,8 @@ export class ChatPanel extends BrokspaceWebview {
             case 'deleteSession': {
                 const action = t('Delete');
                 if (
-                    (await vscode.window.showWarningMessage(
-                        t('Delete this conversation? This cannot be undone.'),
-                        { modal: true },
-                        action,
-                    )) !== action
+                    (await vscode.window.showWarningMessage(t('Delete this session? This cannot be undone.'), { modal: true }, action)) !==
+                    action
                 ) {
                     return false;
                 }
@@ -546,7 +875,7 @@ export class ChatPanel extends BrokspaceWebview {
                 const action = t('Delete all');
                 if (
                     (await vscode.window.showWarningMessage(
-                        t('Delete all saved conversations of this workspace? This cannot be undone.'),
+                        t('Delete all the history of this workspace? This cannot be undone.'),
                         { modal: true },
                         action,
                     )) !== action
@@ -623,10 +952,11 @@ export class ChatPanel extends BrokspaceWebview {
 
     /**
      * Opens the chat in the side bar (the Secondary Side Bar from VS Code 1.106,
-     * the Activity Bar before); `prompt` is sent right away. An editor that can
-     * show neither gets the chat in an editor tab.
+     * the Activity Bar before); `prompt` is sent right away, by `route` (the
+     * Assistant decides without one). An editor that can show neither gets the
+     * chat in an editor tab.
      */
-    show(prompt?: string): void {
+    show(prompt?: string, route?: Route): void {
         const commands = openChatCommands(hasSecondarySidebar(vscode.version));
         void runFirst(commands, (command) => vscode.commands.executeCommand(command)).then((opened) => {
             if (opened) {
@@ -636,7 +966,26 @@ export class ChatPanel extends BrokspaceWebview {
                 this.reveal(vscode.ViewColumn.Beside);
             }
         });
-        this.sendPrompt(prompt);
+        this.sendPrompt(prompt, route);
+    }
+
+    /**
+     * Opens the Assistant with its message box set to `route` and `draft` typed
+     * in, for the person to finish and send (**Brokspace: Search the Workspace**
+     * and **Ask Brokspace**).
+     */
+    compose(route: Route, draft?: string): void {
+        const commands = openChatCommands(hasSecondarySidebar(vscode.version));
+        const msg: HostMessage = { type: 'composer/set', route, draft };
+        void runFirst(commands, (command) => vscode.commands.executeCommand(command)).then((opened) => {
+            if (opened) {
+                this.toSidebar({ type: 'chat/reveal' });
+                this.toSidebar(msg);
+            } else {
+                this.reveal(vscode.ViewColumn.Beside);
+                this.toPanel(msg);
+            }
+        });
     }
 
     /** Opens the sidebar on its History tab: the saved sessions of this workspace. */
@@ -651,10 +1000,22 @@ export class ChatPanel extends BrokspaceWebview {
         });
     }
 
+    /** Opens the sidebar on its Shard Hub tab. An editor with no side bar gets the Shards view. */
+    showShardHub(): void {
+        const commands = openChatCommands(hasSecondarySidebar(vscode.version));
+        void runFirst(commands, (command) => vscode.commands.executeCommand(command)).then((opened) => {
+            if (opened) {
+                this.toSidebar({ type: 'hub/reveal' });
+            } else {
+                void vscode.commands.executeCommand('brokspace.shards.focus');
+            }
+        });
+    }
+
     /** History for editors with no side bar: a quick pick of the saved sessions, opened in an editor tab. */
     private async pickSession(): Promise<void> {
         if (!this.history.length) {
-            void vscode.window.showInformationMessage(t('No saved conversations in this workspace yet.'));
+            void vscode.window.showInformationMessage(t('No history in this workspace yet.'));
             return;
         }
         const picked = await vscode.window.showQuickPick(
@@ -663,11 +1024,28 @@ export class ChatPanel extends BrokspaceWebview {
                 description: new Date(session.updatedAt).toLocaleString(),
                 id: session.id,
             })),
-            { placeHolder: t('Open a saved conversation') },
+            { placeHolder: t('Open a session from the history') },
         );
         if (picked) {
             await this.call('openSession', [picked.id]);
             this.reveal(vscode.ViewColumn.Beside);
+        }
+    }
+
+    /** The pages that have posted `ready`; what an editor tab is asked before that waits in `pendingFor`. */
+    private readonly loaded = new WeakSet<vscode.Webview>();
+    private readonly pendingFor = new WeakMap<vscode.Webview, HostMessage[]>();
+
+    /** Sends `msg` to the editor tab once its page has loaded. */
+    private toPanel(msg: HostMessage): void {
+        const webview = this.panel?.webview;
+        if (!webview) {
+            return;
+        }
+        if (this.loaded.has(webview)) {
+            void webview.postMessage(msg);
+        } else {
+            this.pendingFor.set(webview, [...(this.pendingFor.get(webview) ?? []), msg]);
         }
     }
 
@@ -677,20 +1055,28 @@ export class ChatPanel extends BrokspaceWebview {
         this.sendPrompt(prompt);
     }
 
-    private sendPrompt(prompt?: string): void {
+    private sendPrompt(prompt?: string, route?: Route): void {
         // A page that is still loading gets the turn with the conversation once it is ready.
         if (prompt?.trim()) {
-            void this.send(prompt);
+            void this.send(prompt, route);
         }
     }
 
-    protected override onReady(): void {
+    protected override onReady(from?: vscode.Webview): void {
         this.post({ type: 'chat/state', turns: this.turns });
         // The stored choices, or a page opened later (after a restart) would start the checklist from nothing.
         this.postOnboarding();
         this.postContext();
         this.postEditor();
+        this.postAgents(true);
         void this.postLevel();
+        // The editor tab was opened by a command that also asked for the message box.
+        if (from) {
+            this.loaded.add(from);
+            for (const pending of this.pendingFor.get(from)?.splice(0) ?? []) {
+                void from.postMessage(pending);
+            }
+        }
     }
 
     /** The guided first run: only the user's choices are stored, the rest comes from brok's state. */
@@ -724,6 +1110,17 @@ export class ChatPanel extends BrokspaceWebview {
         if (!root) {
             return;
         }
+        if (source === 'agents') {
+            // The runs of Brok Agents, as text the user can see as a chip: nothing is sent until the question is.
+            const item = agentsItem(crypto.randomUUID(), this.runs.runs(), t);
+            if (item) {
+                this.attached = [...this.attached.filter((existing) => existing.kind !== 'agents'), item];
+            } else {
+                void vscode.window.showInformationMessage(t('No agents have run yet. Start one with /agent <task>.'));
+            }
+            this.postContext();
+            return;
+        }
         // Brokspace's own exclusions apply to what is attached too.
         const exclude = await this.model.brok
             .config(root)
@@ -751,7 +1148,7 @@ export class ChatPanel extends BrokspaceWebview {
     protected override onOtherMessage(msg: WebviewMessage): void {
         switch (msg.type) {
             case 'chat/send':
-                void this.send(msg.text);
+                void this.send(msg.text, isRoute(msg.route) ? msg.route : undefined);
                 return;
             case 'context/add':
                 void this.addContext(msg.source);
@@ -795,8 +1192,16 @@ export class ChatPanel extends BrokspaceWebview {
     /** Every action that changes something goes through here. */
     protected readonly gate = new ApprovalGate();
 
-    /** `/search` and `/remember`: answered here, without the LLM. */
-    protected async runLocal(local: LocalCommand, sink: AnswerSink, activity: Activity): Promise<Answered> {
+    /** Only the newest search of the Assistant runs: Stop, or a new chat, ends the brok process of the one before. */
+    protected readonly searches = new Latest();
+
+    /** `/search`, a message sent by Search, and `/remember`: answered here, without the LLM. */
+    protected async runLocal(
+        local: LocalCommand,
+        sink: AnswerSink,
+        activity: Activity,
+        token: vscode.CancellationToken,
+    ): Promise<Answered> {
         const root = this.model.root;
         if (!root || !this.model.ready) {
             throw new Error(t('Set up Brokspace in this folder first: Brokspace: Set Up Workspace.'));
@@ -829,13 +1234,120 @@ export class ChatPanel extends BrokspaceWebview {
             return { text, local: true };
         }
         sink.progress(t('Searching the index…'));
-        const hits = await this.model.brok.search(root, local.argument, 10);
-        const text = hits.length ? t('Found in the index:') : t('No results. Try other words, or check that the index is up to date.');
-        sink.markdown(text);
-        return { text, done: { sources: hits.map(sourceOf) }, local: true };
+        const signal = this.searches.next();
+        const stop = token.onCancellationRequested(() => this.searches.cancel());
+        try {
+            const hits = await this.model.brok.search(root, local.argument, SEARCH_LIMIT, signal);
+            const text = hits.length
+                ? hits.length === 1
+                    ? t('1 result in the index')
+                    : t('{0} results in the index', hits.length)
+                : t('No results. Try other words, or check that the index is up to date.');
+            sink.markdown(text);
+            return { text, done: { sources: hits.map(sourceOf) }, local: true };
+        } catch (error) {
+            if (error instanceof CancelledError || token.isCancellationRequested) {
+                return { text: '', local: true };
+            }
+            throw error;
+        } finally {
+            stop.dispose();
+        }
     }
 
-    protected async send(text: string): Promise<void> {
+    /** The provider a run started from the Assistant asks: the one chosen in Settings, when brok still has it. */
+    protected async agentProvider(root: string): Promise<string | undefined> {
+        const chosen = vscode.workspace.getConfiguration('brokspace').get<string>('agents.provider', '');
+        if (!chosen) {
+            return undefined;
+        }
+        try {
+            const config = await this.model.brok.config(root);
+            return Object.keys(config.llm.providers ?? {}).includes(chosen) ? chosen : undefined;
+        } catch {
+            return undefined;
+        }
+    }
+
+    /**
+     * `/agents` shows the named runs, `/agent` starts one. Answered here, without the LLM:
+     * the runs come from the table Brok Agents keeps, and the turn draws them live.
+     */
+    protected async runAgents(command: AgentCommand, turn: ChatTurn, sink: AnswerSink, activity: Activity): Promise<Answered> {
+        const say = (text: string): Answered => {
+            sink.markdown(text);
+            return { text, local: true };
+        };
+        const root = this.model.root;
+        if (!root || !this.model.ready) {
+            throw new Error(t('Set up Brokspace in this folder first: Brokspace: Set Up Workspace.'));
+        }
+        const why = this.runs.unavailable();
+        if (command.kind === 'list') {
+            const all = this.runs.runs();
+            const shown = matchRuns(visible(all), command.filter);
+            if (!shown.length) {
+                if (command.filter) {
+                    return say(t('No agent is named like "{0}". `/agents` lists them all.', command.filter));
+                }
+                if (why) {
+                    return say(why);
+                }
+                return say(
+                    this.runs.connected
+                        ? t('No agents have run yet. Start one with `/agent <task>`, or open Brok Agents.')
+                        : t('Brok Agents is not connected to Brokspace yet. If this lasts, upgrade brok with `brok upgrade`.'),
+                );
+            }
+            turn.agents = { ids: shown.map((run) => run.id) };
+            const lines = shown.map((run) => `- **${run.name}**: ${doingText(briefOf(run, all), t)}`);
+            return say([...lines, ...(why ? ['', why] : [])].join('\n'));
+        }
+        const usage = agentUsage(command);
+        if (usage === 'no-task') {
+            return say(
+                t(
+                    'Tell the agent what to do: `/agent summarize how sessions are checked`. Start with `+name` to follow Quick Skills first: `/agent +code-review check the staged changes`.',
+                ),
+            );
+        }
+        if (usage === 'many-skills') {
+            throw new Error(t('An agent follows at most 16 Quick Skills.'));
+        }
+        if (why) {
+            throw new Error(why);
+        }
+        const provider = await this.agentProvider(root);
+        const active = this.runs
+            .runs()
+            .filter((run) => isActive(run.state))
+            .map((run) => run.name);
+        const name = uniqueName(suggestAgentName(command.task, command.skills), active);
+        // A run works in the background and asks your model: typing the command is the approval, as for `/remember`.
+        const action = {
+            id: `agent-${crypto.randomUUID()}`,
+            label: t('Starting a Brok Agent'),
+            kind: 'write' as const,
+            resources: [t('agent: {0}', name), ...command.skills.map((skill) => t('Quick Skill: {0}', skill))],
+            run: () => this.runs.start({ name, prompt: command.task, skills: command.skills, provider }),
+        };
+        this.gate.request(action, true);
+        activity.start(action.label, action.kind, action.resources, 'typed command');
+        const outcome = await this.gate.execute(action);
+        if (outcome.error || !outcome.value) {
+            throw new Error(outcome.error ?? t('Brok Agents did not start the agent.'));
+        }
+        turn.agents = { ids: [outcome.value] };
+        this.postAgents(); // the run is known to the page before the turn is done
+        return say(t('Started "{0}". It works in the background: follow it here or in Brok Agents.', name));
+    }
+
+    /**
+     * One message of the composer. `route` says what to do with it when it is
+     * not a slash command: answer it with the LLM (`ask`), list what the index
+     * finds (`search`), or let the Assistant pick (`auto`).
+     */
+    protected async send(text: string, route: Route = 'auto'): Promise<void> {
         if (this.running || !text.trim()) {
             return;
         }
@@ -846,8 +1358,13 @@ export class ChatPanel extends BrokspaceWebview {
                 { role: 'assistant' as const, content: turn.answer },
             ]);
         const request = parseRequest(text, history);
-        const local = parseLocalCommand(text);
+        const llm = !!llmName(this.model.ready?.status.llm);
+        // A slash command is what it says; anything else goes where the route (or, on auto, the words) say.
+        const routed = isCommand(text) ? undefined : route === 'auto' ? chooseRoute(text, llm) : route;
+        const local: LocalCommand | undefined =
+            parseLocalCommand(text) ?? (routed === 'search' ? { command: 'search', argument: text.trim() } : undefined);
         const level = parseLevelCommand(text);
+        const agentCommand = parseAgentCommand(text);
         if ((request.kind === 'ask' || request.kind === 'skill') && this.levelOverride) {
             request.collaboration = this.levelOverride;
         }
@@ -855,12 +1372,14 @@ export class ChatPanel extends BrokspaceWebview {
         const turn: ChatTurn = {
             id: crypto.randomUUID(),
             question: text.trim(),
-            kind: level ? 'level' : (local?.command ?? request.kind),
+            kind: level ? 'level' : agentCommand ? (agentCommand.kind === 'start' ? 'agent' : 'agents') : (local?.command ?? request.kind),
             answer: '',
             sources: [],
             steps: activity.steps,
+            // The Assistant chose, and the other choice would have worked: the turn offers it.
+            auto: routed !== undefined && route === 'auto' && llm ? true : undefined,
         };
-        if (request.kind === 'ask' && !local && !level && this.attached.length) {
+        if (request.kind === 'ask' && !local && !level && !agentCommand && this.attached.length) {
             // Questions only: a review or a skill works from the repository, so the chips stay for the next question.
             const { included } = withinBudget(this.attached);
             request.history = [...contextTurns(included), ...(request.history ?? [])];
@@ -891,9 +1410,11 @@ export class ChatPanel extends BrokspaceWebview {
             };
             const result = level
                 ? await this.runLevel(text, sink)
-                : local
-                  ? await this.runLocal(local, sink, activity)
-                  : await answer(this.model, request, sink, running.token);
+                : agentCommand
+                  ? await this.runAgents(agentCommand, turn, sink, activity)
+                  : local
+                    ? await this.runLocal(local, sink, activity, running.token)
+                    : await answer(this.model, request, sink, running.token);
             activity.finish(running.token.isCancellationRequested ? 'cancelled' : 'done', {
                 resources: (result.done?.sources ?? []).map(cite),
             });
@@ -905,7 +1426,7 @@ export class ChatPanel extends BrokspaceWebview {
             turn.local = result.local;
             turn.cancelled = running.token.isCancellationRequested;
             turn.done = true;
-            if (request.kind === 'ask' && !local && !level && !turn.cancelled) {
+            if (request.kind === 'ask' && !local && !level && !agentCommand && !turn.cancelled) {
                 const turns: SessionTurn[] = conversation
                     .filter((done) => done.kind === 'ask' && done.done && !done.error && done.answer)
                     .map((done) => ({ question: done.question, answer: done.answer, sources: done.sources.map(cite) }));
