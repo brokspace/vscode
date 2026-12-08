@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-08
+
 ### Added
 
 - Settings > Coding agents > **Shards** offers agent CLIs as the model of a shard ([#172](https://github.com/brokspace/vscode/issues/172)). The picker lists the models of AI Models, marked **CLI** or **local**, with Ollama (else the first local model) first, and the agent CLIs brok detects that are not added yet; picking one of those asks first, says that the shard's questions and the retrieved code go to that CLI's provider, adds it with `brok setup llm --cli` and keeps your default model. A shard keeps the default model until you pick one: when the default is not on this machine the local model is offered, never applied on its own. A CLI that waits for `brok trust` or is not logged in says so. A picker only shows where it has an effect: it needs a brok that accepts `llm.roles` `shard:<name>` and a brok-agent newer than 0.10.0 (neither is released yet; with brok 0.21 and older the page says what is missing instead of offering a choice brok refuses), and a shard that publishes `agent:ask` or `agent:run`. A model left in `brok.yml` where it has no effect is shown with **Remove**. Everything comes from brok's output; no CLI's files are read.
