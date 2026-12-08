@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
-import { parseExportLine } from './agents';
+import { parseExportLine, schemaTakesShardRoles } from './agents';
 import { type Collaboration, type Flavor, type LevelCurrent, type LevelList, levelArgs, parseLevelCurrent, parseLevelList } from './levels';
 import type {
     AgentDisabled,
@@ -220,6 +220,18 @@ export class Brok {
 
     config(root: string): Promise<BrokConfig> {
         return this.json<BrokConfig>(root, ['config', 'get', '--json']);
+    }
+
+    /** Whether this brok accepts `llm.roles` `shard:<name>`, as its own schema says. */
+    async takesShardRoles(root: string): Promise<boolean> {
+        try {
+            return schemaTakesShardRoles(await this.json<unknown>(root, ['config', 'schema']));
+        } catch (error) {
+            if (error instanceof Error && /unrecognized subcommand/.test(error.message)) {
+                return false;
+            }
+            throw error;
+        }
     }
 
     /** Coding agents: detected, connected, MCP entry and Quick Skills (brok#443). */

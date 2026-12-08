@@ -252,7 +252,10 @@ abstract class BrokspaceWebview implements vscode.Disposable {
             }
             case 'llmModels':
                 needsRoot();
-                return brok.llmModels(root);
+                return brok.llmModels(root, params[0] as string | undefined);
+            case 'takesShardRoles':
+                needsRoot();
+                return brok.takesShardRoles(root);
             case 'llmCheck':
                 needsRoot();
                 return brok.llmCheck(root);

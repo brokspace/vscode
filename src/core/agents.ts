@@ -4,7 +4,9 @@
 // per-shard models, from brok's JSON output only. No `vscode` imports here:
 // the settings webview bundles this file too.
 
-import type { AgentStatus, ExportEvent, ExportSummary } from './protocol';
+import { cliNameTaken, isAgentCli, isLocal, providerKind, recommendedDefault } from './models';
+import type { AgentStatus, BrokConfig, DetectedCli, ExportEvent, ExportSummary, LlmProvider, ShardInfo, ShardManifest } from './protocol';
+import { compareVersions } from './whatsnew';
 
 /** The agents brok knows, with the folder each reads Quick Skills from when `skills.export` leaves it out. */
 export const BUILTIN_DESTINATIONS: readonly { id: string; dir: string }[] = [
@@ -113,7 +115,80 @@ export function shardRoleKey(shard: string): string {
     return `llm.roles.shard:${shard}`;
 }
 
-/** brok refused `llm.roles.shard:<name>`: it is older than per-shard models. */
-export function shardRolesUnsupported(error: string): boolean {
-    return /is not a role/.test(error);
+/** The last brok-agent that ignores `llm.roles` `shard:<name>` (brok's `AGENT_IGNORES_SHARD_ROLES`). */
+export const AGENT_IGNORES_SHARD_ROLES = '0.10.0';
+
+/**
+ * Whether the schema brok prints (`brok config schema`) accepts `shard:<name>`
+ * roles. brok has no flag for it, and 0.21 has no `config schema` at all.
+ */
+export function schemaTakesShardRoles(schema: unknown): boolean {
+    const description = (schema as { $defs?: { LlmConfig?: { properties?: { roles?: { description?: unknown } } } } } | undefined)?.$defs
+        ?.LlmConfig?.properties?.roles?.description;
+    return typeof description === 'string' && description.includes('shard:<name>');
+}
+
+/** What a model per shard still needs here; `needs` is absent when brok and brok-agent both have it. */
+export type ShardModelSupport = { needs?: undefined } | { needs: 'brok' } | { needs: 'agent'; installed?: string };
+
+/**
+ * brok stores the role and brok-agent applies it: an agent up to 0.10.0 gets
+ * the setting and ignores it, so nothing is offered then either.
+ */
+export function shardModelSupport(brokTakesRoles: boolean, shards: readonly ShardInfo[]): ShardModelSupport {
+    if (!brokTakesRoles) {
+        return { needs: 'brok' };
+    }
+    const installed = shards.find((shard) => shard.name === 'brok-agent')?.version;
+    return installed && compareVersions(installed, AGENT_IGNORES_SHARD_ROLES) > 0 ? {} : { needs: 'agent', installed };
+}
+
+/**
+ * Whether the shard can ask brok-agent a question: its manifest publishes
+ * `agent:ask` or `agent:run` (a pattern ending in `*` is a prefix). A model
+ * named for any other shard has no effect.
+ */
+export function shardAsks(manifest: Pick<ShardManifest, 'publishes_to'>): boolean {
+    const patterns = Array.isArray(manifest.publishes_to) ? manifest.publishes_to : [];
+    return ['agent:ask', 'agent:run'].some((topic) =>
+        patterns.some((p) => typeof p === 'string' && (p.endsWith('*') ? topic.startsWith(p.slice(0, -1)) : p === topic)),
+    );
+}
+
+/** One model of AI Models in a shard's picker: where its questions go. */
+export interface ShardModelChoice {
+    name: string;
+    where: 'local' | 'cli' | 'remote';
+}
+
+export interface ShardModelChoices {
+    /** The models of AI Models, the local one to recommend first. */
+    configured: ShardModelChoice[];
+    /** Agent CLIs brok detects that are not in AI Models yet: picking one adds it first. */
+    addable: DetectedCli[];
+    /** Ollama when configured, otherwise the first local model. */
+    recommended?: string;
+}
+
+/** Where the questions answered by the provider go. */
+export function modelDestination(provider: LlmProvider): ShardModelChoice['where'] {
+    return providerKind(provider) === 'cli' ? 'cli' : isLocal(provider) ? 'local' : 'remote';
+}
+
+export function shardModelChoices(config: BrokConfig, detected: readonly DetectedCli[]): ShardModelChoices {
+    const providers = config.llm.providers ?? {};
+    const recommended = recommendedDefault(providers);
+    const configured = Object.entries(providers)
+        .map(([name, provider]) => ({ name, where: modelDestination(provider) }))
+        .sort((a, b) => Number(b.name === recommended) - Number(a.name === recommended) || a.name.localeCompare(b.name));
+    const commands = new Set(
+        Object.values(providers)
+            .filter((p) => providerKind(p) === 'cli')
+            .map((p) => p.command),
+    );
+    // Adding one keeps the current default. With no default to keep, brok would make the CLI the default.
+    const addable = Object.hasOwn(providers, config.llm.default)
+        ? detected.filter((cli) => isAgentCli(cli.id) && !commands.has(cli.id) && !cliNameTaken(config, cli.id))
+        : [];
+    return { configured, addable, recommended };
 }
