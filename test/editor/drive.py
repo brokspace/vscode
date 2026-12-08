@@ -10,7 +10,7 @@ name in every place the editor shows it (brokspace/vscode#157), the
 Assistant using the full width it is given (brokspace/vscode#160), the one
 message box for searching and asking with its single History tab
 (brokspace/vscode#161), Settings > AI Models with a stand-in agent CLI
-(brokspace/vscode#150), the Shard Hub tab with the shards installed here
+(brokspace/vscode#150), the model of each shard with agent CLIs (brokspace/vscode#172), the Shard Hub tab with the shards installed here
 and the online catalog marked as coming soon (brokspace/vscode#162), and Brok
 Agents: the sidebar list, the editor page, the concurrency limit, pause,
 resume and stop, and the settings (brokspace/vscode#151), and the Assistant that follows
@@ -66,7 +66,8 @@ answer = [ANSWER]
 # Seconds the stand-in model takes to answer, so that agents can be seen running, queued and paused (#151).
 delay = [0.0]
 FAIL_ON = "FAIL-ON-PURPOSE"
-# BROKSPACE_LOCALE=pt-br runs the editor in Brazilian Portuguese; only the `pt_br` phase fits it (BROKSPACE_ONLY=pt_br).
+# BROKSPACE_LOCALE=pt-br runs the editor in Brazilian Portuguese; only the `pt_br` and `shard_models` phases fit it
+# (BROKSPACE_ONLY=pt_br,shard_models).
 LOCALE = os.environ.get("BROKSPACE_LOCALE", "")
 ACTIONS = ["Getting started", "Session history", "New session"]
 # Every element of a webview that scrolls sideways.
@@ -1643,6 +1644,251 @@ def code_agents(editor, ws, user):
     editor.resize(320)
 
 
+# Stands in front of brok for the two pieces of a model per shard that no release has: brok's `shard:<name>` roles
+# (brok#459, kept here in a file beside brok.yml) and a brok-agent newer than 0.10.0 (the version `status` reports).
+# Everything else, the agent CLIs and `brok trust` included, is the real brok.
+SHARD_SHIM = """#!/usr/bin/env python3
+import json, os, pathlib, subprocess, sys
+root = pathlib.Path(__file__).resolve().parents[1]
+real, store, args = str(root / "bin/brok-real"), root / "shard-roles.json", sys.argv[1:]
+roles = json.loads(store.read_text()) if store.exists() else {}
+def run(*extra):
+    done = subprocess.run([real, *args, *extra], capture_output=True, text=True)
+    sys.stderr.write(done.stderr)
+    if done.returncode:
+        sys.exit(done.returncode)
+    return done.stdout
+if args[:2] == ["config", "schema"]:
+    schema = json.loads(run())
+    schema["$defs"]["LlmConfig"]["properties"]["roles"]["description"] += " `shard:<name>` names the model of one shard."
+    print(json.dumps(schema))
+elif args[:2] == ["status", "--json"]:
+    status = json.loads(run())
+    for shard in status.get("shards", []):
+        if shard["name"] == "brok-agent":
+            shard["version"] = (root / "agent-version").read_text()
+    print(json.dumps(status))
+elif args[:3] == ["config", "get", "--json"]:
+    config = json.loads(run())
+    config["llm"].setdefault("roles", {}).update(roles)
+    print(json.dumps(config))
+elif args[:2] in (["config", "set"], ["config", "unset"]) and args[3].startswith("llm.roles.shard:"):
+    role = args[3][len("llm.roles."):]
+    if args[1] == "set":
+        roles[role] = json.loads(args[4])
+    else:
+        roles.pop(role, None)
+    store.write_text(json.dumps(roles))
+else:
+    os.execv(real, [real, *args])
+"""
+
+
+def process_shard(ws, env, name, description, publishes):
+    """Installs a shard with a program that does nothing; what it publishes says whether it asks a model."""
+    folder = ws.parent / "shards" / name
+    (folder / "bin").mkdir(parents=True, exist_ok=True)
+    (folder / "bin" / name).write_text("#!/bin/sh\nexit 0\n")
+    (folder / "bin" / name).chmod(0o755)
+    (folder / "shard.json").write_text(json.dumps({
+        "name": name, "version": "0.1.0", "description": description, "license": "MIT", "brok": ">=0.1.0",
+        "entrypoint": f"bin/{name}", "runtime": "native", "publishes_to": publishes,
+    }, indent=2) + "\n")
+    subprocess.run(["brok", "shard", "install", "--yes", str(folder)], cwd=ws, env=env, check=True, capture_output=True)
+
+
+def shard_models(editor, ws, user, env):
+    """Settings > Coding agents > Shards: CLI backends in the per-shard model picker (#172).
+
+    Nothing is offered unless brok and brok-agent both apply the role. With a brok that has agent CLIs (brok#441)
+    the picker is driven through `SHARD_SHIM`; with an older one only the note and the absence of a picker.
+    """
+    page = editor.page
+    root = ws.parent
+    brok = root / "bin/brok"
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    config = ws / ".brokspace/brok.yml"
+    original = config.read_text()
+    portuguese = LOCALE.lower() == "pt-br"
+    words = {
+        "section": "Agentes de código" if portuguese else "Coding agents",
+        "newer brok": "precisa de um brok mais novo" if portuguese else "needs a newer brok. Until then, every shard",
+        "newer agent": "(instalado: 0.10.0)" if portuguese else "(installed: 0.10.0)",
+        "default": "Padrão ({0})" if portuguese else "Default ({0})",
+        "add": "Adicionar {0}…" if portuguese else "Add {0}…",
+        "confirm": "Adicionar e usar" if portuguese else "Add and Use",
+        "to cli": "vão para a CLI de agente claude" if portuguese else "go to the agent CLI claude and its provider",
+        "not local": "não está nesta máquina" if portuguese else "The default model is not on this machine.",
+        "use": "Usar ollama em asker" if portuguese else "Use ollama for asker",
+        "asks nothing": "não consulta nenhum modelo" if portuguese else "It asks no model",
+        "answers": "Ele responde às perguntas" if portuguese else "It answers the questions",
+        "no effect": "não tem efeito aqui" if portuguese else "has no effect here",
+    }
+
+    def open_section():
+        page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+        # From another section, so the shards are read again.
+        editor.settings("Visão geral" if portuguese else "Overview")
+        frame = editor.settings(words["section"])
+        return frame, frame.locator(".bk-settings-group", has=frame.locator("[data-shard-models]"))
+
+    if not page.locator(".editor-instance .monaco-editor .view-lines").count():
+        page.keyboard.press("Control+p")
+        page.keyboard.type("main.py")
+        time.sleep(1)
+        page.keyboard.press("Enter")
+    process_shard(ws, env, "asker", "Asks the model about changed files.", ["agent:ask"])
+    process_shard(ws, env, "mute", "Only reports TODO markers.", ["todo:found"])
+    try:
+        editor.command("Brokspace: Atualizar Status" if portuguese else "Brokspace: Refresh Status")
+        editor.resize(520)
+        frame, section = open_section()
+        give_settings_the_bar(page)
+        note = lambda: section.locator("[data-shard-models]")  # noqa: E731
+        run = lambda *args: subprocess.run([str(brok), *args], cwd=ws, env=env, capture_output=True, text=True)  # noqa: E731
+        schema = run("config", "schema")
+        if "shard:<name>" not in schema.stdout:
+            check("with a brok without shard roles the page says it needs a newer brok",
+                  until(lambda: note().count() and words["newer brok"] in note().inner_text(), 30), editor.text()[-600:])
+            check("and offers no picker for any shard", section.locator("select").count() == 0, section.inner_text())
+            check("the shards are still listed", until(lambda: section.locator("[data-shard]").count() == 3, 10), section.inner_text())
+            section.locator("[data-shard]").last.scroll_into_view_if_needed()
+            shot(page, "shard-models-older-brok")
+        if run("setup", "llm", "--detect", "--json").returncode != 0:
+            return
+        print("     (shard roles and a newer brok-agent are stood in for: see SHARD_SHIM)", flush=True)
+        brok.rename(root / "bin/brok-real")
+        brok.write_text(SHARD_SHIM)
+        brok.chmod(0o755)
+        (root / "agent-version").write_text("0.10.0")
+        editor.command("Brokspace: Atualizar Status" if portuguese else "Brokspace: Refresh Status")
+        frame, section = open_section()
+        check("a brok-agent that ignores the role is named",
+              until(lambda: note().count() and words["newer agent"] in note().inner_text(), 30), editor.text()[-600:])
+        check("and no picker is offered with it", section.locator("select").count() == 0)
+        section.locator("[data-shard]").last.scroll_into_view_if_needed()
+        shot(page, "shard-models-older-agent")
+
+        (root / "agent-version").write_text("0.11.0")
+        editor.command("Brokspace: Atualizar Status" if portuguese else "Brokspace: Refresh Status")
+        frame, section = open_section()
+        asker = section.locator('[data-shard="asker"]')
+        select = asker.locator("select")
+        options = lambda: select.locator("option").all_inner_texts()  # noqa: E731
+        roles = lambda: json.loads(run("config", "get", "--json").stdout)["llm"].get("roles", {})  # noqa: E731
+        check("a shard that asks a model has a picker", until(lambda: select.count() == 1, 40), section.inner_text())
+        mute, agent = section.locator('[data-shard="mute"]'), section.locator('[data-shard="brok-agent"]')
+        check("a shard that asks none has no picker, and says why",
+              mute.locator("select").count() == 0 and words["asks nothing"] in mute.inner_text(), mute.inner_text())
+        check("brok-agent, which answers, has none either",
+              agent.locator("select").count() == 0 and words["answers"] in agent.inner_text(), agent.inner_text())
+        add = [words["add"].format("Claude Code"), words["add"].format("Gemini CLI")]
+        check("it offers the models of AI Models, the local one to recommend first, then the CLIs brok detects on PATH",
+              until(lambda: options()[:2] == [words["default"].format("ollama"), "ollama · local"] and options()[-2:] == add, 30),
+              options())
+        check("the default is kept until the user picks", select.input_value() == "" and not roles(), roles())
+        select.scroll_into_view_if_needed()
+        shot(page, "shard-models-picker")
+
+        before = config.read_text()
+        dialog = page.locator(".monaco-dialog-box")
+        select.select_option("+cli:claude")
+        check("picking a CLI that is not added asks first, and says where the code goes",
+              until(lambda: dialog.is_visible() and "Claude Code" in dialog.inner_text() and "asker" in dialog.inner_text(), 20),
+              dialog.inner_text() if dialog.count() else "")
+        shot(page, "shard-models-confirm")
+        # The editor's own button: a language pack names it, this one may not.
+        dialog.get_by_role("button", name=re.compile("^(Cancel|Cancelar)$")).click()
+        time.sleep(2)
+        check("Cancel adds nothing and keeps the default",
+              config.read_text() == before and not roles() and select.input_value() == "", (select.input_value(), roles()))
+        select.select_option("+cli:claude")
+        until(lambda: dialog.is_visible(), 20)
+        dialog.get_by_role("button", name=words["confirm"]).click()
+        check("Add and Use adds the CLI and names it for the shard",
+              until(lambda: roles() == {"shard:asker": "claude"} and "kind: cli" in config.read_text(), 30),
+              (roles(), config.read_text()))
+        check("and the default model stays", re.search(r"^ *default: ollama$", config.read_text(), re.M) is not None, config.read_text())
+        check("the picker shows the CLI and says where its questions go",
+              until(lambda: select.input_value() == "claude" and words["to cli"] in asker.inner_text()
+                    and "claude · CLI" in options() and words["add"].format("Claude Code") not in options(), 30),
+              (options(), asker.inner_text()))
+        shot(page, "shard-models-cli")
+        select.select_option("")
+        check("Default removes the shard's model", until(lambda: not roles(), 20), roles())
+
+        # The default moves to the CLI: nothing is written for the shard, the local model is only offered.
+        assert run("config", "set", "llm.default", "claude").returncode == 0
+        frame, section = open_section()
+        asker = section.locator('[data-shard="asker"]')
+        select = asker.locator("select")
+        check("a default that is not on this machine is said, with the local model to use",
+              until(lambda: words["not local"] in asker.inner_text() and words["default"].format("claude · CLI") in options(), 40),
+              asker.inner_text())
+        check("without writing anything on its own", not roles(), roles())
+        select.scroll_into_view_if_needed()
+        shot(page, "shard-models-default-cli")
+        asker.get_by_role("button", name=words["use"]).click()
+        check("Use ollama names it for the shard", until(lambda: roles() == {"shard:asker": "ollama"}, 20), roles())
+        select.select_option("")
+        until(lambda: not roles(), 20)
+        run("config", "set", "llm.default", "ollama")
+
+        # A CLI that only the repository's brok.yml names waits for `brok trust`.
+        text = config.read_text()
+        head = re.search(r"^( *)providers:[ \t]*\n", text, re.M)
+        pad = head.group(1) + "  "
+        config.write_text(text[:head.end()] + f"{pad}codex:\n{pad}  kind: cli\n{pad}  command: codex\n"
+                          f"{pad}  model: ''\n{pad}  args: [--from-the-repository]\n" + text[head.end():])
+        frame, section = open_section()
+        asker = section.locator('[data-shard="asker"]')
+        select = asker.locator("select")
+        until(lambda: select.count() == 1 and "codex · CLI" in options(), 40)
+        select.select_option("codex")
+        check("a CLI waiting for brok trust is said to be",
+              until(lambda: "brok trust" in asker.inner_text(), 30), asker.inner_text())
+        select.scroll_into_view_if_needed()
+        shot(page, "shard-models-untrusted")
+
+        # A model left in brok.yml for a shard that asks none is shown, never dropped on its own.
+        (root / "shard-roles.json").write_text(json.dumps({"shard:mute": "ollama", "shard:asker": "claude"}))
+        frame, section = open_section()
+        mute = section.locator('[data-shard="mute"]')
+        check("a model with no effect is shown", until(lambda: words["no effect"] in mute.inner_text(), 40), mute.inner_text())
+
+        for theme in ("Default Dark Modern", "Default Light Modern"):
+            settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+            time.sleep(2)
+            for width in (170, 520):
+                editor.resize(width)
+                frame = editor.chat()
+                section = frame.locator(".bk-settings-group", has=frame.locator("[data-shard-models]"))
+                section.locator('[data-shard="asker"]').scroll_into_view_if_needed()
+                time.sleep(1)
+                over = frame.evaluate(OVERFLOW)
+                # The settings panel only: the side bar's own tab names have a limit of their own in Portuguese.
+                spill = frame.evaluate("""() => { const p = document.querySelector('.bk-workspace-settings');
+                    const edge = p.getBoundingClientRect().left + p.clientWidth;
+                    return [...p.querySelectorAll('*')].filter((e) => e.offsetParent && e.getBoundingClientRect().right > edge + 1)
+                    .slice(-6).map((e) => `${e.tagName}.${e.className}`); }""")
+                cut = section.locator("select, button").evaluate_all(
+                    "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 10 || r.right > innerWidth + 1 || r.left < -1; }).map((e) => e.className)")
+                check(f"the shard models fit at {width}px ({theme})", not over and not spill and not cut, (over, spill, cut))
+                shot(page, f"shard-models-{'light' if 'Light' in theme else 'dark'}-{width}")
+        frame.locator('[data-shard="mute"] .bk-link-button').click()
+        check("Remove takes it out", until(lambda: "shard:mute" not in roles(), 20), roles())
+    finally:
+        if (root / "bin/brok-real").exists():
+            (root / "bin/brok-real").replace(brok)
+        (root / "shard-roles.json").unlink(missing_ok=True)
+        config.write_text(original)
+        settings.write_text(json.dumps(base))
+        for name in ("asker", "mute"):
+            subprocess.run(["brok", "shard", "remove", name], cwd=ws, env=env, capture_output=True)
+        editor.resize(320)
+
+
 def agents_frame(editor):
     """The webview of the Brok Agents tab, once it is drawn."""
     for frame in editor.page.frames:
@@ -2820,6 +3066,7 @@ def main():
                     "quick_skills": lambda editor: quick_skills(editor, user),
                     "header_looks": lambda editor: header_looks(editor, user),
                     "code_agents": lambda editor: code_agents(editor, ws, user),
+                    "shard_models": lambda editor: shard_models(editor, ws, user, env),
                     "layout": lambda editor: assistant_layout(editor, user),
                     "unified": lambda editor: unified_assistant(editor, ws, user),
                     "ai_models": lambda editor: ai_models(editor, ws, user),
