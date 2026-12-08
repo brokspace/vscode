@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Settings > Coding agents > **Shards** picks a shard's model from every model you have, not only the entries of AI Models ([#172](https://github.com/brokspace/vscode/issues/172)). The dropdown is grouped by provider: what each server lists (the models installed in Ollama or LM Studio, the ones a hosted API reports), the names brok suggests for each agent CLI and its own default, and the agent CLIs brok detects that are not added yet. Each model says where it runs (local, CLI, cloud or remote). Picking one with no entry adds a copy of its provider with that model to `llm.providers`, under a new name: no existing entry is changed or renamed and the default model stays. Anything that sends the shard's questions off this machine (an agent CLI, a server elsewhere, an Ollama cloud model, or going back to such a default) asks first and says where they go, also for a model that was already configured. The lists load one provider at a time without holding back the page; a provider that does not answer, lists nothing or waits for `brok trust` says so and offers only what is configured; a long list has a filter; embedding and reranking models are left out. As before, there is a dropdown only where it has an effect: it needs a brok that accepts `llm.roles` `shard:<name>` (not released yet), a brok-agent newer than 0.10.0 and a shard that asks a model.
+
 ## [0.13.0] - 2026-12-08
 
 ### Added
