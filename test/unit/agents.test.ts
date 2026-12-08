@@ -14,14 +14,13 @@ import {
     parseExportLine,
     schemaTakesShardRoles,
     shardAsks,
-    shardModelChoices,
     shardModelSupport,
     shardRoleKey,
     startExport,
     validAgentId,
 } from '../../src/core/agents';
 import { Brok, CancelledError } from '../../src/core/brok';
-import type { AgentStatus, BrokConfig, DetectedCli, ShardInfo } from '../../src/core/protocol';
+import type { AgentStatus, ShardInfo } from '../../src/core/protocol';
 
 const agent = (over: Partial<AgentStatus>): AgentStatus => ({
     id: 'cursor',
@@ -225,44 +224,5 @@ describe('a model per shard', () => {
         // brok-agent answers: it publishes the replies, not the questions.
         assert.ok(!shardAsks({ publishes_to: ['agent:ask.*', 'agent:run.*', 'index:search'] }));
         assert.ok(!shardAsks({}));
-    });
-
-    const api = (base_url: string) => ({ base_url, model: 'm' });
-    const cli = (command: string, path?: string) => ({ kind: 'cli' as const, base_url: '', model: '', command, path });
-    const config = (providers: BrokConfig['llm']['providers'], fallbackDefault = 'ollama') =>
-        ({ llm: { default: fallbackDefault, providers } }) as BrokConfig;
-    const found = (id: string): DetectedCli => ({ id, name: id, path: `/bin/${id}`, login: 'unknown', login_command: id });
-
-    it('lists the models of AI Models, the local one to recommend first, with where each sends', () => {
-        const choices = shardModelChoices(
-            config({
-                claude: cli('claude'),
-                hosted: api('https://api.example.invalid/v1'),
-                ollama: api('http://127.0.0.1:11434/v1'),
-            }),
-            [],
-        );
-        assert.deepEqual(choices.configured, [
-            { name: 'ollama', where: 'local' },
-            { name: 'claude', where: 'cli' },
-            { name: 'hosted', where: 'remote' },
-        ]);
-        assert.equal(choices.recommended, 'ollama');
-        assert.equal(shardModelChoices(config({ zed: api('http://localhost:1/v1') }, 'zed'), []).recommended, 'zed');
-        assert.equal(shardModelChoices(config({ claude: cli('claude') }, 'claude'), []).recommended, undefined);
-    });
-
-    it('offers to add a detected CLI only when it replaces nothing and the default stays', () => {
-        const detected = [found('claude'), found('codex'), found('gemini'), found('unknown')];
-        const choices = shardModelChoices(
-            config({ ollama: api('http://127.0.0.1:11434/v1'), mine: cli('claude'), gemini: api('https://x.invalid/v1') }),
-            detected,
-        );
-        assert.deepEqual(
-            choices.addable.map((d) => d.id),
-            ['codex'],
-        );
-        // With no provider to stay the default, `brok setup llm --cli` would make the CLI the default.
-        assert.deepEqual(shardModelChoices(config({}), detected).addable, []);
     });
 });

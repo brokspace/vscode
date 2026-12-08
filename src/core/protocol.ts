@@ -322,8 +322,14 @@ export interface LlmProvider {
     base_url: string;
     model: string;
     api_key_env?: string;
+    /** Name of a secret in brok's local store that holds the key (never the key). */
+    api_key_secret?: string;
     temperature?: number;
     max_tokens?: number;
+    /** Estimated tokens a prompt for this model may use. */
+    max_input_tokens?: number;
+    /** `kind: cli`: extra arguments placed before brok's own. */
+    args?: string[];
     /** `kind: cli`: `claude`, `codex`, `gemini` or `qwen`. */
     command?: string;
     /** `kind: cli`: absolute path of the executable when it is not on PATH. */

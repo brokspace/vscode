@@ -4,8 +4,7 @@
 // per-shard models, from brok's JSON output only. No `vscode` imports here:
 // the settings webview bundles this file too.
 
-import { cliNameTaken, isAgentCli, isLocal, providerKind, recommendedDefault } from './models';
-import type { AgentStatus, BrokConfig, DetectedCli, ExportEvent, ExportSummary, LlmProvider, ShardInfo, ShardManifest } from './protocol';
+import type { AgentStatus, ExportEvent, ExportSummary, ShardInfo, ShardManifest } from './protocol';
 import { compareVersions } from './whatsnew';
 
 /** The agents brok knows, with the folder each reads Quick Skills from when `skills.export` leaves it out. */
@@ -153,42 +152,4 @@ export function shardAsks(manifest: Pick<ShardManifest, 'publishes_to'>): boolea
     return ['agent:ask', 'agent:run'].some((topic) =>
         patterns.some((p) => typeof p === 'string' && (p.endsWith('*') ? topic.startsWith(p.slice(0, -1)) : p === topic)),
     );
-}
-
-/** One model of AI Models in a shard's picker: where its questions go. */
-export interface ShardModelChoice {
-    name: string;
-    where: 'local' | 'cli' | 'remote';
-}
-
-export interface ShardModelChoices {
-    /** The models of AI Models, the local one to recommend first. */
-    configured: ShardModelChoice[];
-    /** Agent CLIs brok detects that are not in AI Models yet: picking one adds it first. */
-    addable: DetectedCli[];
-    /** Ollama when configured, otherwise the first local model. */
-    recommended?: string;
-}
-
-/** Where the questions answered by the provider go. */
-export function modelDestination(provider: LlmProvider): ShardModelChoice['where'] {
-    return providerKind(provider) === 'cli' ? 'cli' : isLocal(provider) ? 'local' : 'remote';
-}
-
-export function shardModelChoices(config: BrokConfig, detected: readonly DetectedCli[]): ShardModelChoices {
-    const providers = config.llm.providers ?? {};
-    const recommended = recommendedDefault(providers);
-    const configured = Object.entries(providers)
-        .map(([name, provider]) => ({ name, where: modelDestination(provider) }))
-        .sort((a, b) => Number(b.name === recommended) - Number(a.name === recommended) || a.name.localeCompare(b.name));
-    const commands = new Set(
-        Object.values(providers)
-            .filter((p) => providerKind(p) === 'cli')
-            .map((p) => p.command),
-    );
-    // Adding one keeps the current default. With no default to keep, brok would make the CLI the default.
-    const addable = Object.hasOwn(providers, config.llm.default)
-        ? detected.filter((cli) => isAgentCli(cli.id) && !commands.has(cli.id) && !cliNameTaken(config, cli.id))
-        : [];
-    return { configured, addable, recommended };
 }

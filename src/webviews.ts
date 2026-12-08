@@ -34,6 +34,7 @@ import type { BugInput, LinkInput } from './core/protocol';
 import { isActive, suggestName as suggestAgentName } from './core/runs';
 import { markInterrupted, readHistory, remove, rename, type StoredSession, titleFrom, upsert, writeHistory } from './core/sessions';
 import { previewShard } from './core/shard-folder';
+import type { ShardModelPick } from './core/shard-models';
 import { enabledKey, isBuiltin } from './core/shards';
 import { cite, parseRequest, type SessionTurn } from './core/text';
 import { chooseLevel, currentLevel, levelSupport, upgradeHint } from './levels';
@@ -256,6 +257,15 @@ abstract class BrokspaceWebview implements vscode.Disposable {
             case 'takesShardRoles':
                 needsRoot();
                 return brok.takesShardRoles(root);
+            case 'setShardModel': {
+                needsRoot();
+                const [shard, pick] = params as [string, ShardModelPick];
+                const name = await brok.setShardModel(root, shard, pick);
+                if (name === undefined) {
+                    throw new Error(t('brok.yml changed since this page was shown. Pick the model again.'));
+                }
+                return name;
+            }
             case 'llmCheck':
                 needsRoot();
                 return brok.llmCheck(root);

@@ -1658,6 +1658,9 @@ def run(*extra):
     if done.returncode:
         sys.exit(done.returncode)
     return done.stdout
+proxy = root / "models-proxy"
+if args[:2] == ["llm", "models"] and proxy.exists():
+    os.environ.update(http_proxy=proxy.read_text(), no_proxy="127.0.0.1,localhost")
 if args[:2] == ["config", "schema"]:
     schema = json.loads(run())
     schema["$defs"]["LlmConfig"]["properties"]["roles"]["description"] += " `shard:<name>` names the model of one shard."
@@ -1684,6 +1687,39 @@ else:
 """
 
 
+# What each stand-in server of `ShardServers` lists, by the first part of its path.
+SHARD_LISTS = {
+    "local": ["qwen2.5-coder:7b", "org/Model: v2 final", "nomic-embed-text:latest", "gpt-oss:120b-cloud"],
+    "long": [f"long-model-{n:02}" for n in range(40)],
+    "empty": [],
+    "away": ["remote-a", "remote-b"],
+}
+# Longer than brok waits for a model list.
+SLOW_LIST = 8
+
+
+class ShardServers(BaseHTTPRequestHandler):
+    """Model lists only: of servers on this machine, and, as brok's proxy, of one that is not."""
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        away = self.path.startswith("http://models.example.invalid/")
+        part = "away" if away else self.path.strip("/").split("/")[0]
+        if part == "slow":
+            time.sleep(SLOW_LIST)
+        data = json.dumps({"data": [{"id": name} for name in SHARD_LISTS.get(part, [])]}).encode()
+        try:
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        except OSError:  # brok stopped waiting
+            pass
+
+
 def process_shard(ws, env, name, description, publishes):
     """Installs a shard with a program that does nothing; what it publishes says whether it asks a model."""
     folder = ws.parent / "shards" / name
@@ -1698,7 +1734,7 @@ def process_shard(ws, env, name, description, publishes):
 
 
 def shard_models(editor, ws, user, env):
-    """Settings > Coding agents > Shards: CLI backends in the per-shard model picker (#172).
+    """Settings > Coding agents > Shards: the model list of the per-shard picker (#172).
 
     Nothing is offered unless brok and brok-agent both apply the role. With a brok that has agent CLIs (brok#441)
     the picker is driven through `SHARD_SHIM`; with an older one only the note and the absence of a picker.
@@ -1716,19 +1752,29 @@ def shard_models(editor, ws, user, env):
         "newer brok": "precisa de um brok mais novo" if portuguese else "needs a newer brok. Until then, every shard",
         "newer agent": "(instalado: 0.10.0)" if portuguese else "(installed: 0.10.0)",
         "default": "Padrão ({0})" if portuguese else "Default ({0})",
-        "add": "Adicionar {0}…" if portuguese else "Add {0}…",
-        "confirm": "Adicionar e usar" if portuguese else "Add and Use",
+        "own": "o padrão dele" if portuguese else "its own default",
+        "cloud": "nuvem" if portuguese else "cloud",
+        "remote": "remoto" if portuguese else "remote",
+        "detected": "{0}, ainda não está em Modelos de IA" if portuguese else "{0}, not in AI Models yet",
+        "add": "Adicionar e usar" if portuguese else "Add and Use",
+        "use model": "Usar este modelo" if portuguese else "Use this model",
+        "adds": "adiciona o modelo ao brok.yml" if portuguese else "adds the model to brok.yml",
+        "is cloud": "É um modelo na nuvem" if portuguese else "It is a cloud model",
+        "not here": "que não é esta máquina" if portuguese else "which is not this machine",
         "to cli": "vão para a CLI de agente claude" if portuguese else "go to the agent CLI claude and its provider",
         "not local": "não está nesta máquina" if portuguese else "The default model is not on this machine.",
         "use": "Usar ollama em asker" if portuguese else "Use ollama for asker",
         "asks nothing": "não consulta nenhum modelo" if portuguese else "It asks no model",
         "answers": "Ele responde às perguntas" if portuguese else "It answers the questions",
         "no effect": "não tem efeito aqui" if portuguese else "has no effect here",
+        "no model": "Não lista nenhum modelo" if portuguese else "It lists no model",
+        "filtered": "Modelos listados: " if portuguese else "Models listed: ",
+        "changed": "O brok.yml mudou" if portuguese else "brok.yml changed since this page was shown",
     }
 
     def open_section():
         page.locator(".editor-instance .monaco-editor .view-lines").first.click()
-        # From another section, so the shards are read again.
+        # From another section, so the shards and the lists are read again.
         editor.settings("Visão geral" if portuguese else "Overview")
         frame = editor.settings(words["section"])
         return frame, frame.locator(".bk-settings-group", has=frame.locator("[data-shard-models]"))
@@ -1740,6 +1786,9 @@ def shard_models(editor, ws, user, env):
         page.keyboard.press("Enter")
     process_shard(ws, env, "asker", "Asks the model about changed files.", ["agent:ask"])
     process_shard(ws, env, "mute", "Only reports TODO markers.", ["todo:found"])
+    servers = ThreadingHTTPServer(("127.0.0.1", 0), ShardServers)
+    servers.daemon_threads = True
+    threading.Thread(target=servers.serve_forever, daemon=True).start()
     try:
         editor.command("Brokspace: Atualizar Status" if portuguese else "Brokspace: Refresh Status")
         editor.resize(520)
@@ -1769,54 +1818,162 @@ def shard_models(editor, ws, user, env):
         check("and no picker is offered with it", section.locator("select").count() == 0)
         section.locator("[data-shard]").last.scroll_into_view_if_needed()
         shot(page, "shard-models-older-agent")
-
         (root / "agent-version").write_text("0.11.0")
+
+        # Providers with every kind of list: reported, long, empty, slow, down, and one that is not on this machine.
+        here = f"http://127.0.0.1:{servers.server_port}"
+        (root / "models-proxy").write_text(here)
+        providers = {
+            "ollama": {"base_url": f"{here}/local/v1", "model": "qwen2.5-coder:7b"},
+            "long": {"base_url": f"{here}/long/v1", "model": "long-model-00"},
+            "empty": {"base_url": f"{here}/empty/v1", "model": "none-yet"},
+            "slow": {"base_url": f"{here}/slow/v1", "model": "slow-model"},
+            "down": {"base_url": f"http://127.0.0.1:{free_port()}/v1", "model": "gone"},
+            "away": {"base_url": "http://models.example.invalid/v1", "model": "remote-a"},
+        }
+        llm = lambda: json.loads(run("config", "get", "--json").stdout)["llm"]  # noqa: E731
+        done = run("config", "set", "--", "llm", json.dumps({"default": "ollama", "providers": providers}))
+        assert done.returncode == 0, done.stderr
+        # The user agrees to the server elsewhere, as `brok trust` asks for it.
+        done = run("trust", "--yes")
+        assert done.returncode == 0, done.stderr
         editor.command("Brokspace: Atualizar Status" if portuguese else "Brokspace: Refresh Status")
         frame, section = open_section()
         asker = section.locator('[data-shard="asker"]')
         select = asker.locator("select")
         options = lambda: select.locator("option").all_inner_texts()  # noqa: E731
-        roles = lambda: json.loads(run("config", "get", "--json").stdout)["llm"].get("roles", {})  # noqa: E731
+        groups = lambda: select.locator("optgroup").evaluate_all("(all) => all.map((e) => e.label)")  # noqa: E731
+        roles = lambda: llm().get("roles", {})  # noqa: E731
+        lists = lambda state: section.locator(f'[data-shard-lists="{state}"]').count()  # noqa: E731
+        ours = "qwen2.5-coder:7b · ollama · local"
+        spaced = "org/Model: v2 final · ollama · local"
+        cloud = f"gpt-oss:120b-cloud · ollama · {words['cloud']}"
         check("a shard that asks a model has a picker", until(lambda: select.count() == 1, 40), section.inner_text())
+        check("a slow provider holds back neither the page nor the other lists",
+              until(lambda: spaced in options() and lists("loading"), SLOW_LIST), options())
         mute, agent = section.locator('[data-shard="mute"]'), section.locator('[data-shard="brok-agent"]')
         check("a shard that asks none has no picker, and says why",
               mute.locator("select").count() == 0 and words["asks nothing"] in mute.inner_text(), mute.inner_text())
         check("brok-agent, which answers, has none either",
               agent.locator("select").count() == 0 and words["answers"] in agent.inner_text(), agent.inner_text())
-        add = [words["add"].format("Claude Code"), words["add"].format("Gemini CLI")]
-        check("it offers the models of AI Models, the local one to recommend first, then the CLIs brok detects on PATH",
-              until(lambda: options()[:2] == [words["default"].format("ollama"), "ollama · local"] and options()[-2:] == add, 30),
-              options())
+        check("the lists finish loading", until(lambda: lists("ready"), 30), section.inner_text())
+        check("the models are grouped by provider, the local one to recommend first, then the CLIs not added yet",
+              until(lambda: groups()[:1] == ["ollama · local"] and "away · models.example.invalid" in groups()
+                    and groups()[-2:] == [words["detected"].format("Claude Code"), words["detected"].format("Gemini CLI")], 20),
+              groups())
+        check("it lists the models a server reports, names with slashes, colons and spaces included, cloud ones marked",
+              options()[:2] == [words["default"].format("ollama"), ours] and spaced in options() and cloud in options(),
+              options()[:8])
+        check("an embedding model is not offered", not any("embed" in o for o in options()), options()[:8])
+        check("a CLI not added yet offers its own default and brok's suggestions",
+              all(f"{m} · Claude Code · CLI" in options() for m in (words["own"], "sonnet", "opus", "haiku")), options()[-8:])
+        remote = f"remote-b · away · {words['remote']}"
+        check("a server elsewhere lists its models", remote in options(), options())
+        text = section.inner_text()
+        check("a provider that is down, slow or empty says so, and keeps only what is configured",
+              "down: " in text and "slow: " in text and f"empty: {words['no model']}" in text
+              and "gone · down · local" in options() and "slow-model · slow · local" in options(), text)
         check("the default is kept until the user picks", select.input_value() == "" and not roles(), roles())
         select.scroll_into_view_if_needed()
         shot(page, "shard-models-picker")
 
-        before = config.read_text()
+        # A long list has a filter; the picked model stays in it.
+        field = asker.locator("input[type=search]")
+        check("a long list has a filter", field.count() == 1 and len(options()) > 40, len(options()))
+        field.fill("org/")
+        check("the filter narrows the models, and says how many match",
+              until(lambda: options() == [words["default"].format("ollama"), spaced], 10)
+              and words["filtered"] + "1 " in asker.inner_text(), options())
+        shot(page, "shard-models-filtered")
+
         dialog = page.locator(".monaco-dialog-box")
-        select.select_option("+cli:claude")
-        check("picking a CLI that is not added asks first, and says where the code goes",
-              until(lambda: dialog.is_visible() and "Claude Code" in dialog.inner_text() and "asker" in dialog.inner_text(), 20),
-              dialog.inner_text() if dialog.count() else "")
-        shot(page, "shard-models-confirm")
-        # The editor's own button: a language pack names it, this one may not.
-        dialog.get_by_role("button", name=re.compile("^(Cancel|Cancelar)$")).click()
+        cancel = lambda: dialog.get_by_role("button", name=re.compile("^(Cancel|Cancelar)$")).click()  # noqa: E731
+        agree = lambda action: dialog.get_by_role("button", name=words[action], exact=True).click()  # noqa: E731
+        asked = lambda: dialog.inner_text() if dialog.count() else ""  # noqa: E731
+        select.select_option(label=spaced)
+        name = "ollama-org-Model-v2-final"
+        check("a model of this machine is added and named without a question",
+              until(lambda: roles() == {"shard:asker": name}, 30) and not dialog.count(), (roles(), asked()))
+        entry = llm()["providers"].get(name, {})
+        check("the new entry is a copy of its provider with that model, and the default stays",
+              entry == {"base_url": providers["ollama"]["base_url"], "model": "org/Model: v2 final"}
+              and llm()["default"] == "ollama" and llm()["providers"]["ollama"] == providers["ollama"], llm())
+        field.fill("")
+        check("the picker keeps showing the model picked",
+              until(lambda: select.locator("option:checked").inner_text() == spaced and options().count(spaced) == 1, 20),
+              options()[:8])
+
+        before = config.read_text()
+        select.select_option(label=cloud)
+        check("a cloud model of a local server asks first",
+              until(lambda: dialog.is_visible() and words["is cloud"] in asked(), 20), asked())
+        shot(page, "shard-models-confirm-cloud")
+        cancel()
         time.sleep(2)
-        check("Cancel adds nothing and keeps the default",
-              config.read_text() == before and not roles() and select.input_value() == "", (select.input_value(), roles()))
-        select.select_option("+cli:claude")
+        check("Cancel writes nothing and keeps the model", config.read_text() == before and roles() == {"shard:asker": name}
+              and select.locator("option:checked").inner_text() == spaced, (roles(), select.input_value()))
+
+        select.select_option(label=remote)
+        check("a model of a server elsewhere asks first, and names the server",
+              until(lambda: dialog.is_visible() and "models.example.invalid" in asked() and words["not here"] in asked()
+                    and words["adds"] in asked(), 20), asked())
+        shot(page, "shard-models-confirm-remote")
+        agree("add")
+        check("Add and Use adds the remote model and names it",
+              until(lambda: roles() == {"shard:asker": "away-remote-b"}, 30)
+              and llm()["providers"]["away-remote-b"] == {**providers["away"], "model": "remote-b"}, llm())
+        check("and the page says where the questions go",
+              until(lambda: "models.example.invalid" in asker.inner_text(), 20), asker.inner_text())
+
+        select.select_option(label="opus · Claude Code · CLI")
+        check("picking a model of a CLI that is not added asks first, and says where the code goes",
+              until(lambda: dialog.is_visible() and "Claude Code" in asked() and "asker" in asked() and "opus" in asked(), 20),
+              asked())
+        shot(page, "shard-models-confirm")
+        before = config.read_text()
+        cancel()
+        time.sleep(2)
+        check("Cancel adds no CLI", config.read_text() == before, config.read_text())
+        select.select_option(label="opus · Claude Code · CLI")
         until(lambda: dialog.is_visible(), 20)
-        dialog.get_by_role("button", name=words["confirm"]).click()
-        check("Add and Use adds the CLI and names it for the shard",
-              until(lambda: roles() == {"shard:asker": "claude"} and "kind: cli" in config.read_text(), 30),
-              (roles(), config.read_text()))
-        check("and the default model stays", re.search(r"^ *default: ollama$", config.read_text(), re.M) is not None, config.read_text())
+        agree("add")
+        check("Add and Use adds the CLI with that model and names it for the shard",
+              until(lambda: roles() == {"shard:asker": "claude"} and llm()["providers"]["claude"].get("model") == "opus", 30),
+              (roles(), llm()))
+        check("and the default model stays", llm()["default"] == "ollama", llm())
         check("the picker shows the CLI and says where its questions go",
-              until(lambda: select.input_value() == "claude" and words["to cli"] in asker.inner_text()
-                    and "claude · CLI" in options() and words["add"].format("Claude Code") not in options(), 30),
-              (options(), asker.inner_text()))
+              until(lambda: select.locator("option:checked").inner_text() == "opus · claude · CLI"
+                    and words["to cli"] in asker.inner_text()
+                    and words["detected"].format("Claude Code") not in groups(), 30), (groups(), asker.inner_text()))
         shot(page, "shard-models-cli")
+
+        until(lambda: "sonnet · claude · CLI" in options(), 30)
+        select.select_option(label="sonnet · claude · CLI")
+        check("another model of an added CLI asks first too",
+              until(lambda: dialog.is_visible() and "sonnet" in asked() and words["adds"] in asked(), 20), asked())
+        agree("add")
+        check("it gets an entry of its own: the CLI's one is not changed",
+              until(lambda: roles() == {"shard:asker": "claude-sonnet"}, 30)
+              and llm()["providers"]["claude-sonnet"] == {"kind": "cli", "command": "claude", "model": "sonnet"}
+              and llm()["providers"]["claude"]["model"] == "opus" and llm()["default"] == "ollama", llm())
+        until(lambda: "opus · claude · CLI" in options(), 30)
+        select.select_option("claude")
+        check("a model that already has an entry asks, without saying it adds one",
+              until(lambda: dialog.is_visible() and words["adds"] not in asked(), 20), asked())
+        agree("use model")
+        check("and names that entry", until(lambda: roles() == {"shard:asker": "claude"}, 20), roles())
+
+        # brok.yml edited after the page was drawn: the pick is refused, not guessed.
+        providers_now = llm()["providers"]
+        run("config", "set", "--", "llm.providers.long.base_url", json.dumps(f"{here}/empty/v1"))
+        select.select_option(label="long-model-07 · long · local")
+        check("a provider changed behind the page is not written to",
+              until(lambda: words["changed"] in asker.inner_text(), 20) and roles() == {"shard:asker": "claude"}
+              and set(llm()["providers"]) == set(providers_now), (asker.inner_text(), llm()))
+
         select.select_option("")
-        check("Default removes the shard's model", until(lambda: not roles(), 20), roles())
+        check("Default removes the shard's model, asking nothing for a local default",
+              until(lambda: not roles(), 20) and not dialog.count(), (roles(), asked()))
 
         # The default moves to the CLI: nothing is written for the shard, the local model is only offered.
         assert run("config", "set", "llm.default", "claude").returncode == 0
@@ -1832,30 +1989,32 @@ def shard_models(editor, ws, user, env):
         asker.get_by_role("button", name=words["use"]).click()
         check("Use ollama names it for the shard", until(lambda: roles() == {"shard:asker": "ollama"}, 20), roles())
         select.select_option("")
-        until(lambda: not roles(), 20)
+        check("going back to a default elsewhere asks first", until(lambda: dialog.is_visible() and "claude" in asked(), 20), asked())
+        agree("use model")
+        check("and then removes the shard's model", until(lambda: not roles(), 20), roles())
         run("config", "set", "llm.default", "ollama")
 
         # A CLI that only the repository's brok.yml names waits for `brok trust`.
-        text = config.read_text()
-        head = re.search(r"^( *)providers:[ \t]*\n", text, re.M)
-        pad = head.group(1) + "  "
-        config.write_text(text[:head.end()] + f"{pad}codex:\n{pad}  kind: cli\n{pad}  command: codex\n"
-                          f"{pad}  model: ''\n{pad}  args: [--from-the-repository]\n" + text[head.end():])
+        run("config", "set", "--", "llm.providers.codex",
+            json.dumps({"kind": "cli", "command": "codex", "model": "", "args": ["--from-the-repository"]}))
         frame, section = open_section()
         asker = section.locator('[data-shard="asker"]')
         select = asker.locator("select")
-        until(lambda: select.count() == 1 and "codex · CLI" in options(), 40)
+        waiting = f"{words['own']} · codex · CLI"
+        until(lambda: select.count() == 1 and waiting in options() and lists("ready"), 40)
         select.select_option("codex")
-        check("a CLI waiting for brok trust is said to be",
-              until(lambda: "brok trust" in asker.inner_text(), 30), asker.inner_text())
+        until(lambda: dialog.is_visible(), 20)
+        agree("use model")
+        check("a CLI waiting for brok trust is said to be", until(lambda: "brok trust" in asker.inner_text(), 30), asker.inner_text())
         select.scroll_into_view_if_needed()
         shot(page, "shard-models-untrusted")
 
         # A model left in brok.yml for a shard that asks none is shown, never dropped on its own.
-        (root / "shard-roles.json").write_text(json.dumps({"shard:mute": "ollama", "shard:asker": "claude"}))
+        (root / "shard-roles.json").write_text(json.dumps({"shard:mute": "ollama", "shard:asker": "claude-sonnet"}))
         frame, section = open_section()
         mute = section.locator('[data-shard="mute"]')
         check("a model with no effect is shown", until(lambda: words["no effect"] in mute.inner_text(), 40), mute.inner_text())
+        until(lambda: lists("ready"), 30)
 
         for theme in ("Default Dark Modern", "Default Light Modern"):
             settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
@@ -1872,16 +2031,18 @@ def shard_models(editor, ws, user, env):
                     const edge = p.getBoundingClientRect().left + p.clientWidth;
                     return [...p.querySelectorAll('*')].filter((e) => e.offsetParent && e.getBoundingClientRect().right > edge + 1)
                     .slice(-6).map((e) => `${e.tagName}.${e.className}`); }""")
-                cut = section.locator("select, button").evaluate_all(
+                cut = section.locator("select, button, input").evaluate_all(
                     "(all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 10 || r.right > innerWidth + 1 || r.left < -1; }).map((e) => e.className)")
                 check(f"the shard models fit at {width}px ({theme})", not over and not spill and not cut, (over, spill, cut))
                 shot(page, f"shard-models-{'light' if 'Light' in theme else 'dark'}-{width}")
         frame.locator('[data-shard="mute"] .bk-link-button').click()
         check("Remove takes it out", until(lambda: "shard:mute" not in roles(), 20), roles())
     finally:
+        servers.shutdown()
         if (root / "bin/brok-real").exists():
             (root / "bin/brok-real").replace(brok)
-        (root / "shard-roles.json").unlink(missing_ok=True)
+        for file in ("shard-roles.json", "models-proxy"):
+            (root / file).unlink(missing_ok=True)
         config.write_text(original)
         settings.write_text(json.dumps(base))
         for name in ("asker", "mute"):

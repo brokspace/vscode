@@ -5,8 +5,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
-import { parseExportLine, schemaTakesShardRoles } from './agents';
+import { parseExportLine, schemaTakesShardRoles, shardRoleKey } from './agents';
 import { type Collaboration, type Flavor, type LevelCurrent, type LevelList, levelArgs, parseLevelCurrent, parseLevelList } from './levels';
+import { cliNameTaken, isAgentCli } from './models';
 import type {
     AgentDisabled,
     AgentEnabled,
@@ -38,6 +39,7 @@ import type {
     StatsSummary,
 } from './protocol';
 import { skillBody, WATCH_TOPICS } from './runs';
+import { planShardModel, type ShardModelPick } from './shard-models';
 import { type ImportScan, importArgs } from './skills';
 
 const EXE = process.platform === 'win32' ? 'brok.exe' : 'brok';
@@ -346,6 +348,59 @@ export class Brok {
                 throw new Error(`Added ${command}, but it is now the default model and \`${previous}\` could not be put back: ${reason}`);
             }
         }
+    }
+
+    /** Picks run one after the other: each reads brok.yml to choose a name that is free. */
+    private shardPicks: Promise<unknown> = Promise.resolve();
+
+    /**
+     * Names the picked model for a shard (`llm.roles` `shard:<name>`), first
+     * adding its entry to `llm.providers` when there is none. An existing
+     * entry is never changed, and `llm.default` stays. Resolves to the entry's
+     * name, or `undefined` when brok.yml no longer matches the pick, in which
+     * case nothing is written.
+     */
+    setShardModel(root: string, shard: string, pick: ShardModelPick): Promise<string | undefined> {
+        const done = this.shardPicks.then(() => this.applyShardModel(root, shard, pick));
+        this.shardPicks = done.catch(() => undefined);
+        return done;
+    }
+
+    private async applyShardModel(root: string, shard: string, pick: ShardModelPick): Promise<string | undefined> {
+        const config = await this.config(root);
+        let name: string;
+        let added = false;
+        if (pick.connection) {
+            const plan = planShardModel(config, pick);
+            if (!plan) {
+                return undefined;
+            }
+            name = plan.name;
+            if (plan.add) {
+                await this.setConfig(root, `llm.providers.${name}`, plan.add);
+                added = true;
+            }
+        } else {
+            // An agent CLI that is not in AI Models: `brok setup llm --cli` adds it and records the approval.
+            const providers = config.llm.providers ?? {};
+            const there = Object.values(providers).some((p) => p.kind === 'cli' && p.command === pick.base);
+            if (!isAgentCli(pick.base) || there || cliNameTaken(config, pick.base) || !Object.hasOwn(providers, config.llm.default)) {
+                return undefined;
+            }
+            await this.addCli(root, pick.base, undefined, false, pick.model);
+            name = pick.base;
+            added = true;
+        }
+        try {
+            await this.setConfig(root, shardRoleKey(shard), name);
+        } catch (error) {
+            if (!added) {
+                throw error;
+            }
+            const reason = error instanceof Error ? error.message : String(error);
+            throw new Error(`Added ${name} to AI Models, but it could not be named for ${shard}: ${reason}`);
+        }
+        return name;
     }
 
     /** `value` is YAML; JSON is YAML too, and keeps strings strings. */
