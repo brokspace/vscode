@@ -19,9 +19,10 @@ import { llmName } from '../src/core/models';
 import { checklist, emptyProgress, isActive, type Progress } from '../src/core/onboarding';
 import type { SkillInfo } from '../src/core/protocol';
 import { cite, formatMs } from '../src/core/text';
-import type { Busy, ChatTurn, ContextChip, ContextSource, SettingsSection, TaskDetail } from '../src/webview-protocol';
+import type { Busy, ChatTurn, ContextChip, ContextSource, PackSummary, SettingsSection, TaskDetail } from '../src/webview-protocol';
 import { AgentCards, AgentStrip, useAgents } from './agentcards';
 import { codicon, type Host, t } from './host';
+import { KnowledgeBadges } from './knowledge';
 import { LevelPill } from './levelpill';
 import { PopMenu } from './menu';
 import { ModelPill } from './modelpill';
@@ -69,6 +70,8 @@ export function ChatApp({
     // `undefined` until the extension has asked brok.
     const [level, setLevel] = React.useState<LevelState | undefined>();
     const [route, setRoute] = React.useState<Route>('auto');
+    // Whether brok can build a Context Pack, and Engineering Knowledge is on.
+    const [pack, setPack] = React.useState(host.knowledge.pack);
     const { agents, announcement: agentsAnnouncement } = useAgents(host);
     const [pick, setPick] = React.useState(0);
     const [menuClosed, setMenuClosed] = React.useState(false);
@@ -98,6 +101,9 @@ export function ChatApp({
                         break;
                     case 'level/state':
                         setLevel(msg.level);
+                        break;
+                    case 'knowledge/state':
+                        setPack(msg.knowledge.pack);
                         break;
                     case 'composer/set':
                         // Brokspace: Search the Workspace and Ask Brokspace: the same box, set to one of the routes.
@@ -275,6 +281,9 @@ export function ChatApp({
         ['pick', '@files', t('Files you pick'), 'files'],
         ['agents', '@agents', t('The state and results of your Brok Agents'), 'layout-panel'],
     ];
+    if (pack) {
+        sources.push(['pack', '@pack', t('Context Pack: code, decisions and risks for a task'), 'package']);
+    }
     const at = CONTEXT_WORD.exec(draft);
     /** Why a source cannot be attached right now; `undefined` when it can. */
     const unavailable = (source: ContextSource): string | undefined => {
@@ -287,8 +296,10 @@ export function ChatApp({
         return (source === 'file' || source === 'diagnostics') && !editor.file ? t('No file of this folder is open') : undefined;
     };
     const attachNow = (source: ContextSource) => {
-        host.post({ type: 'context/add', source });
-        setDraft(at ? draft.slice(0, draft.length - at[0].length) + at[1] : draft);
+        const rest = at ? draft.slice(0, draft.length - at[0].length) + at[1] : draft;
+        // A pack is built for what the box says (the extension asks when it says nothing).
+        host.post(source === 'pack' ? { type: 'context/add', source, task: rest } : { type: 'context/add', source });
+        setDraft(rest);
         input.current?.focus();
     };
     const entries: Entry[] = menuClosed
@@ -598,6 +609,7 @@ export function ChatApp({
                             ))}
                         </ul>
                     )}
+                    {chips.items.map((chip) => chip.pack && <PackContents key={chip.id} id={chip.id} pack={chip.pack} host={host} />)}
                     <textarea
                         ref={input}
                         rows={Math.min(8, Math.max(2, draft.split('\n').length))}
@@ -629,7 +641,10 @@ export function ChatApp({
                                 label: description,
                                 hint: unavailable(source),
                                 disabled: !ready || !!unavailable(source),
-                                run: () => host.post({ type: 'context/add', source }),
+                                run: () =>
+                                    host.post(
+                                        source === 'pack' ? { type: 'context/add', source, task: draft } : { type: 'context/add', source },
+                                    ),
                             }))}
                             up
                         />
@@ -878,7 +893,9 @@ function Chip({ chip, host }: { chip: ContextChip; host: Host }): React.ReactEle
                 ? 'git-compare'
                 : chip.kind === 'agents'
                   ? 'layout-panel'
-                  : 'file-code';
+                  : chip.kind === 'pack'
+                    ? 'package'
+                    : 'file-code';
     return (
         <li className={`bk-chip ${chip.omitted ? 'bk-chip-omitted' : ''}`}>
             <span className={codicon(icon)} aria-hidden="true" />
@@ -906,6 +923,96 @@ function Chip({ chip, host }: { chip: ContextChip; host: Host }): React.ReactEle
                 onClick={() => host.post({ type: 'context/remove', id: chip.id })}
             />
         </li>
+    );
+}
+
+function indexLabel(status: string): string {
+    switch (status) {
+        case 'current':
+            return t('Index up to date');
+        case 'stale':
+            return t('Index out of date');
+        case 'partial':
+            return t('Index partly built');
+        case 'missing':
+            return t('No index: no code is in this pack');
+        default:
+            return status;
+    }
+}
+
+function sectionLabel(section: string): string {
+    switch (section) {
+        case 'decisions':
+            return t('Decisions and facts');
+        case 'risks':
+            return t('Risks and to review');
+        case 'conventions':
+            return t('Conventions');
+        case 'code':
+            return t('Code and documentation');
+        case 'changes':
+            return t('Recent changes');
+        default:
+            return section;
+    }
+}
+
+/** What a Context Pack holds, before it is sent: every item, how fresh the index was, and brok's notes. Text only. */
+function PackContents({ id, pack, host }: { id: string; pack: PackSummary; host: Host }): React.ReactElement {
+    const sections = [...new Set(pack.items.map((item) => item.section))];
+    return (
+        <div className="bk-pack">
+            <div className={`bk-pack-index ${pack.indexStatus === 'current' ? '' : 'bk-pack-warn'}`}>
+                {indexLabel(pack.indexStatus)}
+                {pack.staleFiles.length > 0 && `: ${pack.staleFiles.join(', ')}`}
+            </div>
+            {pack.notes.map((note) => (
+                <div key={note} className="bk-pack-note">
+                    {note}
+                </div>
+            ))}
+            <details>
+                <summary>
+                    {pack.items.length === 1 ? t('1 item in the pack') : t('{0} items in the pack', pack.items.length)}
+                    {pack.omitted > 0 && `, ${t('{0} left out', pack.omitted)}`}
+                </summary>
+                {sections.map((section) => (
+                    <div key={section}>
+                        <div className="bk-pack-section">{sectionLabel(section)}</div>
+                        <ul>
+                            {pack.items.map(
+                                (item, index) =>
+                                    item.section === section && (
+                                        // biome-ignore lint/suspicious/noArrayIndexKey: the index is what the extension opens.
+                                        <li key={index} title={item.why.join('; ')}>
+                                            {item.open ? (
+                                                <button
+                                                    type="button"
+                                                    className="bk-link-button"
+                                                    onClick={() => host.post({ type: 'context/openPackItem', id, index })}
+                                                >
+                                                    {item.ref}
+                                                </button>
+                                            ) : (
+                                                <span>{item.ref}</span>
+                                            )}
+                                            {item.title && !item.ref.startsWith(item.title) && (
+                                                <span className="bk-pack-title"> {item.title}</span>
+                                            )}
+                                            <KnowledgeBadges
+                                                status={item.status}
+                                                // All code and history comes from the repository: no need to say so on each.
+                                                standing={section === 'code' || section === 'changes' ? undefined : item.standing}
+                                            />
+                                        </li>
+                                    ),
+                            )}
+                        </ul>
+                    </div>
+                ))}
+            </details>
+        </div>
     );
 }
 

@@ -7,13 +7,13 @@
  * editor and shows the result as chips before anything is sent.
  */
 
-import type { ContextChip } from '../webview-protocol';
-import type { ConversationTurn } from './protocol';
+import type { ContextChip, PackSummary } from '../webview-protocol';
+import type { ContextPack, ConversationTurn } from './protocol';
 
 export const MAX_ITEM_CHARS = 12_000;
 export const MAX_TOTAL_CHARS = 40_000;
 
-export type ContextKind = 'file' | 'selection' | 'diagnostics' | 'diff' | 'agents';
+export type ContextKind = 'file' | 'selection' | 'diagnostics' | 'diff' | 'agents' | 'pack';
 
 export interface ContextItem {
     id: string;
@@ -29,6 +29,32 @@ export interface ContextItem {
     redactions: number;
     /** Outside the workspace, attached because the user picked it. */
     external: boolean;
+    /** A Context Pack: what brok says is in it. */
+    pack?: ContextPack;
+}
+
+/** A Context Pack of `brok pack` as an attachment: its `text` is what is sent, within the limit of one item. */
+export function packItem(id: string, label: string, pack: ContextPack): ContextItem {
+    return { ...makeItem(id, 'pack', label, pack.text), pack };
+}
+
+function packSummary(pack: ContextPack): PackSummary {
+    return {
+        indexStatus: pack.index?.status ?? '',
+        staleFiles: pack.index?.stale_files ?? [],
+        notes: pack.notes ?? [],
+        omitted: pack.omitted?.total ?? 0,
+        // No paths: that of a memory outside the project is a full path on this machine.
+        items: (pack.items ?? []).map((item) => ({
+            section: item.section,
+            ref: item.ref,
+            title: item.title,
+            standing: item.standing,
+            status: item.status,
+            why: item.why ?? [],
+            open: !!item.path && !/^([A-Za-z]:|[\\/]|\.\.)/.test(item.path),
+        })),
+    };
 }
 
 /** Files that hold credentials: never attached, whatever the user does. */
@@ -202,6 +228,7 @@ export function chipOf(item: ContextItem, omitted: boolean): ContextChip {
         redactions: item.redactions,
         external: item.external,
         omitted,
+        ...(item.pack ? { pack: packSummary(item.pack) } : {}),
     };
 }
 
@@ -213,7 +240,10 @@ export function contextTurns(items: ContextItem[]): ConversationTurn[] {
     if (!items.length) {
         return [];
     }
-    const parts = items.map((item) => `### ${item.label}\n\`\`\`\n${item.text.replace(/```/g, '`​``')}\n\`\`\``);
+    // A Context Pack goes as brok wrote it: it says itself that it is data, and quotes what it copied.
+    const parts = items.map((item) =>
+        item.kind === 'pack' ? item.text : `### ${item.label}\n\`\`\`\n${item.text.replace(/```/g, '`​``')}\n\`\`\``,
+    );
     return [
         {
             role: 'user',

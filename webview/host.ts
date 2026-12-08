@@ -1,7 +1,7 @@
 // Brokspace for VS Code. SPDX-License-Identifier: MIT
 
-import type { Memory } from '../src/core/protocol';
-import type { BrokspaceState, HostMessage, Page, WebviewMessage } from '../src/webview-protocol';
+import type { Memory, ReviewReport } from '../src/core/protocol';
+import type { BrokspaceState, HostMessage, KnowledgeState, Page, WebviewMessage } from '../src/webview-protocol';
 
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void };
 
@@ -31,6 +31,10 @@ export class Host {
     memories: Memory[] = [];
     memoriesLoaded = false;
     memoriesError: string | undefined;
+    /** Engineering Knowledge: off until the extension says what brok can do. */
+    knowledge: KnowledgeState = { enabled: false, decisions: false, review: false, pack: false };
+    review: ReviewReport | undefined;
+    reviewError: string | undefined;
 
     protected readonly api = acquireVsCodeApi();
     protected readonly listeners = new Set<Listener>();
@@ -93,6 +97,11 @@ export class Host {
                 this.memories = msg.memories;
                 this.memoriesLoaded = msg.loaded;
                 this.memoriesError = msg.error;
+                this.review = msg.review;
+                this.reviewError = msg.reviewError;
+                break;
+            case 'knowledge/state':
+                this.knowledge = msg.knowledge;
                 break;
             case 'rpc': {
                 const call = this.calls.get(msg.id);

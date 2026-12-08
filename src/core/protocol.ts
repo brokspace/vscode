@@ -77,6 +77,128 @@ export interface Memory {
     body: string;
     /** Absolute path of the Markdown file. */
     path: string;
+    /** `confirmed`, `repository` or `suggestion`; absent from session records and older brok. */
+    standing?: string;
+    /** `active`, `needs-review`, `stale` or `superseded`. `memory list` computes only what files state and supersession. */
+    status?: string;
+    verified?: string;
+    verified_here?: string;
+    supersedes?: string[];
+    superseded_by?: string[];
+    relates_to?: string[];
+    evidence?: Evidence[];
+    /** Why it is up for review (`show` and `review`, never `list`). */
+    signals?: Signal[];
+    warnings?: string[];
+}
+
+/**
+ * One piece of evidence of a memory or decision (brok docs/memory.md). `state`,
+ * `path` and the lines are what brok found looking it up: absent from
+ * `memory list`, and for what brok never checks (`pr`).
+ */
+export interface Evidence {
+    type: string;
+    target: string;
+    fingerprint?: string;
+    /** `resolved`, `moved` or `unresolved`. */
+    state?: string;
+    path?: string;
+    start_line?: number;
+    end_line?: number;
+    changed?: boolean;
+    detail?: string;
+}
+
+/** One reason a memory is up for review. */
+export interface Signal {
+    kind: string;
+    status: string;
+    reason: string;
+    evidence?: string;
+}
+
+/** `brok memory review --json`. */
+export interface ReviewReport {
+    items: ReviewItem[];
+    checked: number;
+    review_after?: number;
+    not_checked: number;
+}
+
+export interface ReviewItem {
+    ref: string;
+    id: string;
+    scope: string;
+    title: string;
+    kind: string;
+    standing: string;
+    status: string;
+    updated: string;
+    path: string;
+    signals: Signal[];
+    evidence?: Evidence[];
+}
+
+/** One decision of `brok memory decisions ... --json`: a decision memory, or an ADR file (scope `adr`). */
+export interface Decision {
+    ref: string;
+    id: string;
+    scope: string;
+    title: string;
+    tags: string[];
+    created: string;
+    updated: string;
+    path: string;
+    standing: string;
+    status: string;
+    source?: string;
+    stated_status?: string;
+    signals?: Signal[];
+    supersedes?: string[];
+    superseded_by?: string[];
+    proposed_by?: string[];
+    relates_to?: string[];
+    related_by?: string[];
+    evidence?: Evidence[];
+    warnings?: string[];
+    /** `show` only. */
+    body?: string;
+    alternatives?: string;
+    shares_evidence?: { ref: string; evidence: string[] }[];
+}
+
+export interface DecisionList {
+    decisions: Decision[];
+    total: number;
+    warnings?: string[];
+}
+
+/** `brok pack <task> --json`. `title`, `why` and `content` are untrusted data; `text` is what goes in a prompt. */
+export interface ContextPack {
+    schema: number;
+    text: string;
+    task: string;
+    estimated_tokens: number;
+    bytes: number;
+    index: { status: string; stale_files?: string[] };
+    notes?: string[];
+    items?: PackItem[];
+    omitted?: { total: number };
+}
+
+export interface PackItem {
+    section: string;
+    kind: string;
+    ref: string;
+    title: string;
+    standing?: string;
+    status?: string;
+    why?: string[];
+    /** Of a memory outside the project, a full path on this machine: never shown. */
+    path?: string;
+    start_line?: number;
+    end_line?: number;
 }
 
 /** What to remember (`brok memory add`). */

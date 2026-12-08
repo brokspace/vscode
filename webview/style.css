@@ -972,6 +972,45 @@ body.vscode-high-contrast-light .bk-hub-card {
     opacity: 0.85;
 }
 
+.bk-pack {
+    min-width: 0;
+    max-height: 30vh;
+    overflow-y: auto;
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+}
+
+.bk-pack-index,
+.bk-pack-note,
+.bk-pack-section,
+.bk-pack-title {
+    color: var(--vscode-descriptionForeground);
+}
+
+.bk-pack-warn,
+.bk-pack-note {
+    color: var(--vscode-editorWarning-foreground, var(--vscode-foreground));
+}
+
+.bk-pack-section {
+    margin-top: var(--bk-space-1);
+}
+
+.bk-pack summary {
+    cursor: pointer;
+}
+
+.bk-pack ul {
+    margin: 0;
+    padding: 0 0 0 var(--bk-space-3);
+    list-style: none;
+}
+
+.bk-pack li .bk-badge {
+    margin-left: var(--bk-space-1);
+    white-space: normal;
+}
+
 .bk-turn-context {
     color: var(--vscode-descriptionForeground);
     font-size: 0.9em;

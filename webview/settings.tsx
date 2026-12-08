@@ -81,12 +81,14 @@ import {
     isDiagnostics,
     loadsDiagnostics,
     type McpStatus,
+    type MemoryTab,
     type SettingsScope,
     type SettingsSection,
     type ShowOptions,
     scopeAccepts,
 } from '../src/webview-protocol';
 import { codicon, type Host, t } from './host';
+import { DecisionsPane, Disclosure, KnowledgeBadges, knowledgeScope, MemoryDetail, ReviewPane } from './knowledge';
 import { mcpText } from './mcp';
 
 /** A shard's picker with more models than this has a filter above it. */
@@ -139,6 +141,9 @@ export class SettingsApp extends React.Component<{
 
     protected memoryFilter = '';
     protected memoryScope: MemoryScope | 'all' = 'all';
+    protected memoryTab: MemoryTab = 'memories';
+    /** Memories whose details are open, as `scope:id`. */
+    protected openMemories = new Set<string>();
     protected draft: { title: string; body: string; kind: MemoryKind; scope: MemoryScope; tags: string } = emptyDraft();
     protected showDraft = false;
     protected linkDraft: LinkDraft = emptyLink();
@@ -257,6 +262,10 @@ export class SettingsApp extends React.Component<{
         }
         if (options.addMemory) {
             this.showDraft = true;
+            this.memoryTab = 'memories';
+        }
+        if (options.memoryTab) {
+            this.memoryTab = options.memoryTab;
         }
         // brok.yml may have changed since the page was drawn (edited by hand, `brok setup llm` in a terminal).
         void this.loadConfig();
@@ -1084,7 +1093,59 @@ export class SettingsApp extends React.Component<{
                         !enabled || this.isolated,
                     )}
                 </div>
-                {enabled && this.renderMemories()}
+                {enabled && this.renderKnowledge()}
+            </>
+        );
+    }
+
+    /** The memories, with Decisions and Review next to them when brok has them. */
+    protected renderKnowledge(): React.ReactNode {
+        const knowledge = this.host.knowledge;
+        const tabs: { id: MemoryTab; label: string }[] = [{ id: 'memories', label: t('Memories') }];
+        if (knowledge.decisions) {
+            tabs.push({ id: 'decisions', label: t('Decisions') });
+        }
+        if (knowledge.review) {
+            const waiting = this.host.review?.items.length;
+            tabs.push({ id: 'review', label: waiting ? t('Review ({0})', waiting) : t('Review') });
+        }
+        const tab = tabs.some((entry) => entry.id === this.memoryTab) ? this.memoryTab : 'memories';
+        return (
+            <>
+                {knowledge.missing !== undefined && (
+                    <p role="note" className="bk-muted bk-knowledge-hint">
+                        {t(
+                            'Evidence, decisions, memory review and Context Packs need a newer brok than {0}. Try "brok upgrade" in a terminal.',
+                            knowledge.missing,
+                        )}
+                    </p>
+                )}
+                {tabs.length > 1 && (
+                    <div className="bk-choices bk-knowledge-tabs" role="radiogroup" aria-label={t('What to show')}>
+                        {tabs.map((entry) => (
+                            <button
+                                type="button"
+                                key={entry.id}
+                                role="radio"
+                                aria-checked={tab === entry.id}
+                                className={`bk-choice ${tab === entry.id ? 'bk-choice-on' : ''}`}
+                                onClick={() => {
+                                    this.memoryTab = entry.id;
+                                    this.update();
+                                }}
+                            >
+                                {entry.label}
+                            </button>
+                        ))}
+                    </div>
+                )}
+                {tab === 'decisions' ? (
+                    <DecisionsPane host={this.host} />
+                ) : tab === 'review' ? (
+                    <ReviewPane host={this.host} />
+                ) : (
+                    this.renderMemories()
+                )}
             </>
         );
     }
@@ -1160,14 +1221,26 @@ export class SettingsApp extends React.Component<{
     }
 
     protected renderMemoryItem(memory: Memory): React.ReactNode {
+        const key = `${memory.scope}:${memory.id}`;
+        const knowledge = this.host.knowledge;
+        // `memory list` knows only what files state; the review knows what looking at the code found.
+        const reviewed = this.host.review?.items.find((item) => `${item.scope}:${item.id}` === key);
+        // Evidence is looked up by the brok that also has these commands.
+        const details = (knowledge.decisions || knowledge.review) && memory.kind !== 'session';
+        const open = details && this.openMemories.has(key);
+        const links = memory.evidence?.length ?? 0;
         return (
-            <li key={`${memory.scope}:${memory.id}`} className="bk-memory">
+            <li key={key} className="bk-memory">
                 <button type="button" className="bk-memory-main" title={memory.path} onClick={() => this.host.openFile(memory.path)}>
                     <span className="bk-memory-title">{memory.title}</span>
                     <span className="bk-memory-body">{firstLine(memory.body)}</span>
                     <span className="bk-memory-meta">
                         <span className={`bk-badge bk-kind-${memory.kind}`}>{kindLabel(memory.kind)}</span>
                         <span className="bk-badge">{scopeLabel(memory.scope)}</span>
+                        {knowledge.enabled && <KnowledgeBadges status={reviewed?.status ?? memory.status} standing={memory.standing} />}
+                        {knowledge.enabled && links > 0 && (
+                            <span className="bk-tag">{links === 1 ? t('1 link') : t('{0} links', links)}</span>
+                        )}
                         {memory.tags.map((tag) => (
                             <span key={tag} className="bk-tag">
                                 #{tag}
@@ -1177,6 +1250,21 @@ export class SettingsApp extends React.Component<{
                     </span>
                 </button>
                 <span className="bk-memory-actions">{this.iconButton('trash', t('Forget'), () => this.forget(memory))}</span>
+                {details && (
+                    <div className="bk-memory-more">
+                        <Disclosure
+                            open={open}
+                            label={t('Details of {0}', memory.title)}
+                            onToggle={() => {
+                                if (!this.openMemories.delete(key)) {
+                                    this.openMemories.add(key);
+                                }
+                                this.update();
+                            }}
+                        />
+                        {open && <MemoryDetail host={this.host} scope={memory.scope} id={memory.id} />}
+                    </div>
+                )}
             </li>
         );
     }
@@ -3617,6 +3705,9 @@ export function scopeLabel(scope: MemoryScope): string {
             return t('Shared');
         case 'global':
             return t('Global');
+        default:
+            // A note of an Obsidian vault.
+            return knowledgeScope(scope);
     }
 }
 

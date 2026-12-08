@@ -27,6 +27,7 @@ import { lastLines } from './core/text';
 import { checkDue, latestExtensionRelease, newerRelease } from './core/updates';
 import { announcement } from './core/whatsnew';
 import { importSkill } from './import-skill';
+import { Knowledge } from './knowledge';
 import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
 import { AgentRuns } from './runs';
@@ -51,13 +52,14 @@ export interface BrokspaceApi {
 
 export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     const model = new BrokspaceModel(context.globalStorageUri.fsPath);
-    const memory = new MemoryStore(model);
+    const knowledge = new Knowledge(model);
+    const memory = new MemoryStore(model, knowledge);
     const settings = new SettingsPanel(context, model, memory);
     const runs = new AgentRuns(model);
     const chat = new ChatPanel(context, model, memory, runs);
     const agents = new AgentsPanel(context, model, memory, runs);
     const output = vscode.window.createOutputChannel('Brokspace');
-    context.subscriptions.push(model, memory, runs, settings, chat, agents, output);
+    context.subscriptions.push(model, knowledge, memory, runs, settings, chat, agents, output);
     context.subscriptions.push(...registerBrokYml(context, model));
 
     // Older editors have no Secondary Side Bar: the views contributed to the
@@ -355,6 +357,26 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         const forget = t('Forget');
         if (target && (await vscode.window.showWarningMessage(t('Forget "{0}"?', target.title), { modal: true }, forget)) === forget) {
             await memory.forget(target).catch((error) => vscode.window.showErrorMessage(message(error)));
+        }
+    });
+
+    // ---------------------------------------------------------------- engineering knowledge
+    // Confirming and dismissing have no command: they are asked from the memory they are about.
+    const showKnowledge = async (feature: 'decisions' | 'review') => {
+        if (!requireReady()) {
+            return;
+        }
+        if ((await knowledge.settled())[feature]) {
+            openSettings('memory', { memoryTab: feature });
+        } else {
+            knowledge.explainUnavailable();
+        }
+    };
+    register('brokspace.showDecisions', () => showKnowledge('decisions'));
+    register('brokspace.reviewMemories', () => showKnowledge('review'));
+    register('brokspace.buildContextPack', async () => {
+        if (requireReady()) {
+            await chat.buildPack();
         }
     });
 
