@@ -12,6 +12,7 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The README shows release, license and compatibility badges under the tagline, and ends with a short note inviting a star on GitHub.
 - The README is rewritten for someone new (install, first question, what needs a model, one example per feature), with new pictures taken in a real editor.
 - Plainer wording in the extension: "model" instead of "LLM" in messages and buttons, "coding agents" everywhere, shorter descriptions of the settings, and clearer welcome texts.
 - The editor tests in CI drive brok 0.24.0, so the checks of levels and of Engineering Knowledge run there.
