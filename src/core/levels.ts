@@ -287,6 +287,23 @@ export function levelTitle(name: string, t: (text: string, ...args: string[]) =>
     }
 }
 
+/** `Guided`, in the UI language, or `Default` with no level: the short name the selector shows. */
+export function levelName(name: string | undefined, t: (text: string) => string): string {
+    switch (name) {
+        case undefined:
+        case '':
+            return t('Default');
+        case 'guided':
+            return t('Guided');
+        case 'copilot':
+            return t('Copilot');
+        case 'autonomous':
+            return t('Autonomous');
+        default:
+            return name;
+    }
+}
+
 /**
  * What a level (or a brok 0.21 mode) is for, in the UI language; brok's own
  * summary, in English, for a name this list does not know.
@@ -296,7 +313,7 @@ export function levelSummary(name: string, t: (text: string) => string, fallback
         case 'guided':
             return t('Beginner: small steps, explains, asks often, waits for your approval before changes');
         case 'copilot':
-            return t('Checkpoints: agrees a plan first, pauses after it, before risky changes and before finishing');
+            return t('Checkpoints: agrees a plan first, pauses after it, before risky or wide changes and before finishing');
         case 'autonomous':
             return t('Full-scale creation: goes end to end within the agreed scope and reports at the end');
         case 'junior':

@@ -30,6 +30,8 @@ export function PopMenu({
     up = false,
     align = 'left',
     onOpen,
+    note,
+    startAtChecked = false,
 }: {
     /** The accessible name of the button and the menu. */
     label: string;
@@ -40,11 +42,16 @@ export function PopMenu({
     up?: boolean;
     align?: 'left' | 'right';
     onOpen?: () => void;
+    /** A line under the items, read with the menu. */
+    note?: string;
+    /** Opens with the focus on the checked item, as a select does. */
+    startAtChecked?: boolean;
 }): React.ReactElement {
     const [open, setOpen] = React.useState(false);
     const [active, setActive] = React.useState(0);
     const button = React.useRef<HTMLButtonElement>(null);
     const menu = React.useRef<HTMLDivElement>(null);
+    const noteId = React.useId();
 
     // The first item from `from` that can take the focus, going `step` at a time.
     const enabled = (from: number, step: 1 | -1) => {
@@ -67,7 +74,14 @@ export function PopMenu({
     }, []);
     const show = () => {
         setOpen(true);
-        setActive(0);
+        setActive(
+            startAtChecked
+                ? Math.max(
+                      0,
+                      items.findIndex((item) => item.checked),
+                  )
+                : 0,
+        );
         onOpen?.();
     };
 
@@ -160,6 +174,7 @@ export function PopMenu({
                     className={`bk-nav-menu ${up ? 'bk-nav-up' : ''} ${align === 'right' ? 'bk-nav-right' : ''}`}
                     role="menu"
                     aria-label={label}
+                    aria-describedby={note ? noteId : undefined}
                     onKeyDown={onKeyDown}
                 >
                     {items.map((item, index) => (
@@ -190,6 +205,11 @@ export function PopMenu({
                             </button>
                         </React.Fragment>
                     ))}
+                    {note && (
+                        <div id={noteId} className="bk-nav-note" role="none">
+                            {note}
+                        </div>
+                    )}
                 </div>
             )}
         </div>

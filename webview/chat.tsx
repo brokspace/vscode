@@ -648,8 +648,8 @@ export function ChatApp({
                             }))}
                             up
                         />
-                        <span className="bk-spacer" />
                         <LevelPill host={host} state={level} busy={running} onThisChat={(text) => suggest(text)} />
+                        <span className="bk-spacer" />
                         <ModelPill
                             host={host}
                             model={llm}

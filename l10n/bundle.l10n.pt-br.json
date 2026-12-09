@@ -639,7 +639,6 @@
   "Back to the stored level": "Voltar ao nível salvo",
   "Back to the stored level: {0}.": "De volta ao nível salvo: {0}.",
   "Beginner: small steps, explains, asks often, waits for your approval before changes": "Iniciante: passos pequenos, explica, pergunta com frequência, espera sua aprovação antes de mudar algo",
-  "Checkpoints: agrees a plan first, pauses after it, before risky changes and before finishing": "Pontos de controle: combina um plano primeiro e pausa depois dele, antes de mudanças arriscadas e antes de terminar",
   "Could not change the level: {0}": "Não foi possível mudar o nível: {0}",
   "Could not read the levels": "Não foi possível ler os níveis",
   "Default": "Padrão",
@@ -1092,5 +1091,12 @@
   "Evidence, decisions, memory review and Context Packs need a newer brok than {0}. Try \"brok upgrade\" in a terminal.": "Evidências, decisões, revisão de memórias e Context Packs precisam de um brok mais novo que o {0}. Tente \"brok upgrade\" em um terminal.",
   "What to show": "O que mostrar",
   "1 link": "1 evidência",
-  "{0} links": "{0} evidências"
+  "{0} links": "{0} evidências",
+  "Remove my default level": "Remover meu nível padrão",
+  "Your default level, {0}, applies in this workspace. For Default, remove it: that changes every workspace without a level of its own.": "Seu nível padrão, {0}, vale neste workspace. Para usar o Padrão, remova-o: isso muda todo workspace sem um nível próprio.",
+  "Guided": "Guiado",
+  "Copilot": "Copiloto",
+  "Autonomous": "Autônomo",
+  "Checkpoints: agrees a plan first, pauses after it, before risky or wide changes and before finishing": "Pontos de controle: combina um plano primeiro e pausa depois dele, antes de mudanças arriscadas ou amplas e antes de terminar",
+  "For questions and Quick Skills. A level changes how the model works with you, never what it may do or the checks of the project.": "Para perguntas e Skills rápidas. O nível muda como o modelo trabalha com você, nunca o que ele pode fazer nem as verificações do projeto."
 }

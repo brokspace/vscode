@@ -1,15 +1,16 @@
 // Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 import * as React from 'react';
-import { type LevelList, type LevelState, levelLabel, levelSummary, levelTitle } from '../src/core/levels';
+import { type LevelList, type LevelState, levelLabel, levelName, levelSummary, levelTitle } from '../src/core/levels';
 import { codicon, type Host, t } from './host';
 import { type MenuItem, PopMenu } from './menu';
 
 /**
- * The level (`brok level`) next to the model: what is in effect, a menu to
- * store another one for this workspace, and `/level` for this conversation
- * only. With brok 0.21 it drives that brok's collaboration modes instead,
- * labelled as the older brok; with an older brok nothing is shown.
+ * The level (`brok level`) selector next to **+**: the level in effect, a menu
+ * to store another one for this workspace, and `/level` for this conversation
+ * only. brok says which levels there are and which one applies. With brok 0.21
+ * it drives that brok's collaboration modes instead, labelled as the older
+ * brok; with an older brok nothing is shown.
  */
 export function LevelPill({
     host,
@@ -26,19 +27,47 @@ export function LevelPill({
 }): React.ReactElement | null {
     const [list, setList] = React.useState<LevelList | undefined>();
     const [failed, setFailed] = React.useState(false);
+    const [announcement, setAnnouncement] = React.useState('');
+    const said = React.useRef<string | undefined>(undefined);
 
-    if (!state || state.support === 'none') {
-        return null;
-    }
-    const flavor = state.support;
-    const override = state.override;
-    const stored = state.current?.level ? state.current : undefined;
-    const shown = levelLabel(override, flavor, t) ?? levelLabel(stored, flavor, t);
+    const support = state?.support ?? 'none';
+    const override = state?.override;
+    const stored = state?.current?.level ? state.current : undefined;
+    const effective = override ?? stored;
+    const flavor = support === 'none' ? 'levels' : support;
+    const full = levelLabel(effective, flavor, t);
+    const title = override
+        ? t('Level: {0}, for this conversation', full ?? '')
+        : full
+          ? stored?.source === 'user'
+              ? t('Level: {0}, your default', full)
+              : t('Level: {0}, for this workspace', full)
+          : t('Default level. Pick how much autonomy the agent has');
 
-    const load = () => {
+    const load = React.useCallback(() => {
         setFailed(false);
         host.rpc<LevelList>('levelList').then(setList, () => setFailed(true));
-    };
+    }, [host]);
+    // Read ahead, so that the menu opens on the level in effect.
+    React.useEffect(() => {
+        if (support !== 'none') {
+            load();
+        }
+    }, [support, load]);
+    // A change from the menu, `/level` or a terminal is said once; what was there at first is not.
+    React.useEffect(() => {
+        if (!state || support === 'none') {
+            return;
+        }
+        if (said.current !== undefined && said.current !== title) {
+            setAnnouncement(title);
+        }
+        said.current = title;
+    }, [state, support, title]);
+
+    if (support === 'none') {
+        return null;
+    }
     const choose = (level: string | undefined, scope?: 'workspace' | 'user') => {
         void host.rpc('chooseLevel', { level, scope });
     };
@@ -49,7 +78,7 @@ export function LevelPill({
                       id: 'l-default',
                       label: t('Default'),
                       hint: t('No level: the agent works as it normally would'),
-                      checked: !override && !stored,
+                      checked: !effective,
                       disabled: busy,
                       run: () => choose('', 'workspace'),
                   },
@@ -59,7 +88,7 @@ export function LevelPill({
             id: `l-${level.name}`,
             label: flavor === 'levels' ? levelTitle(level.name, t) : level.name,
             hint: levelSummary(level.name, t, level.summary),
-            checked: !override && stored?.level === level.name,
+            checked: effective?.level === level.name,
             disabled: busy,
             run: () => choose(level.name, 'workspace'),
         })),
@@ -100,28 +129,34 @@ export function LevelPill({
               ]
             : []),
     ];
-    const title = override
-        ? t('Level: {0}, for this conversation', shown ?? '')
-        : shown
-          ? stored?.source === 'user'
-              ? t('Level: {0}, your default', shown)
-              : t('Level: {0}, for this workspace', shown)
-          : t('Default level. Pick how much autonomy the agent has');
+    const short = levelName(effective?.level, t);
     return (
-        <PopMenu
-            label={flavor === 'modes' ? `${title} (${t('older brok: upgrade for levels')})` : title}
-            triggerClassName={`bk-pill bk-level-pill${override ? ' bk-level-override' : ''}`}
-            trigger={
-                <>
-                    <span className={codicon(override ? 'comment' : 'layers')} aria-hidden="true" />
-                    {shown && <span className="bk-pill-text">{shown}</span>}
-                    <span className={codicon('chevron-down')} aria-hidden="true" />
-                </>
-            }
-            items={items}
-            onOpen={load}
-            up
-            align="right"
-        />
+        <>
+            <PopMenu
+                label={flavor === 'modes' ? `${title} (${t('older brok: upgrade for levels')})` : title}
+                triggerClassName={`bk-pill bk-level-pill${override ? ' bk-level-override' : ''}`}
+                trigger={
+                    <>
+                        <span className={codicon(override ? 'comment' : 'layers')} aria-hidden="true" />
+                        <span className="bk-pill-text">{effective?.focus ? `${short} · ${effective.focus}` : short}</span>
+                        <span className={codicon('chevron-down')} aria-hidden="true" />
+                    </>
+                }
+                items={items}
+                onOpen={load}
+                note={
+                    flavor === 'levels'
+                        ? t(
+                              'For questions and Quick Skills. A level changes how the model works with you, never what it may do or the checks of the project.',
+                          )
+                        : undefined
+                }
+                startAtChecked
+                up
+            />
+            <span className="bk-sr-only" role="status">
+                {announcement}
+            </span>
+        </>
     );
 }

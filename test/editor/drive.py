@@ -1358,7 +1358,7 @@ def hub_looks(editor, ws, env, user):
 
 
 def levels(editor, ws, env):
-    """The level: the menu next to the model, /level for one conversation, and the command.
+    """The level: the selector next to +, /level for one conversation, and the command.
 
     With a brok that has `brok level` (0.22, or a staging build that still
     prints 0.21.0), the levels; with the released brok 0.21.0, its older
@@ -1400,9 +1400,12 @@ def levels(editor, ws, env):
         shot(page, "level-upgrade-hint")
         return
 
-    check("the level menu sits next to the model", until(lambda: pill.count() and pill.first.is_visible(), 20))
+    check("the level selector is in the message box", until(lambda: pill.count() and pill.first.is_visible(), 20))
+    plus = frame.locator(".bk-composer-bar .bk-context-button").bounding_box()
+    box = pill.bounding_box()
+    check("the level selector sits right after +", 0 <= box["x"] - (plus["x"] + plus["width"]) <= 12, (plus, box))
     check("the default (no level) is in effect at first",
-          until(lambda: pill_text() == "" and pill.get_attribute("title").startswith("Default level"), 10), pill_text())
+          until(lambda: pill_text() == "Default" and pill.get_attribute("title").startswith("Default level"), 10), pill_text())
 
     if has_modes:
         check("with brok 0.21 the menu says the brok is older", "older brok" in (pill.get_attribute("title") or ""),
@@ -1436,11 +1439,50 @@ def levels(editor, ws, env):
     menu = frame.locator(".bk-nav-menu")
     left, right, view = menu.evaluate("(e) => { const r = e.getBoundingClientRect(); return [r.left, r.right, innerWidth]; }")
     check("the menu fits in the side bar", left >= 0 and right <= view + 1, (left, right, view))
+    check("the menu says what a level does not change", "never what it may do" in menu.inner_text(), menu.inner_text())
+    focused = lambda: frame.evaluate("() => document.activeElement.textContent")  # noqa: E731
+    check("the menu opens on the level in effect", until(lambda: focused().startswith("Default"), 10), focused())
     shot(page, "level-menu")
-    frame.get_by_role("menuitemradio", name=re.compile("^Level 2 Copilot")).click()
-    check("choosing Level 2 Copilot stores it for this workspace",
+    # By keyboard only: Escape returns to the selector, Enter opens, arrows move, Enter chooses.
+    page.keyboard.press("Escape")
+    check("Escape closes the menu and returns to the selector",
+          until(lambda: not menu.count() and frame.evaluate("() => document.activeElement.className").find("bk-level-pill") >= 0, 10))
+    page.keyboard.press("Enter")
+    until(lambda: focused().startswith("Default"), 10)
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    check("choosing Level 2 Copilot by keyboard stores it for this workspace",
           until(lambda: stored() == {"level": "copilot", "number": 2, "focus": None, "source": "workspace"}, 15), stored())
-    check("the menu shows Level 2 Copilot", until(lambda: pill_text() == "Level 2 Copilot", 10), pill_text())
+    check("the selector shows Copilot", until(lambda: pill_text() == "Copilot", 10), pill_text())
+    status = frame.locator(".bk-composer-bar [role=status]")
+    check("a screen reader hears the new level",
+          until(lambda: status.inner_text() == "Level: Level 2 Copilot, for this workspace", 10), status.all_inner_texts())
+    subprocess.run(["brok", "level", "set", "guided"], cwd=ws, env=env, check=True, capture_output=True)
+    check("`brok level set` in a terminal shows in the selector", until(lambda: pill_text() == "Guided", 15), pill_text())
+
+    # A narrow side bar keeps the selector, the model and no sideways scroll.
+    editor.resize(170)
+    frame = editor.chat()
+    time.sleep(1)
+    width = lambda e: e.evaluate("(x) => [x.scrollWidth, x.clientWidth]")  # noqa: E731
+    wide, room = width(pill.locator(".bk-pill-text"))
+    check("at 170px the level is shown whole", wide <= room and pill.is_visible(), (wide, room))
+    model = frame.locator(".bk-composer-bar .bk-nav .bk-pill:not(.bk-level-pill)")
+    check("at 170px the model can still be seen", model.bounding_box()["width"] > 60, model.bounding_box())
+    for button, name in ((pill, "level"), (model, "model"), (frame.locator(".bk-context-button"), "context")):
+        button.click()
+        left, right, view = menu.evaluate("(e) => { const r = e.getBoundingClientRect(); return [r.left, r.right, innerWidth]; }")
+        check(f"at 170px the {name} menu fits in the side bar", left >= 0 and right <= view + 1, (left, right, view))
+        if name == "level":
+            wide, room = width(menu)
+            check("at 170px the level menu does not scroll sideways", wide <= room + 1, (wide, room))
+            shot(page, "level-menu-170")
+        page.keyboard.press("Escape")
+    check("at 170px nothing scrolls sideways", not frame.evaluate(OVERFLOW), frame.evaluate(OVERFLOW))
+    shot(page, "level-selector-170")
+    editor.resize(320)
+    frame = editor.chat()
 
     editor.command("Brokspace: Choose Level")
     check("the command lists the levels with descriptions",
@@ -1453,7 +1495,7 @@ def levels(editor, ws, env):
     picker.locator(".monaco-list-row", has_text="This workspace").first.click()
     check("the level and its focus are stored",
           until(lambda: stored() == {"level": "autonomous", "number": 3, "focus": "security", "source": "workspace"}, 15), stored())
-    check("the menu shows the focus", until(lambda: pill_text() == "Level 3 Autonomous · security", 10), pill_text())
+    check("the menu shows the focus", until(lambda: pill_text() == "Autonomous · security", 10), pill_text())
 
     editor.box().fill("/level ")
     slash = frame.locator(".bk-slash-item")
@@ -1463,7 +1505,7 @@ def levels(editor, ws, env):
     check("/level 1 changes the level of this conversation", say("/level 1", "Level for this conversation: Level 1 Guided"),
           editor.text()[-300:])
     check("the menu shows the level of this conversation",
-          until(lambda: pill_text() == "Level 1 Guided" and "bk-level-override" in (pill.get_attribute("class") or ""), 10),
+          until(lambda: pill_text() == "Guided" and "bk-level-override" in (pill.get_attribute("class") or ""), 10),
           pill_text())
     check("the stored level is left alone", stored()["level"] == "autonomous", stored())
     asked = len(requests)
@@ -1473,13 +1515,33 @@ def levels(editor, ws, env):
           "Level: guided" in policy and "Level: autonomous" not in policy, policy[:300])
     shot(page, "level-override")
     check("/mode still works as an alias", say("/mode default", "Back to the stored level"))
-    check("the menu shows the stored level again", until(lambda: pill_text() == "Level 3 Autonomous · security", 10), pill_text())
+    check("the menu shows the stored level again", until(lambda: pill_text() == "Autonomous · security", 10), pill_text())
+
+    say("/level guided", "Level for this conversation: Level 1 Guided")
+    pill.click()
+    check("the menu marks the level of this conversation",
+          until(lambda: frame.locator("[role=menuitemradio][aria-checked=true]").inner_text().startswith("Level 1 Guided"), 10))
+    frame.get_by_role("menuitemradio", name=re.compile("^Level 2 Copilot")).click()
+    check("a level picked in the selector replaces the one of the conversation",
+          until(lambda: pill_text() == "Copilot" and "bk-level-override" not in (pill.get_attribute("class") or ""), 15),
+          pill_text())
+
+    # Your default applies once the workspace has none: Default says so and offers to remove it.
+    subprocess.run(["brok", "level", "set", "autonomous", "--user"], cwd=ws, env=env, check=True, capture_output=True)
+    pill.click()
+    frame.get_by_role("menuitemradio", name=re.compile("^Default")).click()
+    toast = page.locator(".notification-toast", has_text="Your default level")
+    check("Default says your default level still applies", until(lambda: toast.count(), 15))
+    check("the selector shows your default", until(lambda: pill_text() == "Autonomous", 10), pill_text())
+    toast.get_by_role("button", name="Remove my default level").click()
+    check("removing it leaves Default", until(lambda: pill_text() == "Default" and stored()["level"] is None, 15),
+          (pill_text(), stored()))
 
     pill.click()
     frame.get_by_role("menuitemradio", name=re.compile("^Default")).click()
     check("Default removes the workspace level",
           until(lambda: stored() == {"level": None, "number": None, "focus": None, "source": None}, 15), stored())
-    check("the menu shows the default again", until(lambda: pill_text() == "", 10), pill_text())
+    check("the menu shows the default again", until(lambda: pill_text() == "Default", 10), pill_text())
     shot(page, "level-default")
 
 
