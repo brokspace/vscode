@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-09
+
 ### Added
 
 - **`#shard`** in the message box runs a Quick Skill of an installed shard, like `/skill`, with autocomplete: `#name` for the shard, `#name/skill` when it has several, then the task. Before you send, **Run with** picks the model for that run only, among your configured models (agent CLIs, hosted APIs and local servers); it says where the question goes, and that the model only answers: it edits no files and runs no commands. Your default model and `brok.yml` are not changed, and brok's approvals apply as for any question (`brok trust`). Running a shard with an agent CLI needs brok 0.23.0 or newer, which keeps the CLI out of the repository with its tools off. Only installed, enabled shards with Quick Skills are listed, not brok's own `brok-agent`. Other messages that start with `#` (a heading, `#12`, a name no shard has) are sent as written, and `\#name` sends a shard's name as text.
