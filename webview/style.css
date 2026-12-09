@@ -242,6 +242,8 @@ body.page-settings #root {
     overflow-x: hidden;
     overflow-y: auto;
     padding: var(--bk-space-4) var(--bk-gutter);
+    /* A path or an id with no spaces breaks instead of being cut off in a narrow side bar. */
+    overflow-wrap: anywhere;
 }
 
 .bk-chat-empty {
@@ -351,6 +353,8 @@ body.page-settings #root {
     max-width: 100%;
     overflow-x: auto;
     border-collapse: collapse;
+    /* A table scrolls inside itself: its columns are not squeezed into broken words. */
+    overflow-wrap: normal;
 }
 
 .bk-markdown th,

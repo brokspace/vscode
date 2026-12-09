@@ -834,6 +834,23 @@ def assistant_layout(editor, user):
         time.sleep(1)
     settings.write_text(json.dumps(base))
     answer[0] = ANSWER
+    long_words(editor)
+
+
+def long_words(editor):
+    """Words with no space, such as a path in an error, wrap in a 170 px side bar (#167)."""
+    editor.open_chat()
+    editor.resize(170)
+    editor.action("New session").click()
+    # The error of an unknown Quick Skill repeats its name, in the steps and under the answer.
+    say(editor, "/skill nothing-" + "x" * 160 + " go")
+    frame = editor.chat()
+    check("the error of the long name is shown", until(lambda: frame.locator(".bk-turn-error").count(), 30), editor.text()[-300:])
+    wide, room = frame.locator(".bk-chat-log").evaluate("(e) => [e.scrollWidth, e.clientWidth]")
+    check("a word longer than a 170px side bar wraps in the conversation", wide <= room + 1, (wide, room))
+    shot(editor.page, "layout-long-words-170")
+    editor.action("New session").click()
+    editor.resize(320)
 
 
 # The words that make a search, and the question that does not (#161).
