@@ -2,6 +2,14 @@
   <img src=".github/brokspace-banner.png" alt="Brokspace" width="500">
 </p>
 <p align="center"><b>Brokspace for VS Code: your workspace, understood.</b></p>
+<p align="center">
+  <a href="https://marketplace.visualstudio.com/items?itemName=brokspace.brokspace"><img alt="VS Code Marketplace" src="https://img.shields.io/visual-studio-marketplace/v/brokspace.brokspace?label=VS%20Code%20Marketplace"></a>
+  <a href="https://open-vsx.org/extension/brokspace/brokspace"><img alt="Open VSX" src="https://img.shields.io/open-vsx/v/brokspace/brokspace?label=Open%20VSX"></a>
+  <a href="https://github.com/brokspace/vscode/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/brokspace/vscode?sort=semver"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href="https://github.com/brokspace/brok"><img alt="MCP compatible" src="https://img.shields.io/badge/MCP-compatible-5A4BE6"></a>
+  <a href="#privacy"><img alt="Local-first" src="https://img.shields.io/badge/local--first-yes-2EA043"></a>
+</p>
 
 Brokspace lets you ask your code questions. It indexes the folder you open (one
 repository or several), finds code by meaning, and has your own AI model answer
@@ -238,3 +246,7 @@ Guide for contributors and coding agents: [AGENTS.md](AGENTS.md). UI rules:
 ## License
 
 MIT. Versions up to 0.7.0 were also available under Apache-2.0, at your option, and stay so.
+
+## Support the project
+
+If Brokspace saves you time finding your way around a codebase, or gives your coding agents better context, consider giving the repository a star on GitHub. It helps other developers find it.
