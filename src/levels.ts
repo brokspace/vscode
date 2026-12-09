@@ -14,6 +14,7 @@ import {
     type Support,
 } from './core/levels';
 import type { BrokspaceModel } from './model';
+import { showErrorMessage, showInformationMessage } from './notify';
 
 const t = vscode.l10n.t;
 
@@ -82,12 +83,12 @@ type Scope = 'workspace' | 'user';
 export async function chooseLevel(model: BrokspaceModel, preset: { level?: string; scope?: Scope } = {}): Promise<boolean> {
     const root = model.root;
     if (!root || !model.ready) {
-        void vscode.window.showInformationMessage(t('Set up this folder first, with the command "Brokspace: Set Up Workspace".'));
+        void showInformationMessage(t('Set up this folder first, with the command "Brokspace: Set Up Workspace".'));
         return false;
     }
     const kind = await levelSupport(model);
     if (kind === 'none') {
-        void vscode.window.showInformationMessage(upgradeHint());
+        void showInformationMessage(upgradeHint());
         return false;
     }
     try {
@@ -179,7 +180,7 @@ export async function chooseLevel(model: BrokspaceModel, preset: { level?: strin
         }
         return true;
     } catch (error) {
-        void vscode.window.showErrorMessage(t('Could not change the level: {0}', message(error)));
+        void showErrorMessage(t('Could not change the level: {0}', message(error)));
         return false;
     }
 }
@@ -194,23 +195,21 @@ async function offerToClearUserLevel(model: BrokspaceModel, root: string, kind: 
         return;
     }
     const remove = t('Remove my default level');
-    void vscode.window
-        .showInformationMessage(
-            t(
-                'Your default level, {0}, applies in this workspace. For Default, remove it: that changes every workspace without a level of its own.',
-                levelLabel(current, kind, t) ?? current.level,
-            ),
-            remove,
-        )
-        .then(async (picked) => {
-            if (picked !== remove) {
-                return;
-            }
-            try {
-                await model.brok.setLevel(root, kind, undefined, true);
-                await model.refresh();
-            } catch (error) {
-                void vscode.window.showErrorMessage(t('Could not change the level: {0}', message(error)));
-            }
-        });
+    void showInformationMessage(
+        t(
+            'Your default level, {0}, applies in this workspace. For Default, remove it: that changes every workspace without a level of its own.',
+            levelLabel(current, kind, t) ?? current.level,
+        ),
+        remove,
+    ).then(async (picked) => {
+        if (picked !== remove) {
+            return;
+        }
+        try {
+            await model.brok.setLevel(root, kind, undefined, true);
+            await model.refresh();
+        } catch (error) {
+            void showErrorMessage(t('Could not change the level: {0}', message(error)));
+        }
+    });
 }

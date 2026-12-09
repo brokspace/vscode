@@ -22,6 +22,11 @@ uses [Semantic Versioning](https://semver.org/).
 
 - After a search, the Assistant showed the end of the list of results, so the best result and the question were off-screen and you had to scroll up to find them. A finished search now shows from its question and first result, in a narrow side bar as in a wide one; scroll down for the rest. Answers still follow the end of the conversation. The focus stays in the message box, and the number of results is announced as before.
 
+### Security
+
+- A notification showed `[label](command:...)` in brok's output or a repository's text as a link, and a click ran the command. The error of a failed Start, Stop or Restart repeats the names in the repository's `brok.yml`, so a crafted name could become a button that runs a task of the repository or types into an open terminal. Every notification now goes through one place that takes links out of the text (GHSA-4q7j-r99c-p43q).
+- The earlier turns of a conversation were handed to brok in a world readable file in the system temp folder, which other users of a shared machine could read while the answer was made. They now go to a private folder (0700) in a file only you can read (GHSA-gq74-p593-h456).
+
 ## [0.14.0] - 2026-12-09
 
 ### Added

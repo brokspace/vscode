@@ -50,6 +50,7 @@ import { cite, parseRequest, type SessionTurn } from './core/text';
 import { chooseLevel, currentLevel, levelSupport, upgradeHint } from './levels';
 import type { MemoryStore } from './memory';
 import type { BrokspaceModel } from './model';
+import { showErrorMessage, showInformationMessage, showWarningMessage } from './notify';
 import type { AgentRuns } from './runs';
 import { openHit } from './search';
 import type {
@@ -201,7 +202,7 @@ abstract class BrokspaceWebview implements vscode.Disposable {
         const isolated = !!this.model.ready?.status.isolated;
         if (isolated) {
             const add = t('Add Anyway');
-            const choice = await vscode.window.showWarningMessage(
+            const choice = await showWarningMessage(
                 t(
                     'This workspace is isolated. {0} would be searched here: its content can reach your answers and coding agents. Add it?',
                     link.target,
@@ -375,7 +376,7 @@ abstract class BrokspaceWebview implements vscode.Disposable {
                 const builtin = this.model.ready?.status.shards?.find((shard) => shard.name === name);
                 if (!enabled && builtin && isBuiltin(builtin)) {
                     const disable = t('Disable');
-                    const answer = await vscode.window.showWarningMessage(
+                    const answer = await showWarningMessage(
                         t('Disable {0}? It ships with brok, and the agent features of Brokspace depend on it.', name),
                         { modal: true },
                         disable,
@@ -466,11 +467,11 @@ abstract class BrokspaceWebview implements vscode.Disposable {
             }
             case 'confirm': {
                 const [text, action] = params as [string, string];
-                return (await vscode.window.showWarningMessage(text, { modal: true }, action)) === action;
+                return (await showWarningMessage(text, { modal: true }, action)) === action;
             }
             case 'notify': {
                 const [kind, text] = params as ['info' | 'error', string];
-                void (kind === 'error' ? vscode.window.showErrorMessage(text) : vscode.window.showInformationMessage(text));
+                void (kind === 'error' ? showErrorMessage(text) : showInformationMessage(text));
                 return undefined;
             }
             default:
@@ -879,7 +880,7 @@ export class ChatPanel extends BrokspaceWebview {
                 if (action === 'stop') {
                     // It ends at once, and a stopped run cannot be continued: asked first.
                     const stop = t('Stop');
-                    const choice = await vscode.window.showWarningMessage(
+                    const choice = await showWarningMessage(
                         t('Stop {0}? It ends at once; what it wrote so far stays in Brok Agents.', run?.name ?? ''),
                         { modal: true },
                         stop,
@@ -943,10 +944,7 @@ export class ChatPanel extends BrokspaceWebview {
             }
             case 'deleteSession': {
                 const action = t('Delete');
-                if (
-                    (await vscode.window.showWarningMessage(t('Delete this session? This cannot be undone.'), { modal: true }, action)) !==
-                    action
-                ) {
+                if ((await showWarningMessage(t('Delete this session? This cannot be undone.'), { modal: true }, action)) !== action) {
                     return false;
                 }
                 const id = params[0] as string;
@@ -959,7 +957,7 @@ export class ChatPanel extends BrokspaceWebview {
             case 'clearSessions': {
                 const action = t('Delete all');
                 if (
-                    (await vscode.window.showWarningMessage(
+                    (await showWarningMessage(
                         t('Delete all the history of this workspace? This cannot be undone.'),
                         { modal: true },
                         action,
@@ -1100,7 +1098,7 @@ export class ChatPanel extends BrokspaceWebview {
     /** History for editors with no side bar: a quick pick of the saved sessions, opened in an editor tab. */
     private async pickSession(): Promise<void> {
         if (!this.history.length) {
-            void vscode.window.showInformationMessage(t('No history in this workspace yet.'));
+            void showInformationMessage(t('No history in this workspace yet.'));
             return;
         }
         const picked = await vscode.window.showQuickPick(
@@ -1238,7 +1236,7 @@ export class ChatPanel extends BrokspaceWebview {
             this.show();
         } catch (error) {
             if (!(error instanceof CancelledError)) {
-                void vscode.window.showErrorMessage(t('Brokspace could not build the Context Pack: {0}', notificationText(message(error))));
+                void showErrorMessage(t('Brokspace could not build the Context Pack: {0}', notificationText(message(error))));
             }
         }
     }
@@ -1258,7 +1256,7 @@ export class ChatPanel extends BrokspaceWebview {
             if (item) {
                 this.attached = [...this.attached.filter((existing) => existing.kind !== 'agents'), item];
             } else {
-                void vscode.window.showInformationMessage(t('No agents have run yet. Start one with /agent <task>.'));
+                void showInformationMessage(t('No agents have run yet. Start one with /agent <task>.'));
             }
             this.postContext();
             return;
@@ -1282,7 +1280,7 @@ export class ChatPanel extends BrokspaceWebview {
             this.attached = [...this.attached.filter((existing) => existing.label !== item.label || existing.kind !== item.kind), item];
         }
         if (found.problem) {
-            void vscode.window.showInformationMessage(found.problem);
+            void showInformationMessage(found.problem);
         }
         this.postContext();
     }

@@ -7,6 +7,7 @@ import { confirmationText, dismissible, type Features, NO_FEATURES, notification
 import { workspaceFile } from './core/paths';
 import type { BrokInfo, Memory } from './core/protocol';
 import type { BrokspaceModel } from './model';
+import { showErrorMessage, showInformationMessage, showWarningMessage } from './notify';
 import type { KnowledgeState } from './webview-protocol';
 
 const t = vscode.l10n.t;
@@ -109,7 +110,7 @@ export class Knowledge implements vscode.Disposable {
 
     /** Said when a command is asked for and cannot run. */
     explainUnavailable(): void {
-        void vscode.window.showInformationMessage(
+        void showInformationMessage(
             this._state.enabled
                 ? t('This needs a newer brok, in a folder set up with Brokspace. Try "brok upgrade" in a terminal.')
                 : t('Engineering Knowledge is turned off (brokspace.engineeringKnowledge.enabled).'),
@@ -169,7 +170,7 @@ export class KnowledgeActions implements vscode.TextDocumentContentProvider, vsc
         } finally {
             await this.close(uri);
         }
-        void vscode.window.showInformationMessage(t('Confirmed: {0}', notificationText(memory.title)));
+        void showInformationMessage(t('Confirmed: {0}', notificationText(memory.title)));
         return true;
     }
 
@@ -183,14 +184,14 @@ export class KnowledgeActions implements vscode.TextDocumentContentProvider, vsc
         const memory = await brok.memory(root, scope, id);
         const kinds = dismissible(memory.signals);
         if (!kinds.length) {
-            void vscode.window.showInformationMessage(t('There is nothing to dismiss about this memory.'));
+            void showInformationMessage(t('There is nothing to dismiss about this memory.'));
             return false;
         }
         const reasons = (memory.signals ?? [])
             .filter((signal) => kinds.includes(signal.kind))
             .map((signal) => `- ${oneLine(signal.evidence ? `${signal.reason} (${signal.evidence})` : signal.reason).slice(0, 200)}`);
         const dismiss = t('Dismiss');
-        const answer = await vscode.window.showWarningMessage(
+        const answer = await showWarningMessage(
             t('Stop reporting this about "{0}"?', oneLine(memory.title).slice(0, 120)),
             {
                 modal: true,
@@ -213,7 +214,7 @@ export class KnowledgeActions implements vscode.TextDocumentContentProvider, vsc
         if (snapshot(now) === snapshot(shown)) {
             return true;
         }
-        void vscode.window.showWarningMessage(t('This memory changed while you were reading it, so nothing was done. Look at it again.'));
+        void showWarningMessage(t('This memory changed while you were reading it, so nothing was done. Look at it again.'));
         return false;
     }
 
@@ -235,7 +236,7 @@ export class KnowledgeActions implements vscode.TextDocumentContentProvider, vsc
         const root = this.base();
         const found = root ? workspaceFile(root, file) : undefined;
         if (!found) {
-            void vscode.window.showInformationMessage(t('Only files that exist inside this workspace are opened from here.'));
+            void showInformationMessage(t('Only files that exist inside this workspace are opened from here.'));
             return;
         }
         const first = typeof start === 'number' && start > 0 ? Math.floor(start) - 1 : undefined;
@@ -246,7 +247,7 @@ export class KnowledgeActions implements vscode.TextDocumentContentProvider, vsc
                 selection: first === undefined ? undefined : new vscode.Range(first, 0, Math.max(first, last ?? first), 10_000),
             });
         } catch (error) {
-            void vscode.window.showErrorMessage(notificationText(message(error)));
+            void showErrorMessage(notificationText(message(error)));
         }
     }
 

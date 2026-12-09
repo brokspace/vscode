@@ -19,6 +19,7 @@ import {
     stepText,
 } from './core/runs';
 import type { BrokspaceModel } from './model';
+import { showErrorMessage, showInformationMessage } from './notify';
 
 const t = vscode.l10n.t;
 /** The first wait before looking for the bus again after it ended, and the longest. */
@@ -345,8 +346,7 @@ export class AgentRuns implements vscode.Disposable {
         const payload = (event.payload ?? {}) as { type?: string; step?: unknown };
         const open = t('Open Brok Agents');
         const show = (level: 'info' | 'error', text: string) => {
-            const choice =
-                level === 'error' ? vscode.window.showErrorMessage(text, open) : vscode.window.showInformationMessage(text, open);
+            const choice = level === 'error' ? showErrorMessage(text, open) : showInformationMessage(text, open);
             void choice.then((picked) => picked === open && vscode.commands.executeCommand('brokspace.openAgents', id));
         };
         if (payload.type === 'step') {
