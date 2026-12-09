@@ -20,6 +20,7 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The "Navigation" picture under "A look at it" in the README of 0.14.0 showed as a broken image on the Marketplace page, because the file had been removed from the repository. It is back.
 - After a search, the Assistant showed the end of the list of results, so the best result and the question were off-screen and you had to scroll up to find them. A finished search now shows from its question and first result, in a narrow side bar as in a wide one; scroll down for the rest. Answers still follow the end of the conversation. The focus stays in the message box, and the number of results is announced as before.
 
 ### Security
