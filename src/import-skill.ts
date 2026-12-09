@@ -24,7 +24,9 @@ import {
     stageSkillFile,
     writeFiles,
 } from './core/skills';
+import { noLinks } from './core/text';
 import type { BrokspaceModel } from './model';
+import { showErrorMessage, showInformationMessage, showWarningMessage } from './notify';
 
 const t = vscode.l10n.t;
 
@@ -106,7 +108,7 @@ function describe(candidate: ImportCandidate, overrides: Map<string, string>): s
 export async function importSkill(model: BrokspaceModel, arg?: unknown): Promise<void> {
     const root = model.root;
     if (!root) {
-        void vscode.window.showWarningMessage(t('Open a folder first.'));
+        void showWarningMessage(t('Open a folder first.'));
         return;
     }
     const source = arg instanceof vscode.Uri ? arg.fsPath : typeof arg === 'string' ? arg : await pickSource();
@@ -125,12 +127,15 @@ export async function importSkill(model: BrokspaceModel, arg?: unknown): Promise
         try {
             folder = prepare(source, temp);
             scan = await vscode.window.withProgress(
-                { location: vscode.ProgressLocation.Notification, title: t('Looking for Quick Skills in {0}…', path.basename(source)) },
+                {
+                    location: vscode.ProgressLocation.Notification,
+                    title: noLinks(t('Looking for Quick Skills in {0}…', path.basename(source))),
+                },
                 () => model.brok.skillImportScan(root, folder),
             );
         } catch (error) {
             const text = message(error);
-            void vscode.window.showErrorMessage(
+            void showErrorMessage(
                 /unrecognized subcommand|unexpected argument/.test(text)
                     ? t('Importing Quick Skills needs brok 0.20 or newer. Run "brok upgrade" in a terminal.')
                     : t('Cannot import from {0}: {1}', path.basename(source), text),
@@ -139,7 +144,7 @@ export async function importSkill(model: BrokspaceModel, arg?: unknown): Promise
         }
         if (!scan.skills.length) {
             const why = scan.rejected.map((r) => `${r.location}: ${r.reason}`).join('; ');
-            void vscode.window.showErrorMessage(
+            void showErrorMessage(
                 why
                     ? t('No Quick Skill can be imported from {0}: {1}', path.basename(source), why)
                     : t('No Quick Skill found in {0}.', path.basename(source)),
@@ -183,7 +188,7 @@ export async function importSkill(model: BrokspaceModel, arg?: unknown): Promise
             details.push(t('Overrides the built-in or shard Quick Skills {0} in this workspace.', overriding.join(', ')));
         }
         const action = replacing.length ? t('Replace and Import') : t('Import');
-        const answer = await vscode.window.showWarningMessage(
+        const answer = await showWarningMessage(
             t('Import {0} into this workspace?', names.join(', ')),
             { modal: true, detail: details.join('\n') },
             action,
@@ -193,7 +198,7 @@ export async function importSkill(model: BrokspaceModel, arg?: unknown): Promise
         }
 
         const result = await vscode.window.withProgress(
-            { location: vscode.ProgressLocation.Notification, title: t('Importing {0}…', names.join(', ')) },
+            { location: vscode.ProgressLocation.Notification, title: noLinks(t('Importing {0}…', names.join(', '))) },
             () => model.brok.run(root, importArgs(folder, names, replacing.length > 0)),
         );
         await model.refresh();
@@ -201,14 +206,14 @@ export async function importSkill(model: BrokspaceModel, arg?: unknown): Promise
         const failed = names.filter((name) => !folders.has(name));
         if (result.code !== 0 || failed.length) {
             const why = failed.map((name) => `${name}: ${importFailure(result.stderr, name) ?? t('not imported')}`).join('; ');
-            void vscode.window.showErrorMessage(t('Import failed. {0}', why || result.stderr.trim()));
+            void showErrorMessage(t('Import failed. {0}', why || result.stderr.trim()));
         }
         const done = names.filter((name) => folders.has(name));
         if (!done.length) {
             return;
         }
         const reveal = t('Reveal');
-        if ((await vscode.window.showInformationMessage(t('Imported {0} into this workspace.', done.join(', ')), reveal)) === reveal) {
+        if ((await showInformationMessage(t('Imported {0} into this workspace.', done.join(', ')), reveal)) === reveal) {
             const skill = vscode.Uri.file(path.join(folders.get(done[0] ?? '') ?? '', 'SKILL.md'));
             await vscode.commands.executeCommand('revealInExplorer', skill);
             await vscode.window.showTextDocument(skill, { preview: true });

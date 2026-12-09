@@ -5,6 +5,15 @@ import type { AnswerRequest, ConversationTurn, MemoryInput, SourceRef } from './
 /** Characters of each answer kept in a session memory. */
 const SESSION_ANSWER_CHARS = 1_200;
 
+/**
+ * `text` that VS Code cannot read a link in. A notification turns `[label](https://...)`, and `[label](command:...)`
+ * above all, into a button; with a space between `]` and `(` it is plain text. For anything that is not Brokspace's
+ * own words: brok's output, a name or a path from a repository.
+ */
+export function noLinks(text: string): string {
+    return text.replace(/\]\(/g, '] (');
+}
+
 /** `path:start-end`, the way sources are cited. */
 export function cite(source: Pick<SourceRef, 'path' | 'start_line' | 'end_line'>): string {
     return `${source.path}:${source.start_line}-${source.end_line}`;
