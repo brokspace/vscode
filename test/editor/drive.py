@@ -3446,6 +3446,7 @@ def knowledge_in_window(editor, ws, user, env):
 
     new = brok("memory", "review", "--help", check_=False).returncode == 0
     editor.command("View: Close All Editors")
+    editor.command("View: Close Panel")  # an Output panel left by an earlier phase hides half of the editor
     editor.resize(420)
     if not new:
         add("Sessions are checked on every request", "--kind=decision")
