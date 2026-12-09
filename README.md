@@ -44,7 +44,7 @@ getting-started list in the side bar walks you through the same steps.
 
 <p align="center">
   <img src="docs/images/first-run-dark.png" width="260" alt="The getting-started list in the Brokspace side bar">
-  <img src="docs/images/conversation-dark.png" width="260" alt="An answer to a question about the code, with its sources and the model that wrote it">
+  <img src="docs/images/conversation-dark.png" width="260" alt="An answer to a question about the code, with the attached context and its sources">
   <img src="docs/images/context-menu-dark.png" width="260" alt="The + menu: attach the active file, the selection, changes or errors">
 </p>
 
@@ -112,7 +112,7 @@ project's checks ([more about levels](https://github.com/brokspace/brok/blob/mai
 
 <p align="center">
   <img src="docs/images/level-dark.png" width="260" alt="The level menu next to the + button, describing Default, Guided, Copilot and Autonomous">
-  <img src="docs/images/shards-dark.png" width="260" alt="Typing # lists the installed shards that have Quick Skills">
+  <img src="docs/images/shards-dark.png" width="260" alt="Typing #brok-fde/ lists the Quick Skills of that shard">
 </p>
 
 ### Quick Skills and shards
