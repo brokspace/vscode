@@ -1614,9 +1614,23 @@ body.vscode-high-contrast-light .bk-history-kind-on {
     color: var(--vscode-foreground);
 }
 
-/* The level menu opens over the whole bar, so a narrow side bar does not cut it off. */
-.bk-composer-bar .bk-nav:has(> .bk-level-pill) {
+/* The menus of the bar open over its whole width, so a narrow side bar does not cut them off. */
+.bk-composer-bar > .bk-nav {
     position: static;
+}
+
+.bk-composer-bar .bk-nav-menu {
+    min-width: min(200px, 100%);
+    max-width: 100%;
+}
+
+.bk-nav-note {
+    max-width: 300px;
+    margin-top: var(--bk-space-1);
+    padding: var(--bk-space-2) var(--bk-space-2) var(--bk-space-1);
+    border-top: 1px solid var(--bk-border);
+    color: var(--vscode-descriptionForeground);
+    font-size: var(--theia-ui-font-size0);
 }
 
 /* The bottom row: context on the left, then the model, which gives way first, and Send or Stop. */
@@ -1630,6 +1644,75 @@ body.vscode-high-contrast-light .bk-history-kind-on {
 .bk-composer-bar .bk-nav:has(> .bk-level-pill) {
     flex: 0 0 auto;
     max-width: 45%;
+}
+
+/* A `#shard` message: the model that runs it, above Send. */
+.bk-shard-run {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--bk-space-1);
+    font-size: var(--theia-ui-font-size0);
+    overflow-wrap: anywhere;
+}
+
+.bk-shard-run label,
+.bk-shard-run select {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: 100%;
+}
+
+/* A long model name stops before the arrow instead of running under it. */
+.bk-shard-run select {
+    padding-right: 20px;
+    text-overflow: ellipsis;
+}
+
+.bk-shard-run p {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--vscode-descriptionForeground);
+}
+
+/* Not much room: the level keeps its name and gives its icon's room to the model. */
+@container (max-width: 380px) {
+    .bk-composer-bar .bk-level-pill:not(.bk-level-override) > .codicon-layers {
+        display: none;
+    }
+}
+
+/* A narrow side bar: **+**, the level and Send on one line, the model on a line of its own. */
+@container (max-width: 260px) {
+    .bk-composer-bar {
+        flex-wrap: wrap;
+    }
+    .bk-composer-bar .bk-nav:has(> .bk-level-pill) {
+        flex: 0 1 auto;
+        max-width: calc(100% - 56px);
+        min-width: 0;
+    }
+    .bk-composer-bar .bk-level-pill {
+        padding-inline: var(--bk-space-1);
+    }
+    .bk-composer-bar .bk-level-pill > .codicon {
+        display: none;
+    }
+    .bk-composer-bar .bk-context-button {
+        width: 22px;
+    }
+    /* The menus take the width of the side bar, not only of the message box: their descriptions need it. */
+    .bk-composer .bk-composer-bar > .bk-nav .bk-nav-menu {
+        right: calc(2px - var(--bk-gutter) - var(--bk-space-2));
+        left: calc(2px - var(--bk-gutter) - var(--bk-space-2));
+        max-width: none;
+    }
+    .bk-composer-bar .bk-nav:has(.bk-pill):not(:has(> .bk-level-pill)),
+    .bk-composer-bar > .bk-pill {
+        order: 1;
+        flex-basis: 100%;
+    }
 }
 
 .bk-composer-bar > .bk-nav:first-child {
@@ -1706,6 +1789,7 @@ body.vscode-high-contrast-light .bk-history-kind-on {
     flex: 1;
     flex-direction: column;
     min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .bk-nav-hint {

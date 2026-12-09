@@ -455,7 +455,7 @@ export class SettingsApp extends React.Component<{
                         <div className="bk-setting-text">
                             <div className="bk-setting-label">{t('Service')}</div>
                             <div className="bk-setting-description">
-                                {t('The background brok keeps the index in step with your edits and runs the agent and shards.')}
+                                {t('The brok service keeps the index up to date while you edit, and runs the agent and shards.')}
                             </div>
                         </div>
                         <div className="bk-setting-control bk-buttons">
@@ -1711,10 +1711,10 @@ export class SettingsApp extends React.Component<{
         const text = brok
             ? brok.startable
                 ? brok.daemon
-                    ? t('Code agents can start it here; searches reuse the background brok.')
-                    : t('Code agents can start it here. Start Brokspace in the background for faster searches.')
+                    ? t('Coding agents can start it here; searches reuse the running brok service.')
+                    : t('Coding agents can start it here. Start Brokspace for faster searches.')
                 : !brok.on_path
-                  ? t('brok is not on PATH, so code agents cannot start it.')
+                  ? t('brok is not on PATH, so coding agents cannot start it.')
                   : t('Available once the folder is set up')
             : (this.serversError ?? t('Loading…'));
         return (
@@ -3644,7 +3644,7 @@ function sectionDescription(section: SettingsSection): string {
         case 'overview':
             return t('This workspace at a glance.');
         case 'model':
-            return t('The LLM brok sends questions to. Without one, Brokspace answers from the local index.');
+            return t('The model that writes the answers. Without one, Brokspace answers from the local index.');
         case 'search':
             return t('What gets indexed and how results are ranked.');
         case 'memory':

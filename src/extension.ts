@@ -23,13 +23,14 @@ import { embeddedPercent, type NextStep, nextStep, searchBroken } from './core/r
 import { isActive } from './core/runs';
 import { AGENT_PLAN_ARGS, parseAgentPlan, setupArgs } from './core/setup';
 import { canRemove } from './core/shards';
-import { lastLines } from './core/text';
+import { lastLines, noLinks } from './core/text';
 import { checkDue, latestExtensionRelease, newerRelease } from './core/updates';
 import { announcement } from './core/whatsnew';
 import { importSkill } from './import-skill';
 import { Knowledge } from './knowledge';
 import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
+import { showErrorMessage, showInformationMessage, showWarningMessage } from './notify';
 import { AgentRuns } from './runs';
 import { selectedQuery } from './search';
 import { readinessLines, stepLabel } from './status';
@@ -102,7 +103,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             if (activeTask) {
                 activeTask.abort.abort();
             } else {
-                void vscode.window.showInformationMessage(t('Nothing is running.'));
+                void showInformationMessage(t('Nothing is running.'));
             }
         }),
     );
@@ -111,7 +112,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     const runInOutput = async (title: string, args: string[], success?: string, cancellable = false): Promise<boolean> => {
         const root = model.root;
         if (!root) {
-            void vscode.window.showWarningMessage(t('Open a folder first.'));
+            void showWarningMessage(t('Open a folder first.'));
             return false;
         }
         output.appendLine(`\n${title}: brok ${args.join(' ')}`);
@@ -136,7 +137,8 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
                 (progress) =>
                     model.brok
                         .run(root, args, abort.signal, (line) => {
-                            progress.report({ message: tidy(line) });
+                            // A line of brok's output can hold a file name or a name from brok.yml: not a link.
+                            progress.report({ message: noLinks(tidy(line)) });
                             if (task) {
                                 task = withLine(task, line);
                                 chat.setTask(task);
@@ -153,7 +155,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         if (result.cancelled) {
             output.appendLine(t('Cancelled. Nothing is lost: run it again to continue.'));
             void model.refresh();
-            void vscode.window.showInformationMessage(t('{0} was cancelled. Run it again to continue.', title));
+            void showInformationMessage(t('{0} was cancelled. Run it again to continue.', title));
             return false;
         }
         for (const line of `${result.stdout}${result.stderr}`.split(/\r?\n/)) {
@@ -164,7 +166,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         void model.refresh();
         if (result.code === 0) {
             if (success) {
-                void vscode.window.showInformationMessage(success);
+                void showInformationMessage(success);
             }
             return true;
         }
@@ -185,7 +187,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         const result = await model.brok.run(root, args);
         const ok = result.code === 0;
         if (ok) {
-            void vscode.window.showInformationMessage(success);
+            void showInformationMessage(success);
         } else {
             const out = (result.stderr || result.stdout).trim();
             void offerReport(t('brok {0} failed: {1}', args.join(' '), out), {
@@ -200,7 +202,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
 
     const offerReport = async (text: string, bug: Partial<BugInput>): Promise<void> => {
         const report = t('Report a Bug');
-        if ((await vscode.window.showErrorMessage(text, report)) === report) {
+        if ((await showErrorMessage(text, report)) === report) {
             openSettings('report', { bug: { repo: 'brok', ...bug } });
         }
     };
@@ -275,7 +277,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             const skills = await model.brok.skills(root);
             const pick = await vscode.window.showQuickPick(
                 skills.filter((s) => s.user_invoked).map((s) => ({ label: s.name, description: s.source, detail: s.description })),
-                { placeHolder: t('Run a Quick Skill on your LLM') },
+                { placeHolder: t('Run a Quick Skill with your model') },
             );
             skill = pick?.label;
         }
@@ -307,7 +309,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
                         repository.inputBox.value = text;
                     } else {
                         await vscode.env.clipboard.writeText(text);
-                        void vscode.window.showInformationMessage(t('Commit message copied to the clipboard.'));
+                        void showInformationMessage(t('Commit message copied to the clipboard.'));
                     }
                 } catch (error) {
                     void offerReport(t('Brokspace could not write the commit message: {0}', message(error)), {
@@ -355,8 +357,8 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             target = pick?.memory;
         }
         const forget = t('Forget');
-        if (target && (await vscode.window.showWarningMessage(t('Forget "{0}"?', target.title), { modal: true }, forget)) === forget) {
-            await memory.forget(target).catch((error) => vscode.window.showErrorMessage(message(error)));
+        if (target && (await showWarningMessage(t('Forget "{0}"?', target.title), { modal: true }, forget)) === forget) {
+            await memory.forget(target).catch((error) => showErrorMessage(message(error)));
         }
     });
 
@@ -394,12 +396,12 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
                 try {
                     const failed = (await model.brok.syncLinks(root, name ? [name] : [])).filter((result) => result.error);
                     if (failed.length) {
-                        void vscode.window.showWarningMessage(failed.map((result) => `${result.name}: ${result.error}`).join('\n'));
+                        void showWarningMessage(failed.map((result) => `${result.name}: ${result.error}`).join('\n'));
                     } else {
-                        void vscode.window.showInformationMessage(t('Linked workspaces are up to date.'));
+                        void showInformationMessage(t('Linked workspaces are up to date.'));
                     }
                 } catch (error) {
-                    void vscode.window.showErrorMessage(message(error));
+                    void showErrorMessage(message(error));
                 }
             },
         );
@@ -419,13 +421,13 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         const unlink = t('Unlink');
         if (
             name &&
-            (await vscode.window.showWarningMessage(
+            (await showWarningMessage(
                 t('Unlink {0}? Its folder is not touched; the copy and index Brokspace keeps for it are deleted.', name),
                 { modal: true },
                 unlink,
             )) === unlink
         ) {
-            await model.brok.removeLink(root, name).catch((error) => vscode.window.showErrorMessage(message(error)));
+            await model.brok.removeLink(root, name).catch((error) => showErrorMessage(message(error)));
             await model.refresh();
         }
     });
@@ -449,7 +451,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         register(id, async (arg?: unknown) => {
             const run = runOf(arg);
             if (run) {
-                await runs.control(action, run).catch((error) => vscode.window.showErrorMessage(message(error)));
+                await runs.control(action, run).catch((error) => showErrorMessage(message(error)));
             }
         });
     }
@@ -466,7 +468,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             if (!files || files.length > 0) {
                 const add = t('Add Agent Files');
                 const without = t('Set Up Without Them');
-                const choice = await vscode.window.showInformationMessage(
+                const choice = await showInformationMessage(
                     t('Also add files so your coding agents can use Brokspace?'),
                     {
                         modal: true,
@@ -522,7 +524,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             return;
         }
         if (!isAtLeast(model.ready?.info.version, HANDOVER_BROK_VERSION)) {
-            void vscode.window.showInformationMessage(
+            void showInformationMessage(
                 t('The handover document needs brok {0} or newer. Run "brok upgrade" in a terminal.', HANDOVER_BROK_VERSION),
             );
             return;
@@ -533,7 +535,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             const document = await vscode.workspace.openTextDocument({ language: 'markdown', content });
             await vscode.window.showTextDocument(document, { preview: false });
         } catch (error) {
-            void vscode.window.showErrorMessage(t('Brokspace could not write the handover document: {0}', message(error)));
+            void showErrorMessage(t('Brokspace could not write the handover document: {0}', message(error)));
         }
     });
     register('brokspace.importSkill', (arg?: unknown) => requireReady() && importSkill(model, arg));
@@ -549,7 +551,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         const install = t('Install');
         if (
             source &&
-            (await vscode.window.showWarningMessage(
+            (await showWarningMessage(
                 t('Install {0}? A shard runs on your machine with the permissions its shard.json declares.', source),
                 { modal: true },
                 install,
@@ -570,7 +572,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             name = (await vscode.window.showQuickPick(shards.map((shard) => ({ label: shard.name, description: shard.version }))))?.label;
         }
         const remove = t('Remove');
-        if (name && (await vscode.window.showWarningMessage(t('Remove the shard {0}?', name), { modal: true }, remove)) === remove) {
+        if (name && (await showWarningMessage(t('Remove the shard {0}?', name), { modal: true }, remove)) === remove) {
             return runQuiet(['shard', 'remove', name], t('Removed {0}.', name));
         }
         return false;
@@ -607,9 +609,9 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
                 model: llm,
                 ...(keyEnv ? { api_key_env: keyEnv } : {}),
             });
-            void vscode.window.showInformationMessage(t('Added {0}. Make it the default in Brokspace settings.', name));
+            void showInformationMessage(t('Added {0}. Make it the default in Brokspace settings.', name));
         } catch (error) {
-            void vscode.window.showErrorMessage(message(error));
+            void showErrorMessage(message(error));
         }
         await model.refresh();
     });
@@ -617,7 +619,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     register('brokspace.nextStep', async () => {
         const step = nextStep(model.ready?.status.readiness);
         if (!step) {
-            void vscode.window.showInformationMessage(t('Brokspace has no step to suggest.'));
+            void showInformationMessage(t('Brokspace has no step to suggest.'));
             return;
         }
         const run: Record<NextStep, () => unknown> = {
@@ -630,12 +632,12 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
                 const install = t('Install');
                 const source = 'https://github.com/brokspace/brok-agent';
                 const question = t('Install {0}? A shard runs on your machine with the permissions its shard.json declares.', source);
-                if ((await vscode.window.showWarningMessage(question, { modal: true }, install)) === install) {
+                if ((await showWarningMessage(question, { modal: true }, install)) === install) {
                     await runInOutput(stepLabel(step), ['shard', 'install', '--yes', source]);
                 }
             },
             setup: () => vscode.commands.executeCommand('brokspace.setup'),
-            upgrade: () => vscode.window.showInformationMessage(t('Run "brok upgrade" in a terminal, then refresh.')),
+            upgrade: () => showInformationMessage(t('Run "brok upgrade" in a terminal, then refresh.')),
             logs: () => vscode.commands.executeCommand('brokspace.showLogs'),
             chooseModel: () => settings.show('model'),
         };
@@ -648,32 +650,28 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         const shards = model.ready?.status.shards;
         const missing = shards && !shards.some((shard) => shard.name === 'brok-agent');
         const setUp = t('Set Up Workspace');
-        void vscode.window
-            .showInformationMessage(
-                missing ? `${done} ${t('Set up this folder again to add the agent to it.')}` : done,
-                ...(missing ? [setUp] : []),
-            )
-            .then((choice) => choice === setUp && vscode.commands.executeCommand('brokspace.setup'));
+        void showInformationMessage(
+            missing ? `${done} ${t('Set up this folder again to add the agent to it.')}` : done,
+            ...(missing ? [setUp] : []),
+        ).then((choice) => choice === setUp && vscode.commands.executeCommand('brokspace.setup'));
     };
 
     /** Says why the brok that is there cannot be used, with the way out. */
     const reportUnusable = (info: BrokInfo) => {
         const runtime = t('Get the Runtime');
         const guide = t('Install Guide');
-        void vscode.window
-            .showErrorMessage(
-                info.missingRuntime
-                    ? t('brok cannot start: Windows is missing the Microsoft Visual C++ Redistributable (x64).')
-                    : t('brok does not start ({0}): {1}', info.path, info.error ?? ''),
-                ...(info.missingRuntime ? [runtime, guide] : [guide]),
-            )
-            .then((choice) => {
-                if (choice === runtime) {
-                    void vscode.env.openExternal(vscode.Uri.parse(VC_RUNTIME_URL));
-                } else if (choice === guide) {
-                    void vscode.commands.executeCommand('brokspace.installHelp');
-                }
-            });
+        void showErrorMessage(
+            info.missingRuntime
+                ? t('brok cannot start: Windows is missing the Microsoft Visual C++ Redistributable (x64).')
+                : t('brok does not start ({0}): {1}', info.path, info.error ?? ''),
+            ...(info.missingRuntime ? [runtime, guide] : [guide]),
+        ).then((choice) => {
+            if (choice === runtime) {
+                void vscode.env.openExternal(vscode.Uri.parse(VC_RUNTIME_URL));
+            } else if (choice === guide) {
+                void vscode.commands.executeCommand('brokspace.installHelp');
+            }
+        });
     };
 
     register('brokspace.checkBrok', async () => {
@@ -682,10 +680,10 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             if (state.info.broken) {
                 reportUnusable(state.info);
             } else {
-                void vscode.window.showWarningMessage(t('brok was not found yet. Install it, then check again.'));
+                void showWarningMessage(t('brok was not found yet. Install it, then check again.'));
             }
         } else if (state.kind !== 'loading' && state.info?.version) {
-            void vscode.window.showInformationMessage(t('Found brok {0} at {1}.', state.info.version, state.info.path));
+            void showInformationMessage(t('Found brok {0} at {1}.', state.info.version, state.info.path));
         }
     });
 
@@ -695,13 +693,11 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         installing ??= (async () => {
             const asset = assetName();
             if (!asset) {
-                void vscode.window.showWarningMessage(
-                    t('There is no brok download for this platform. Install it by hand: {0}', INSTALL_URL),
-                );
+                void showWarningMessage(t('There is no brok download for this platform. Install it by hand: {0}', INSTALL_URL));
                 return false;
             }
             const confirm = t('Download');
-            const answer = await vscode.window.showInformationMessage(
+            const answer = await showInformationMessage(
                 t(
                     'Brokspace needs brok and brok-agent, which answers questions. Download both from {0} (about 160 to 235 MB)? Each is checked against its published SHA-256, kept in the extension storage folder and needs no administrator rights.',
                     'https://github.com/brokspace',
@@ -767,24 +763,22 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
                     const cause = networkCause(error);
                     const retry = t('Try Again');
                     const guide = t('Install Guide');
-                    void vscode.window
-                        .showErrorMessage(
-                            cause
-                                ? t(
-                                      'brok could not be downloaded because GitHub was not reached ({0}). Check your connection and proxy settings, then try again.',
-                                      cause,
-                                  )
-                                : t('Could not install brok: {0}', message(error)),
-                            retry,
-                            guide,
-                        )
-                        .then((choice) => {
-                            if (choice === retry) {
-                                void vscode.commands.executeCommand('brokspace.installBrok');
-                            } else if (choice === guide) {
-                                void vscode.commands.executeCommand('brokspace.installHelp');
-                            }
-                        });
+                    void showErrorMessage(
+                        cause
+                            ? t(
+                                  'brok could not be downloaded because GitHub was not reached ({0}). Check your connection and proxy settings, then try again.',
+                                  cause,
+                              )
+                            : t('Could not install brok: {0}', message(error)),
+                        retry,
+                        guide,
+                    ).then((choice) => {
+                        if (choice === retry) {
+                            void vscode.commands.executeCommand('brokspace.installBrok');
+                        } else if (choice === guide) {
+                            void vscode.commands.executeCommand('brokspace.installHelp');
+                        }
+                    });
                 }
                 return false;
             }
@@ -807,7 +801,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             model.brok.executable.startsWith(storage)
         ) {
             const add = t('Download brok-agent');
-            const choice = await vscode.window.showWarningMessage(
+            const choice = await showWarningMessage(
                 t('The brok that Brokspace downloaded has no agent, so questions cannot be answered.'),
                 add,
             );
@@ -825,7 +819,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         }
         const install = t('Install brok');
         const never = t('Do not ask again');
-        const choice = await vscode.window.showInformationMessage(
+        const choice = await showInformationMessage(
             t('Brokspace needs the brok command line tool, which was not found.'),
             install,
             t('Install guide'),
@@ -857,7 +851,7 @@ async function announceUpdate(context: vscode.ExtensionContext): Promise<void> {
         return;
     }
     const open = t('See what changed');
-    const choice = await vscode.window.showInformationMessage(t('Brokspace was updated to {0}.', current), open);
+    const choice = await showInformationMessage(t('Brokspace was updated to {0}.', current), open);
     if (choice === open) {
         await vscode.commands.executeCommand('brokspace.whatsNew');
     }
@@ -884,7 +878,7 @@ async function checkForUpdate(context: vscode.ExtensionContext, manual: boolean)
         const release = newerRelease(current, await latestExtensionRelease(fetch, AbortSignal.timeout(10_000)));
         if (!release) {
             if (manual) {
-                void vscode.window.showInformationMessage(t('Brokspace {0} is the latest version.', current));
+                void showInformationMessage(t('Brokspace {0} is the latest version.', current));
             }
             return;
         }
@@ -893,7 +887,7 @@ async function checkForUpdate(context: vscode.ExtensionContext, manual: boolean)
         }
         await context.globalState.update(LAST_OFFERED_VERSION, release.version);
         const open = t('Open the release page');
-        const choice = await vscode.window.showInformationMessage(
+        const choice = await showInformationMessage(
             t(
                 'Brokspace {0} is available. You have {1}. If you installed from the Marketplace, VS Code updates it by itself.',
                 release.version,
@@ -906,7 +900,7 @@ async function checkForUpdate(context: vscode.ExtensionContext, manual: boolean)
         }
     } catch (error) {
         if (manual) {
-            void vscode.window.showWarningMessage(t('Could not check for a newer version: {0}', message(error)));
+            void showWarningMessage(t('Could not check for a newer version: {0}', message(error)));
         }
     }
 }
@@ -948,10 +942,10 @@ async function remember(memory: MemoryStore, body?: string): Promise<void> {
     try {
         const saved = await memory.save({ title, body, kind: kind.id, scope: scope.id });
         if (saved) {
-            void vscode.window.showInformationMessage(t('Remembered: {0}', saved.title));
+            void showInformationMessage(t('Remembered: {0}', saved.title));
         }
     } catch (error) {
-        void vscode.window.showErrorMessage(t('Brokspace could not remember it: {0}', message(error)));
+        void showErrorMessage(t('Brokspace could not remember it: {0}', message(error)));
     }
 }
 

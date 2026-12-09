@@ -22,6 +22,7 @@ import type {
     BugReport,
     CommandResult,
     ContextPack,
+    ConversationTurn,
     Decision,
     DecisionList,
     DetectedCli,
@@ -90,6 +91,38 @@ export function resolveBrok(configured: string | undefined, env: NodeJS.ProcessE
         return 'brok';
     }
     return fs.existsSync(managed) ? managed : 'brok';
+}
+
+/** The earlier turns of a conversation, in a file only the user can read, for `brok ask --history`. */
+export interface HistoryFile {
+    file: string;
+    /** Removes the file and its folder; never throws. */
+    remove(): void;
+}
+
+/**
+ * The conversation is the user's private text, so it never goes to a file others can read or guess: not the system
+ * temp folder itself (other users of the machine can list it, and read a file made with the default mode), but a new
+ * folder of its own that only the user can enter (`mkdtemp` makes it 0700), with a file that is created, never
+ * opened, and readable by the user alone.
+ */
+export function writeHistory(history: ConversationTurn[], tmp: string = os.tmpdir()): HistoryFile {
+    const dir = fs.mkdtempSync(path.join(tmp, 'brokspace-history-'));
+    const remove = () => {
+        try {
+            fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+        } catch {
+            /* best effort */
+        }
+    };
+    try {
+        const file = path.join(dir, 'history.json');
+        fs.writeFileSync(file, JSON.stringify(history), { flag: 'wx', mode: 0o600 });
+        return { file, remove };
+    } catch (error) {
+        remove();
+        throw error;
+    }
 }
 
 /**
@@ -536,15 +569,14 @@ export class Brok {
      * model and the sources when it is complete. `cancel(id)` stops it.
      */
     async answer(id: string, root: string, request: AnswerRequest, onChunk: (text: string) => void): Promise<AnswerDone> {
-        let historyFile: string | undefined;
+        let history: HistoryFile | undefined;
         const args = ((): string[] => {
             switch (request.kind) {
                 case 'ask': {
                     const base = ['ask', '--json', ...levelArgs(request.collaboration)];
                     if (request.history?.length) {
-                        historyFile = path.join(os.tmpdir(), `brokspace-history-${process.pid}-${id.replace(/\W/g, '')}.json`);
-                        fs.writeFileSync(historyFile, JSON.stringify(request.history));
-                        base.push('--history', historyFile);
+                        history = writeHistory(request.history);
+                        base.push('--history', history.file);
                     }
                     return [...base, '--', request.prompt];
                 }
@@ -555,6 +587,7 @@ export class Brok {
                         'skill',
                         'run',
                         '--json',
+                        ...(request.provider ? [`--provider=${request.provider}`] : []),
                         ...levelArgs(request.collaboration),
                         request.name,
                         '--',
@@ -594,11 +627,7 @@ export class Brok {
             throw new Error(cleanError(stderr) || `brok exited with code ${code}`);
         } finally {
             this.answers.delete(id);
-            if (historyFile) {
-                fs.rm(historyFile, { force: true }, () => {
-                    /* best effort */
-                });
-            }
+            history?.remove();
         }
     }
 

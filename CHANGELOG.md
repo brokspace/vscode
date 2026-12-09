@@ -6,6 +6,30 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-09
+
+### Added
+
+- **`#shard`** in the message box runs a Quick Skill of an installed shard, like `/skill`, with autocomplete: `#name` for the shard, `#name/skill` when it has several, then the task. Before you send, **Run with** picks the model for that run only, among your configured models (agent CLIs, hosted APIs and local servers); it says where the question goes, and that the model only answers: it edits no files and runs no commands. Your default model and `brok.yml` are not changed, and brok's approvals apply as for any question (`brok trust`). Running a shard with an agent CLI needs brok 0.23.0 or newer, which keeps the CLI out of the repository with its tools off. Only installed, enabled shards with Quick Skills are listed, not brok's own `brok-agent`. Other messages that start with `#` (a heading, `#12`, a name no shard has) are sent as written, and `\#name` sends a shard's name as text.
+
+### Changed
+
+- The README shows release, license and compatibility badges under the tagline, and ends with a short note inviting a star on GitHub.
+- The README is rewritten for someone new (install, first question, what needs a model, one example per feature), with new pictures taken in a real editor.
+- Plainer wording in the extension: "model" instead of "LLM" in messages and buttons, "coding agents" everywhere, shorter descriptions of the settings, and clearer welcome texts.
+- The editor tests in CI drive brok 0.24.0, so the checks of levels and of Engineering Knowledge run there.
+- A **level selector** next to **+** in the message box. It always names the level in effect (**Default**, **Guided**, **Copilot** or **Autonomous**, with its focus), and its menu says how each level works and what a level never changes. Picking one stores it for this workspace (`brok level`) and replaces a `/level` of the conversation; **Default** says when your own default still applies and offers to remove it. It follows `/level` and `brok level set` in a terminal, opens on the level in effect, works by keyboard, says a change to a screen reader, and in a narrow side bar the model moves to a line of its own instead of disappearing. It replaces the level menu that sat next to the model and showed only an icon with no level set.
+
+### Fixed
+
+- The "Navigation" picture under "A look at it" in the README of 0.14.0 showed as a broken image on the Marketplace page, because the file had been removed from the repository. It is back.
+- After a search, the Assistant showed the end of the list of results, so the best result and the question were off-screen and you had to scroll up to find them. A finished search now shows from its question and first result, in a narrow side bar as in a wide one; scroll down for the rest. Answers still follow the end of the conversation. The focus stays in the message box, and the number of results is announced as before.
+
+### Security
+
+- A notification showed `[label](command:...)` in brok's output or a repository's text as a link, and a click ran the command. The error of a failed Start, Stop or Restart repeats the names in the repository's `brok.yml`, so a crafted name could become a button that runs a task of the repository or types into an open terminal. Every notification now goes through one place that takes links out of the text (GHSA-4q7j-r99c-p43q).
+- The earlier turns of a conversation were handed to brok in a world readable file in the system temp folder, which other users of a shared machine could read while the answer was made. They now go to a private folder (0700) in a file only you can read (GHSA-gq74-p593-h456).
+
 ## [0.14.0] - 2026-12-09
 
 ### Added

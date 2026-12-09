@@ -40,7 +40,7 @@ export async function answer(
 ): Promise<Answered> {
     const root = model.root;
     if (!root || !model.ready) {
-        throw new Error(t('Set up Brokspace in this folder first: Brokspace: Set Up Workspace.'));
+        throw new Error(t('Set up this folder first, with the command "Brokspace: Set Up Workspace".'));
     }
     if (request.kind === 'ask' && !llmName(model.ready.status.llm)) {
         return answerLocally(model, root, request.prompt, sink);
@@ -72,8 +72,8 @@ async function answerLocally(model: BrokspaceModel, root: string, prompt: string
     sink.progress(t('Searching the index…'));
     const hits = await model.brok.search(root, prompt, 8);
     const intro = reason
-        ? t('Your LLM did not answer ({0}), so here is what the local index found.', lastCause(reason))
-        : t('No LLM is set up, so here is what the local index found. Run `brok setup llm` to get written answers.');
+        ? t('Your model did not answer ({0}), so here is what the local index found.', lastCause(reason))
+        : t('No model is set up, so here is what the local index found. Run `brok setup llm` to get written answers.');
     const text = hits.length ? intro : `${intro}\n\n${t('No results. Try other words, or check that the index is up to date.')}`;
     sink.markdown(text);
     return { text, done: { sources: hits.map(sourceOf) }, local: true };
@@ -96,7 +96,12 @@ function progressText(request: AnswerRequest): string {
         case 'review':
             return t('Reviewing your changes with the code-review Quick Skill…');
         case 'skill':
-            return t('Running the {0} Quick Skill…', request.name);
+            if (!request.shard) {
+                return t('Running the {0} Quick Skill…', request.name);
+            }
+            return request.provider
+                ? t('Running {0} from the shard {1} with {2}…', request.name, request.shard, request.provider)
+                : t('Running {0} from the shard {1}…', request.name, request.shard);
         default:
             return t('Searching the workspace and asking your model…');
     }
@@ -104,8 +109,11 @@ function progressText(request: AnswerRequest): string {
 
 /** Turns common failures into the next step to take. */
 function hint(text: string): string {
+    if (/unknown LLM provider/i.test(text)) {
+        return `${text}\n\n${t('brok-agent does not have this model. If you added it just now, restart Brokspace. If the brok.yml of this repository names it, run `brok trust` in a terminal first, then restart.')}`;
+    }
     if (/no answer from the agent|connection refused|LLM/i.test(text)) {
-        return `${text}\n\n${t('Is your LLM running? Start Ollama or LM Studio, then run "Brokspace: Diagnostics".')}`;
+        return `${text}\n\n${t('Is your model running? Start Ollama or LM Studio, then run "Brokspace: Diagnostics".')}`;
     }
     if (/no Brokspace workspace/i.test(text)) {
         return `${text}\n\n${t('Run "Brokspace: Set Up Workspace" first.')}`;

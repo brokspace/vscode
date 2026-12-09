@@ -20,7 +20,7 @@ import {
     uniqueName,
     visible,
 } from './core/assistant-agents';
-import { CancelledError, message } from './core/brok';
+import { CancelledError, isAtLeast, message } from './core/brok';
 import { chooseRoute, isCommand, isRoute, type LocalCommand, parseLocalCommand, type Route } from './core/composer';
 import { type ContextItem, chipOf, contextTurns, MAX_ITEM_CHARS, MAX_TOTAL_CHARS, packItem, withinBudget } from './core/context';
 import { entryText, groupHistory, isHistoryKind } from './core/history';
@@ -31,9 +31,18 @@ import { type Collaboration, type Flavor, levelLabel, parseLevelCommand } from '
 import { declaredInWorkspace, mcpStatus } from './core/mcp';
 import { cliNameTaken, isAgentCli, knownCliPath, llmName, loginCommand } from './core/models';
 import { emptyProgress, type Progress, readProgress } from './core/onboarding';
-import type { BugInput, LinkInput } from './core/protocol';
+import type { AnswerRequest, BugInput, LinkInput } from './core/protocol';
 import { isActive, suggestName as suggestAgentName } from './core/runs';
 import { markInterrupted, readHistory, remove, rename, type StoredSession, titleFrom, upsert, writeHistory } from './core/sessions';
+import {
+    mayNameShard,
+    parseShardCommand,
+    runAgents,
+    runnableShards,
+    SAFE_CLI_BROK_VERSION,
+    type ShardCatalog,
+    type ShardCommand,
+} from './core/shard-commands';
 import { previewShard } from './core/shard-folder';
 import type { ShardModelPick } from './core/shard-models';
 import { enabledKey, isBuiltin } from './core/shards';
@@ -41,6 +50,7 @@ import { cite, parseRequest, type SessionTurn } from './core/text';
 import { chooseLevel, currentLevel, levelSupport, upgradeHint } from './levels';
 import type { MemoryStore } from './memory';
 import type { BrokspaceModel } from './model';
+import { showErrorMessage, showInformationMessage, showWarningMessage } from './notify';
 import type { AgentRuns } from './runs';
 import { openHit } from './search';
 import type {
@@ -192,7 +202,7 @@ abstract class BrokspaceWebview implements vscode.Disposable {
         const isolated = !!this.model.ready?.status.isolated;
         if (isolated) {
             const add = t('Add Anyway');
-            const choice = await vscode.window.showWarningMessage(
+            const choice = await showWarningMessage(
                 t(
                     'This workspace is isolated. {0} would be searched here: its content can reach your answers and coding agents. Add it?',
                     link.target,
@@ -366,7 +376,7 @@ abstract class BrokspaceWebview implements vscode.Disposable {
                 const builtin = this.model.ready?.status.shards?.find((shard) => shard.name === name);
                 if (!enabled && builtin && isBuiltin(builtin)) {
                     const disable = t('Disable');
-                    const answer = await vscode.window.showWarningMessage(
+                    const answer = await showWarningMessage(
                         t('Disable {0}? It ships with brok, and the agent features of Brokspace depend on it.', name),
                         { modal: true },
                         disable,
@@ -457,11 +467,11 @@ abstract class BrokspaceWebview implements vscode.Disposable {
             }
             case 'confirm': {
                 const [text, action] = params as [string, string];
-                return (await vscode.window.showWarningMessage(text, { modal: true }, action)) === action;
+                return (await showWarningMessage(text, { modal: true }, action)) === action;
             }
             case 'notify': {
                 const [kind, text] = params as ['info' | 'error', string];
-                void (kind === 'error' ? vscode.window.showErrorMessage(text) : vscode.window.showInformationMessage(text));
+                void (kind === 'error' ? showErrorMessage(text) : showInformationMessage(text));
                 return undefined;
             }
             default:
@@ -622,6 +632,7 @@ export class ChatPanel extends BrokspaceWebview {
             vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration('brokspace.mcp') && this.postOnboarding()),
             // A new brok, a folder set up, or `brok level set` in a terminal: the level menu follows.
             model.onDidChange(() => void this.postLevel()),
+            this.watchLevel(),
             // The named runs, from the table Brok Agents keeps: the strip and the runs in the conversation follow them.
             runs.onDidChange(() => this.postAgents()),
             model.onDidChange(() => this.postAgents()),
@@ -646,6 +657,32 @@ export class ChatPanel extends BrokspaceWebview {
         }
     }
 
+    /** The level of this workspace is kept in `.brokspace/local.yml`: the selector follows it at once. */
+    protected watchLevel(): vscode.Disposable {
+        const watcher = vscode.workspace.createFileSystemWatcher('**/.brokspace/local.yml');
+        const changed = () => void this.postLevel();
+        return vscode.Disposable.from(watcher, watcher.onDidCreate(changed), watcher.onDidChange(changed), watcher.onDidDelete(changed));
+    }
+
+    /** A message is being read as a `#shard` run: a second one is not taken meanwhile. */
+    protected preparing = false;
+
+    /** What `#` can run, and the models a run can be given, as brok lists them now. */
+    protected async shardCatalog(): Promise<ShardCatalog> {
+        const root = this.model.root;
+        const ready = this.model.ready;
+        if (!root || !ready) {
+            return { shards: [], agents: [] };
+        }
+        const [skills, config] = await Promise.all([this.model.brok.skills(root), this.model.brok.config(root)]);
+        const agents = runAgents(config, isAtLeast(ready.info.version, SAFE_CLI_BROK_VERSION));
+        return {
+            shards: runnableShards(skills, config, ready.status.shards),
+            agents,
+            defaultAgent: agents.find((agent) => agent.name === config.llm.default)?.name,
+        };
+    }
+
     /** `/level` in this conversation: passed to `brok ask` and `brok skill run` until `/level default` or a new chat. */
     protected levelOverride: Collaboration | undefined;
 
@@ -662,6 +699,10 @@ export class ChatPanel extends BrokspaceWebview {
     /** Brokspace: Choose Level..., and the composer's level menu. */
     async chooseLevel(preset: Parameters<typeof chooseLevel>[1] = {}): Promise<boolean> {
         const changed = await chooseLevel(this.model, preset);
+        if (changed) {
+            // What was just picked applies: a `/level` of this conversation would hide it.
+            this.levelOverride = undefined;
+        }
         await this.postLevel();
         return changed;
     }
@@ -839,7 +880,7 @@ export class ChatPanel extends BrokspaceWebview {
                 if (action === 'stop') {
                     // It ends at once, and a stopped run cannot be continued: asked first.
                     const stop = t('Stop');
-                    const choice = await vscode.window.showWarningMessage(
+                    const choice = await showWarningMessage(
                         t('Stop {0}? It ends at once; what it wrote so far stays in Brok Agents.', run?.name ?? ''),
                         { modal: true },
                         stop,
@@ -855,7 +896,11 @@ export class ChatPanel extends BrokspaceWebview {
                 const run = this.runs.table.get(String(params[0]));
                 return run ? boundedResult(run.answer) : { text: '', truncated: false };
             }
+            case 'shardCatalog':
+                return this.shardCatalog();
             case 'levelList': {
+                // The menu is opening: show what is stored now, `brok level set` in a terminal included.
+                void this.postLevel();
                 const support = await levelSupport(this.model);
                 return support === 'none' ? { levels: [], focuses: [] } : this.model.brok.levelList(this.model.root ?? '', support);
             }
@@ -899,10 +944,7 @@ export class ChatPanel extends BrokspaceWebview {
             }
             case 'deleteSession': {
                 const action = t('Delete');
-                if (
-                    (await vscode.window.showWarningMessage(t('Delete this session? This cannot be undone.'), { modal: true }, action)) !==
-                    action
-                ) {
+                if ((await showWarningMessage(t('Delete this session? This cannot be undone.'), { modal: true }, action)) !== action) {
                     return false;
                 }
                 const id = params[0] as string;
@@ -915,7 +957,7 @@ export class ChatPanel extends BrokspaceWebview {
             case 'clearSessions': {
                 const action = t('Delete all');
                 if (
-                    (await vscode.window.showWarningMessage(
+                    (await showWarningMessage(
                         t('Delete all the history of this workspace? This cannot be undone.'),
                         { modal: true },
                         action,
@@ -1056,7 +1098,7 @@ export class ChatPanel extends BrokspaceWebview {
     /** History for editors with no side bar: a quick pick of the saved sessions, opened in an editor tab. */
     private async pickSession(): Promise<void> {
         if (!this.history.length) {
-            void vscode.window.showInformationMessage(t('No history in this workspace yet.'));
+            void showInformationMessage(t('No history in this workspace yet.'));
             return;
         }
         const picked = await vscode.window.showQuickPick(
@@ -1194,7 +1236,7 @@ export class ChatPanel extends BrokspaceWebview {
             this.show();
         } catch (error) {
             if (!(error instanceof CancelledError)) {
-                void vscode.window.showErrorMessage(t('Brokspace could not build the Context Pack: {0}', notificationText(message(error))));
+                void showErrorMessage(t('Brokspace could not build the Context Pack: {0}', notificationText(message(error))));
             }
         }
     }
@@ -1214,7 +1256,7 @@ export class ChatPanel extends BrokspaceWebview {
             if (item) {
                 this.attached = [...this.attached.filter((existing) => existing.kind !== 'agents'), item];
             } else {
-                void vscode.window.showInformationMessage(t('No agents have run yet. Start one with /agent <task>.'));
+                void showInformationMessage(t('No agents have run yet. Start one with /agent <task>.'));
             }
             this.postContext();
             return;
@@ -1238,7 +1280,7 @@ export class ChatPanel extends BrokspaceWebview {
             this.attached = [...this.attached.filter((existing) => existing.label !== item.label || existing.kind !== item.kind), item];
         }
         if (found.problem) {
-            void vscode.window.showInformationMessage(found.problem);
+            void showInformationMessage(found.problem);
         }
         this.postContext();
     }
@@ -1246,7 +1288,11 @@ export class ChatPanel extends BrokspaceWebview {
     protected override onOtherMessage(msg: WebviewMessage): void {
         switch (msg.type) {
             case 'chat/send':
-                void this.send(msg.text, isRoute(msg.route) ? msg.route : undefined);
+                void this.send(
+                    msg.text,
+                    isRoute(msg.route) ? msg.route : undefined,
+                    msg.shard ? { agent: typeof msg.shard.agent === 'string' ? msg.shard.agent : undefined } : undefined,
+                );
                 return;
             case 'context/add':
                 void this.addContext(msg.source, typeof msg.task === 'string' ? msg.task : undefined);
@@ -1310,7 +1356,7 @@ export class ChatPanel extends BrokspaceWebview {
     ): Promise<Answered> {
         const root = this.model.root;
         if (!root || !this.model.ready) {
-            throw new Error(t('Set up Brokspace in this folder first: Brokspace: Set Up Workspace.'));
+            throw new Error(t('Set up this folder first, with the command "Brokspace: Set Up Workspace".'));
         }
         if (!local.argument) {
             const text =
@@ -1386,7 +1432,7 @@ export class ChatPanel extends BrokspaceWebview {
         };
         const root = this.model.root;
         if (!root || !this.model.ready) {
-            throw new Error(t('Set up Brokspace in this folder first: Brokspace: Set Up Workspace.'));
+            throw new Error(t('Set up this folder first, with the command "Brokspace: Set Up Workspace".'));
         }
         const why = this.runs.unavailable();
         if (command.kind === 'list') {
@@ -1452,10 +1498,33 @@ export class ChatPanel extends BrokspaceWebview {
      * One message of the composer. `route` says what to do with it when it is
      * not a slash command: answer it with the LLM (`ask`), list what the index
      * finds (`search`), or let the Assistant pick (`auto`).
+     *
+     * `shardRun` says the page read `text` as a `#shard` run; whether it is one
+     * is decided here, from what brok lists now.
      */
-    protected async send(text: string, route: Route = 'auto'): Promise<void> {
-        if (this.running || !text.trim()) {
+    protected async send(text: string, route: Route = 'auto', shardRun?: { agent?: string }): Promise<void> {
+        if (this.running || this.preparing || !text.trim()) {
             return;
+        }
+        let catalog: ShardCatalog | undefined;
+        let shard: ShardCommand | undefined;
+        let shardFailure: string | undefined;
+        if (mayNameShard(text)) {
+            this.preparing = true;
+            try {
+                catalog = await this.shardCatalog();
+                shard = parseShardCommand(text, catalog.shards);
+                if (!shard && shardRun) {
+                    shardFailure = t('That shard has no Quick Skill to run any more. Check the Shard Hub tab.');
+                }
+            } catch (error) {
+                // Without the page having seen a shard in it, this is ordinary text.
+                if (shardRun) {
+                    shardFailure = t('Could not list the shards: {0}', message(error));
+                }
+            } finally {
+                this.preparing = false;
+            }
         }
         const history = this.turns
             .filter((turn) => turn.kind === 'ask' && turn.done && !turn.error)
@@ -1463,10 +1532,14 @@ export class ChatPanel extends BrokspaceWebview {
                 { role: 'user' as const, content: turn.question },
                 { role: 'assistant' as const, content: turn.answer },
             ]);
-        const request = parseRequest(text, history);
+        const request: AnswerRequest =
+            shard?.kind === 'run'
+                ? { kind: 'skill', name: shard.skill, input: shard.input, shard: shard.shard.name, provider: shardRun?.agent }
+                : parseRequest(text, history);
+        const aShard = !!shard || !!shardFailure;
         const llm = !!llmName(this.model.ready?.status.llm);
         // A slash command is what it says; anything else goes where the route (or, on auto, the words) say.
-        const routed = isCommand(text) ? undefined : route === 'auto' ? chooseRoute(text, llm) : route;
+        const routed = isCommand(text) || aShard ? undefined : route === 'auto' ? chooseRoute(text, llm) : route;
         const local: LocalCommand | undefined =
             parseLocalCommand(text) ?? (routed === 'search' ? { command: 'search', argument: text.trim() } : undefined);
         const level = parseLevelCommand(text);
@@ -1478,14 +1551,24 @@ export class ChatPanel extends BrokspaceWebview {
         const turn: ChatTurn = {
             id: crypto.randomUUID(),
             question: text.trim(),
-            kind: level ? 'level' : agentCommand ? (agentCommand.kind === 'start' ? 'agent' : 'agents') : (local?.command ?? request.kind),
+            kind: aShard
+                ? 'skill'
+                : level
+                  ? 'level'
+                  : agentCommand
+                    ? agentCommand.kind === 'start'
+                        ? 'agent'
+                        : 'agents'
+                    : (local?.command ?? request.kind),
+            shard: shard?.kind === 'run' ? { agent: shardRun?.agent } : undefined,
             answer: '',
             sources: [],
             steps: activity.steps,
             // The Assistant chose, and the other choice would have worked: the turn offers it.
             auto: routed !== undefined && route === 'auto' && llm ? true : undefined,
         };
-        if (request.kind === 'ask' && !local && !level && !agentCommand && this.attached.length) {
+        const question = request.kind === 'ask' && !local && !level && !agentCommand && !aShard;
+        if (question && this.attached.length) {
             // Questions only: a review or a skill works from the repository, so the chips stay for the next question.
             const { included } = withinBudget(this.attached);
             request.history = [...contextTurns(included), ...(request.history ?? [])];
@@ -1514,25 +1597,35 @@ export class ChatPanel extends BrokspaceWebview {
                     this.post({ type: 'chat/chunk', id: turn.id, text: chunk });
                 },
             };
-            const result = level
-                ? await this.runLevel(text, sink)
-                : agentCommand
-                  ? await this.runAgents(agentCommand, turn, sink, activity)
-                  : local
-                    ? await this.runLocal(local, sink, activity, running.token)
-                    : await answer(this.model, request, sink, running.token);
+            if (shardFailure) {
+                throw new Error(shardFailure);
+            }
+            if (shard?.kind === 'run' && catalog) {
+                checkRunAgent(catalog, shardRun?.agent);
+            }
+            const result =
+                shard && shard.kind !== 'run'
+                    ? whichSkill(shard, sink)
+                    : level
+                      ? await this.runLevel(text, sink)
+                      : agentCommand
+                        ? await this.runAgents(agentCommand, turn, sink, activity)
+                        : local
+                          ? await this.runLocal(local, sink, activity, running.token)
+                          : await answer(this.model, request, sink, running.token);
             activity.finish(running.token.isCancellationRequested ? 'cancelled' : 'done', {
                 resources: (result.done?.sources ?? []).map(cite),
             });
             sync();
             turn.answer = result.text;
             turn.sources = result.done?.sources ?? [];
-            turn.model = result.done?.model ? [result.done.provider, result.done.model].filter(Boolean).join('/') : undefined;
+            // An agent CLI on its own default reports no model: its name still says who answered.
+            turn.model = [result.done?.provider, result.done?.model].filter(Boolean).join('/') || undefined;
             turn.fallbackFrom = result.done?.fallbackFrom;
             turn.local = result.local;
             turn.cancelled = running.token.isCancellationRequested;
             turn.done = true;
-            if (request.kind === 'ask' && !local && !level && !agentCommand && !turn.cancelled) {
+            if (question && !turn.cancelled) {
                 const turns: SessionTurn[] = conversation
                     .filter((done) => done.kind === 'ask' && done.done && !done.error && done.answer)
                     .map((done) => ({ question: done.question, answer: done.answer, sources: done.sources.map(cite) }));
@@ -1553,6 +1646,37 @@ export class ChatPanel extends BrokspaceWebview {
             this.post({ type: 'chat/done', turn });
         }
     }
+}
+
+/** Refuses a model that cannot take a shard run, before brok is asked. */
+function checkRunAgent(catalog: ShardCatalog, picked: string | undefined): void {
+    const name = picked ?? catalog.defaultAgent;
+    const agent = catalog.agents.find((item) => item.name === name);
+    if (picked && !agent) {
+        throw new Error(t('{0} is not one of your models any more. Pick another one.', picked));
+    }
+    if (agent?.blocked) {
+        throw new Error(
+            t(
+                '{0} is an agent CLI: running a shard with one needs brok {1} or newer. Pick another model, or run "brok upgrade" in a terminal.',
+                agent.name,
+                SAFE_CLI_BROK_VERSION,
+            ),
+        );
+    }
+}
+
+/** `#shard` without a skill of it: names the ones it ships. Nothing is run. */
+function whichSkill(command: Exclude<ShardCommand, { kind: 'run' }>, sink: AnswerSink): Answered {
+    const { name, skills } = command.shard;
+    const list = skills.map((skill) => `- \`#${name}/${skill.name}\``).join('\n');
+    const intro =
+        command.kind === 'unknown-skill'
+            ? t('The shard `{0}` has no Quick Skill `{1}`. It has:', name, command.word.replace(/`/g, ''))
+            : t('The shard `{0}` has more than one Quick Skill. Name one, then your task:', name);
+    const text = `${intro}\n\n${list}\n\n${t('To send a message that starts like this as text, write `\\#`.')}`;
+    sink.markdown(text);
+    return { text };
 }
 
 /** The editor's versions, for bug reports. */

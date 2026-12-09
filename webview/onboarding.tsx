@@ -256,7 +256,7 @@ export function Onboarding({
                     <>
                         <p>
                             {t(
-                                'Optional. A model (Ollama, LM Studio or any OpenAI-compatible API) writes the answers. Without one, search and answers from the index still work.',
+                                'Optional. A model writes the answers: Ollama or LM Studio on this machine, a hosted API, or an agent CLI such as Claude Code. Without one, search and answers from the index still work.',
                             )}
                         </p>
                         <div className="bk-buttons">

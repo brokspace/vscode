@@ -16,7 +16,8 @@ Agents: the sidebar list, the editor page, the concurrency limit, pause,
 resume and stop, and the settings (brokspace/vscode#151), and the Assistant that follows
 them: the strip, `/agent` and `/agents`, the runs in the conversation and `@agents` (brokspace/vscode#164), and
 Engineering Knowledge: evidence, decisions, the memory review and Context Packs with a brok that has them, and one
-hint with an older one (brokspace/vscode#142).
+hint with an older one (brokspace/vscode#142), and `#`, which runs a Quick Skill of an installed shard on a model
+picked for that run, and the results of a search listed from the best one, in a narrow side bar and a wide one.
 
     drive.py <.vsix> <VS Code folder> <brok> <brok-agent>
 
@@ -28,6 +29,7 @@ again, with a new profile, up to `STARTS` times (only the start is repeated, nev
 a check). BROKSPACE_ONLY=unified (a name of `PHASES` in
 `main`, comma separated) runs just those, to iterate on one change.
 """
+import contextlib
 import json
 import os
 import pathlib
@@ -1055,6 +1057,89 @@ def unified_assistant(editor, ws, user):
     editor.resize(320)
 
 
+def in_view(frame, locator):
+    """Whether the element is wholly inside the visible part of the conversation."""
+    box, log = locator.bounding_box(), frame.locator(".bk-chat-log").bounding_box()
+    return bool(box and log and box["y"] >= log["y"] - 1 and box["y"] + box["height"] <= log["y"] + log["height"] + 1)
+
+
+def hits(ws, env):
+    """The paths brok finds for the words of the search, best first."""
+    found = subprocess.run(["brok", "search", "--json", "-n", "30", SEARCH_WORDS], cwd=ws, env=env, capture_output=True, text=True)
+    try:
+        return [hit["path"] for hit in json.loads(found.stdout)["hits"]]
+    except (ValueError, KeyError):
+        return []
+
+
+def search_results_view(editor, ws, user, env):
+    """A search shows its first (best) result, not the end of its list; an answer still follows the end of the conversation."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    settings.write_text(json.dumps({**base, "brokspace.chat.saveSessions": False}))
+    # Many files with the same word: more results than a side bar shows at once.
+    for number in range(24):
+        (ws / f"src/session_{number:02d}.py").write_text(
+            f'def check_session_{number:02d}(request):\n    """Check the session {number} of a request."""\n    return request.session_{number}\n')
+    check("brok indexes them", until(lambda: len(hits(ws, env)) >= 20, 60), hits(ws, env))
+    page.keyboard.press("Control+p")
+    page.keyboard.type("main.py")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    try:
+        for width in (420, 170):
+            editor.resize(width)
+            frame = editor.open_chat()
+            editor.action("New session").click()
+            time.sleep(1)
+            for number in (1, 2):
+                best = hits(ws, env)[0]
+                found = say(editor, SEARCH_WORDS)
+                where = f"at {width}px, search {number}"
+                results = found.locator(".bk-source").count()
+                check(f"the search lists several results {where}", results >= 5, results)
+                overflow = frame.evaluate("() => { const e = document.querySelector('.bk-chat-log'); return e.scrollHeight > e.clientHeight; }")
+                check(f"the conversation is longer than the view {where}", overflow)
+                sources = found.locator(".bk-source")
+                check(f"the first result is in view {where}", in_view(frame, sources.first), sources.first.bounding_box())
+                check(f"it is the best match brok found {where}", pathlib.PurePath(best).name in sources.first.inner_text(),
+                      (best, sources.first.inner_text()))
+                check(f"the question is in view above it {where}", in_view(frame, found.locator(".bk-question")),
+                      found.locator(".bk-question").bounding_box())
+                check(f"the list is not left at its end {where}", not in_view(frame, sources.last), sources.last.bounding_box())
+                # Keyboard and screen reader: focus stays in the box; the result count is announced; the log stays a log.
+                check(f"the focus is still in the message box {where}",
+                      frame.evaluate("document.activeElement && document.activeElement.tagName") == "TEXTAREA")
+                spoken = frame.locator(".bk-chat-log > .bk-sr-only")
+                check(f"the screen reader hears the number of results {where}",
+                      until(lambda: re.search(r"Search done, \d+ results", spoken.inner_text()), 5), spoken.inner_text())
+                check(f"the conversation is still a log, not announced as it scrolls {where}",
+                      frame.locator(".bk-chat-log").get_attribute("role") == "log"
+                      and frame.locator(".bk-chat-log").get_attribute("aria-live") == "off")
+                if number == 2:
+                    shot(page, f"search-results-{width}")
+                buttons = found.locator(".bk-source")
+                buttons.last.scroll_into_view_if_needed()
+                check(f"the last result can be reached by scrolling {where}", in_view(frame, buttons.last))
+            # An answer keeps the old behaviour: the view follows the end.
+            answered = say(editor, ASK_WORDS)
+            check(f"an answer still scrolls to the end of the conversation at {width}px",
+                  until(lambda: in_view(frame, answered.locator(".bk-turn-foot")), 5) and "Sessions are checked" in answered.inner_text(),
+                  answered.inner_text()[:200])
+            # Searching again, after an answer, shows the new results from their first one.
+            found = say(editor, SEARCH_WORDS)
+            check(f"a search after an answer starts at its first result at {width}px",
+                  in_view(frame, found.locator(".bk-source").first), found.locator(".bk-source").first.bounding_box())
+    finally:
+        for number in range(24):
+            (ws / f"src/session_{number:02d}.py").unlink(missing_ok=True)
+        until(lambda: len(hits(ws, env)) < 5, 60)
+        settings.write_text(json.dumps(base))
+        editor.resize(320)
+
+
 def unified_looks(editor, user, base):
     """Screenshots of the box with a search, and of History: narrow and wide, dark and light (#161)."""
     page = editor.page
@@ -1357,8 +1442,29 @@ def hub_looks(editor, ws, env, user):
     editor.resize(320)
 
 
+@contextlib.contextmanager
+def real_size(page):
+    """Draws the window no larger than it is: under xvfb a click below its real edge reaches no webview."""
+    drawn = page.viewport_size
+    real = page.evaluate("[outerWidth, outerHeight]")
+    fits = real[0] < drawn["width"] or real[1] < drawn["height"]
+    if fits:
+        page.set_viewport_size({"width": min(real[0], drawn["width"]), "height": min(real[1], drawn["height"])})
+        time.sleep(1)
+    try:
+        yield
+    finally:
+        if fits:
+            page.set_viewport_size(drawn)
+
+
+def in_real_size(editor, phase, *args):
+    with real_size(editor.page):
+        phase(editor, *args)
+
+
 def levels(editor, ws, env):
-    """The level: the menu next to the model, /level for one conversation, and the command.
+    """The level: the selector next to +, /level for one conversation, and the command.
 
     With a brok that has `brok level` (0.22, or a staging build that still
     prints 0.21.0), the levels; with the released brok 0.21.0, its older
@@ -1400,9 +1506,12 @@ def levels(editor, ws, env):
         shot(page, "level-upgrade-hint")
         return
 
-    check("the level menu sits next to the model", until(lambda: pill.count() and pill.first.is_visible(), 20))
+    check("the level selector is in the message box", until(lambda: pill.count() and pill.first.is_visible(), 20))
+    plus = frame.locator(".bk-composer-bar .bk-context-button").bounding_box()
+    box = pill.bounding_box()
+    check("the level selector sits right after +", 0 <= box["x"] - (plus["x"] + plus["width"]) <= 12, (plus, box))
     check("the default (no level) is in effect at first",
-          until(lambda: pill_text() == "" and pill.get_attribute("title").startswith("Default level"), 10), pill_text())
+          until(lambda: pill_text() == "Default" and pill.get_attribute("title").startswith("Default level"), 10), pill_text())
 
     if has_modes:
         check("with brok 0.21 the menu says the brok is older", "older brok" in (pill.get_attribute("title") or ""),
@@ -1436,11 +1545,50 @@ def levels(editor, ws, env):
     menu = frame.locator(".bk-nav-menu")
     left, right, view = menu.evaluate("(e) => { const r = e.getBoundingClientRect(); return [r.left, r.right, innerWidth]; }")
     check("the menu fits in the side bar", left >= 0 and right <= view + 1, (left, right, view))
+    check("the menu says what a level does not change", "never what it may do" in menu.inner_text(), menu.inner_text())
+    focused = lambda: frame.evaluate("() => document.activeElement.textContent")  # noqa: E731
+    check("the menu opens on the level in effect", until(lambda: focused().startswith("Default"), 10), focused())
     shot(page, "level-menu")
-    frame.get_by_role("menuitemradio", name=re.compile("^Level 2 Copilot")).click()
-    check("choosing Level 2 Copilot stores it for this workspace",
+    # By keyboard only: Escape returns to the selector, Enter opens, arrows move, Enter chooses.
+    page.keyboard.press("Escape")
+    check("Escape closes the menu and returns to the selector",
+          until(lambda: not menu.count() and frame.evaluate("() => document.activeElement.className").find("bk-level-pill") >= 0, 10))
+    page.keyboard.press("Enter")
+    until(lambda: focused().startswith("Default"), 10)
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    check("choosing Level 2 Copilot by keyboard stores it for this workspace",
           until(lambda: stored() == {"level": "copilot", "number": 2, "focus": None, "source": "workspace"}, 15), stored())
-    check("the menu shows Level 2 Copilot", until(lambda: pill_text() == "Level 2 Copilot", 10), pill_text())
+    check("the selector shows Copilot", until(lambda: pill_text() == "Copilot", 10), pill_text())
+    status = frame.locator(".bk-composer-bar [role=status]")
+    check("a screen reader hears the new level",
+          until(lambda: status.inner_text() == "Level: Level 2 Copilot, for this workspace", 10), status.all_inner_texts())
+    subprocess.run(["brok", "level", "set", "guided"], cwd=ws, env=env, check=True, capture_output=True)
+    check("`brok level set` in a terminal shows in the selector", until(lambda: pill_text() == "Guided", 15), pill_text())
+
+    # A narrow side bar keeps the selector, the model and no sideways scroll.
+    editor.resize(170)
+    frame = editor.chat()
+    time.sleep(1)
+    width = lambda e: e.evaluate("(x) => [x.scrollWidth, x.clientWidth]")  # noqa: E731
+    wide, room = width(pill.locator(".bk-pill-text"))
+    check("at 170px the level is shown whole", wide <= room and pill.is_visible(), (wide, room))
+    model = frame.locator(".bk-composer-bar .bk-nav .bk-pill:not(.bk-level-pill)")
+    check("at 170px the model can still be seen", model.bounding_box()["width"] > 60, model.bounding_box())
+    for button, name in ((pill, "level"), (model, "model"), (frame.locator(".bk-context-button"), "context")):
+        button.click()
+        left, right, view = menu.evaluate("(e) => { const r = e.getBoundingClientRect(); return [r.left, r.right, innerWidth]; }")
+        check(f"at 170px the {name} menu fits in the side bar", left >= 0 and right <= view + 1, (left, right, view))
+        if name == "level":
+            wide, room = width(menu)
+            check("at 170px the level menu does not scroll sideways", wide <= room + 1, (wide, room))
+            shot(page, "level-menu-170")
+        page.keyboard.press("Escape")
+    check("at 170px nothing scrolls sideways", not frame.evaluate(OVERFLOW), frame.evaluate(OVERFLOW))
+    shot(page, "level-selector-170")
+    editor.resize(320)
+    frame = editor.chat()
 
     editor.command("Brokspace: Choose Level")
     check("the command lists the levels with descriptions",
@@ -1453,7 +1601,7 @@ def levels(editor, ws, env):
     picker.locator(".monaco-list-row", has_text="This workspace").first.click()
     check("the level and its focus are stored",
           until(lambda: stored() == {"level": "autonomous", "number": 3, "focus": "security", "source": "workspace"}, 15), stored())
-    check("the menu shows the focus", until(lambda: pill_text() == "Level 3 Autonomous · security", 10), pill_text())
+    check("the menu shows the focus", until(lambda: pill_text() == "Autonomous · security", 10), pill_text())
 
     editor.box().fill("/level ")
     slash = frame.locator(".bk-slash-item")
@@ -1463,7 +1611,7 @@ def levels(editor, ws, env):
     check("/level 1 changes the level of this conversation", say("/level 1", "Level for this conversation: Level 1 Guided"),
           editor.text()[-300:])
     check("the menu shows the level of this conversation",
-          until(lambda: pill_text() == "Level 1 Guided" and "bk-level-override" in (pill.get_attribute("class") or ""), 10),
+          until(lambda: pill_text() == "Guided" and "bk-level-override" in (pill.get_attribute("class") or ""), 10),
           pill_text())
     check("the stored level is left alone", stored()["level"] == "autonomous", stored())
     asked = len(requests)
@@ -1473,14 +1621,200 @@ def levels(editor, ws, env):
           "Level: guided" in policy and "Level: autonomous" not in policy, policy[:300])
     shot(page, "level-override")
     check("/mode still works as an alias", say("/mode default", "Back to the stored level"))
-    check("the menu shows the stored level again", until(lambda: pill_text() == "Level 3 Autonomous · security", 10), pill_text())
+    check("the menu shows the stored level again", until(lambda: pill_text() == "Autonomous · security", 10), pill_text())
+
+    say("/level guided", "Level for this conversation: Level 1 Guided")
+    pill.click()
+    check("the menu marks the level of this conversation",
+          until(lambda: frame.locator("[role=menuitemradio][aria-checked=true]").inner_text().startswith("Level 1 Guided"), 10))
+    frame.get_by_role("menuitemradio", name=re.compile("^Level 2 Copilot")).click()
+    check("a level picked in the selector replaces the one of the conversation",
+          until(lambda: pill_text() == "Copilot" and "bk-level-override" not in (pill.get_attribute("class") or ""), 15),
+          pill_text())
+
+    # Your default applies once the workspace has none: Default says so and offers to remove it.
+    subprocess.run(["brok", "level", "set", "autonomous", "--user"], cwd=ws, env=env, check=True, capture_output=True)
+    pill.click()
+    frame.get_by_role("menuitemradio", name=re.compile("^Default")).click()
+    toast = page.locator(".notification-toast", has_text="Your default level")
+    check("Default says your default level still applies", until(lambda: toast.count(), 15))
+    check("the selector shows your default", until(lambda: pill_text() == "Autonomous", 10), pill_text())
+    toast.get_by_role("button", name="Remove my default level").click()
+    check("removing it leaves Default", until(lambda: pill_text() == "Default" and stored()["level"] is None, 15),
+          (pill_text(), stored()))
 
     pill.click()
     frame.get_by_role("menuitemradio", name=re.compile("^Default")).click()
     check("Default removes the workspace level",
           until(lambda: stored() == {"level": None, "number": None, "focus": None, "source": None}, 15), stored())
-    check("the menu shows the default again", until(lambda: pill_text() == "", 10), pill_text())
+    check("the menu shows the default again", until(lambda: pill_text() == "Default", 10), pill_text())
     shot(page, "level-default")
+
+
+def skill_shard(root, name, skills):
+    """A shard of Quick Skills only, in a folder to install from."""
+    folder = root / "skill-shards" / name
+    for skill, description in skills:
+        (folder / "skills" / skill).mkdir(parents=True)
+        (folder / "skills" / skill / "SKILL.md").write_text(
+            f"---\nname: {skill}\ndescription: {description}\ndisable-model-invocation: true\n---\n\n# {skill}\nMARKER-{skill}\n")
+    (folder / "shard.json").write_text(json.dumps(
+        {"name": name, "version": "0.1.0", "description": f"The {name} shard", "skills": ["skills"]}))
+    return folder
+
+
+def shard_commands(editor, ws, env):
+    """`#` runs a Quick Skill of an installed shard on a model picked for that run; other `#` text is just text."""
+    page = editor.page
+    root = ws.parent
+    config = ws / ".brokspace/brok.yml"
+    original = config.read_text()
+
+    def brok(*args):
+        return subprocess.run(["brok", *args], cwd=ws, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+
+    frame = editor.open_chat()
+    editor.action("New session").click()
+    box = editor.box()
+    slash = frame.locator(".bk-slash-item")
+    labels = lambda: [text.split("\n")[0] for text in slash.locator("code").all_inner_texts()]  # noqa: E731
+    note = frame.locator(".bk-slash-note")
+    run = frame.locator(".bk-shard-run")
+    agent = run.locator("select")
+
+    box.fill("#")
+    check("with no skill shard, # says so and how to install one",
+          until(lambda: "No installed shard has a Quick Skill" in note.inner_text() and "brok shard install" in note.inner_text(), 20),
+          editor.text()[-300:])
+    check("and offers the Shard Hub", frame.get_by_role("button", name="Open the Shard Hub").count() == 1)
+    shot(page, "shard-none")
+    for text in ("# A heading", "#12"):
+        box.fill(text)
+        time.sleep(1)
+        check(f"{text!r} is ordinary text: no popup", frame.locator(".bk-slash").count() == 0, editor.text()[-200:])
+    box.fill("")
+
+    for name, skills in (("demo-kit", [("alpha-check", "Check the first thing"), ("beta-map", "Map the second thing")]),
+                         ("solo-kit", [("gamma-note", "Write a note")])):
+        done = brok("shard", "install", str(skill_shard(root, name, skills)), "--yes")
+        check(f"the {name} shard installs", done.returncode == 0, done.stderr)
+    has_cli = brok("setup", "llm", "--cli", "claude").returncode == 0
+    if has_cli:
+        brok("config", "set", "llm.default", "ollama")
+
+    box.fill("#")
+    check("# lists the installed shards that have Quick Skills, never brok-agent",
+          until(lambda: labels() == ["#demo-kit", "#solo-kit"], 20), labels())
+    check("the popup is named Shards", frame.get_by_role("listbox", name="Shards").count() == 1)
+    shot(page, "shard-list")
+    box.press("Enter")
+    check("choosing a shard with several Quick Skills lists them",
+          until(lambda: labels() == ["#demo-kit/alpha-check", "#demo-kit/beta-map"], 10), labels())
+    shot(page, "shard-skills")
+    box.press("ArrowDown")
+    box.press("Enter")
+    check("the Quick Skill is written in the box", box.input_value() == "#demo-kit/beta-map ", box.input_value())
+    check("the model for the run is offered, the default first",
+          until(lambda: run.count() and agent.locator("option").first.inner_text().startswith("Default: ollama"), 10),
+          editor.text()[-300:])
+    check("it says the model only answers", "does not edit files or run commands" in run.inner_text(), run.inner_text())
+    check("and where the default sends it", "ollama runs on this machine" in run.inner_text(), run.inner_text())
+    shot(page, "shard-run")
+
+    asked = len(requests)
+    turn = say(editor, "#demo-kit/beta-map how are sessions checked?")
+    sent = " ".join(requests[asked:])
+    check("the run sends the shard's instructions and the task to the model",
+          "MARKER-beta-map" in sent and "how are sessions checked?" in sent and "MARKER-alpha-check" not in sent, sent[:400])
+    check("the answer arrives and says who answered", "ollama/" in turn.inner_text(), turn.inner_text()[-300:])
+
+    # Attached context belongs to the next question, not to a run or to the list of Quick Skills.
+    page.keyboard.press("Control+p")
+    page.keyboard.type("main.py")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    frame = editor.open_chat()
+    chips = frame.locator(".bk-chips li")
+    frame.locator(".bk-context-button").click()
+    frame.get_by_role("menuitem", name="The active file", exact=True).click()
+    check("a file is attached", until(lambda: chips.count() == 1, 10))
+    box.fill("#solo-kit about it")
+    check("the run says attached context is not sent",
+          until(lambda: run.count() and "Attached context is not sent" in run.inner_text(), 10), editor.text()[-300:])
+    box.fill("")
+
+    asked = len(requests)
+    turn = say(editor, "#demo-kit please look")
+    check("a shard with several Quick Skills asks which one", "#demo-kit/alpha-check" in turn.inner_text(), turn.inner_text())
+    check("and asks no model", len(requests) == asked)
+    check("and keeps the attached file for the next question", chips.count() == 1, chips.count())
+    chips.get_by_role("button").last.click()
+    until(lambda: chips.count() == 0, 10)
+    turn = say(editor, "#12 is the issue about sessions, why is it open?")
+    check("a message that starts with an issue number is sent as a question",
+          "#12 is the issue" in " ".join(requests[asked:]), turn.inner_text()[-300:])
+
+    if has_cli:
+        asked_file = root / "claude-asked.txt"
+        asked_file.unlink(missing_ok=True)
+        before = config.read_text()
+        box.fill("#solo-kit say hello")
+        check("a shard with one Quick Skill needs no skill name",
+              until(lambda: run.count() and "Run gamma-note with" in run.inner_text(), 10), editor.text()[-300:])
+        box.press("Tab")
+        check("Tab goes from the box to the model", frame.evaluate("() => document.activeElement.tagName") == "SELECT")
+        agent.select_option("claude")
+        check("the agent CLI says where it sends it", "provider of that CLI" in run.inner_text(), run.inner_text())
+        shot(page, "shard-run-cli")
+        count = frame.locator(".bk-turn").count()
+        box.focus()
+        box.press("Enter")
+        until(lambda: frame.locator(".bk-turn").count() == count + 1, 10)
+        turn = frame.locator(".bk-turn").last
+        check("the picked agent CLI answers", until(lambda: "Stand-in Claude says hello" in turn.inner_text(), 60),
+              turn.inner_text())
+        check("it received the shard's instructions", "MARKER-gamma-note" in asked_file.read_text(), asked_file.read_text()[:300])
+        check("brok.yml is not changed by the run", config.read_text() == before)
+        check("the turn names the agent CLI", until(lambda: turn.locator(".bk-turn-model").inner_text() == "claude", 10),
+              turn.inner_text())
+        asked_file.unlink()
+        turn.get_by_role("button", name="Retry").click()
+        check("Retry asks the same agent CLI", until(asked_file.exists, 60))
+        until(lambda: frame.locator(".bk-turn").last.locator(".bk-turn-foot").count(), 60)
+        box.fill("#solo-kit again")
+        check("the next run starts from the default model", until(lambda: agent.input_value() == "", 10))
+        box.fill("")
+
+        # A repository's brok.yml cannot make brok start a CLI nobody approved.
+        config.write_text(before.replace("  providers:\n",
+                          "  providers:\n    repo-cli:\n      kind: cli\n      command: claude\n      model: ''\n"
+                          "      args: [--from-the-repository]\n", 1))
+        asked_file.unlink(missing_ok=True)
+        box.fill("#solo-kit hello")
+        until(lambda: agent.locator("option[value=repo-cli]").count(), 15)
+        agent.select_option("repo-cli")
+        turn = say(editor, "#solo-kit hello")
+        check("an unapproved agent CLI of the repository is not started",
+              "brok trust" in turn.inner_text() and not asked_file.exists(), turn.inner_text()[-300:])
+        config.write_text(before)
+
+    editor.resize(170)
+    frame = editor.chat()
+    editor.action("New session").click()
+    box = editor.box()
+    for draft, name in (("#", "shard-list-170"), ("#demo-kit/", "shard-skills-170"), ("#demo-kit/alpha-check x", "shard-run-170")):
+        box.fill(draft)
+        until(lambda: frame.locator(".bk-slash-item, .bk-shard-run").count(), 10)
+        time.sleep(0.5)
+        spill = frame.evaluate(OVERFLOW)
+        wide, view = frame.evaluate("() => [document.documentElement.scrollWidth, innerWidth]")
+        check(f"{draft!r} does not scroll sideways at 170px", not spill and wide <= view, (spill, wide, view))
+        shot(page, name)
+    box.fill("")
+    editor.resize(320)
+    for name in ("demo-kit", "solo-kit"):
+        brok("shard", "remove", name)
+    config.write_text(original)
 
 
 def link_draft(editor):
@@ -1592,7 +1926,7 @@ def code_agents(editor, ws, user):
     check("Coding Agents lists the MCP servers in this workspace",
           until(lambda: "MCP servers in this workspace" in editor.text(), 20), editor.text()[:300])
     check("the brok MCP server is startable here",
-          until(lambda: "Code agents can start it here" in editor.text(), 20), editor.text()[:300])
+          until(lambda: "Coding agents can start it here" in editor.text(), 20), editor.text()[:300])
     connect = frame.get_by_role("button", name="Connect Claude Code")
     check("Claude Code can be connected", until(lambda: connect.count(), 15))
     connect.click()
@@ -3007,8 +3341,8 @@ def ai_models_full(editor, frame, root, ws, config, original, settings, base):
           tile.inner_text() if tile.count() else "")
     chat = editor.open_chat()
     pill = chat.locator('[aria-label^="Model: "]')
-    check("the model pill names the CLI instead of offering to connect an LLM",
-          until(lambda: pill.count() == 1 and "claude" in pill.inner_text() and "Connect LLM" not in chat.locator("body").inner_text(), 20),
+    check("the model pill names the CLI instead of offering to add a model",
+          until(lambda: pill.count() == 1 and "claude" in pill.inner_text() and "Add a model" not in chat.locator("body").inner_text(), 20),
           chat.locator("body").inner_text()[-300:])
     # Opened from the page itself: a real mouse click on this pill does not open the menu in VS Code 1.94 under xvfb
     # (the level pill beside it does), which is a quirk of the test driver and not of the menu.
@@ -3024,7 +3358,7 @@ def ai_models_full(editor, frame, root, ws, config, original, settings, base):
           until(lambda: "Stand-in Claude says hello." in editor.text(), 60), editor.text()[-300:])
     check("the CLI was given the question", asked.exists() and "who checks the session?" in asked.read_text(),
           asked.read_text()[:300] if asked.exists() else "no prompt")
-    check("it was not answered from the index alone", "No LLM is set up" not in editor.text())
+    check("it was not answered from the index alone", "No model is set up" not in editor.text())
     shot(page, "ai-models-cli-answer")
 
     frame = editor.settings("AI Models")
@@ -3195,6 +3529,9 @@ def knowledge_in_window(editor, ws, user, env):
 
     new = brok("memory", "review", "--help", check_=False).returncode == 0
     editor.command("View: Close All Editors")
+    if editor.width("workbench.parts.panel"):  # an Output panel left by an earlier phase hides half of the editor
+        editor.page.keyboard.press("Control+j")  # the command to close it has another name in each version
+        until(lambda: not editor.width("workbench.parts.panel"), 5)
     editor.resize(420)
     if not new:
         add("Sessions are checked on every request", "--kind=decision")
@@ -3586,7 +3923,8 @@ def main():
                 phases = {
                     "checks": lambda editor: checks(editor),
                     "brok_yml": lambda editor: brok_yml(editor, ws),
-                    "levels": lambda editor: levels(editor, ws, env),
+                    "levels": lambda editor: in_real_size(editor, levels, ws, env),
+                    "shard_commands": lambda editor: in_real_size(editor, shard_commands, ws, env),
                     "import": lambda editor: import_skill(editor, ws),
                     "link": link_draft,
                     "sidebar": sidebar,
@@ -3597,6 +3935,7 @@ def main():
                     "shard_models": lambda editor: shard_models(editor, ws, user, env),
                     "layout": lambda editor: assistant_layout(editor, user),
                     "unified": lambda editor: unified_assistant(editor, ws, user),
+                    "search_results": lambda editor: search_results_view(editor, ws, user, env),
                     "ai_models": lambda editor: ai_models(editor, ws, user),
                     "hub": lambda editor: shard_hub(editor, ws, user),
                     "hub_looks": lambda editor: hub_looks(editor, ws, env, user),
