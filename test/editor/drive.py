@@ -3446,6 +3446,9 @@ def knowledge_in_window(editor, ws, user, env):
 
     new = brok("memory", "review", "--help", check_=False).returncode == 0
     editor.command("View: Close All Editors")
+    if editor.width("workbench.parts.panel"):  # an Output panel left by an earlier phase hides half of the editor
+        editor.page.keyboard.press("Control+j")  # the command to close it has another name in each version
+        until(lambda: not editor.width("workbench.parts.panel"), 5)
     editor.resize(420)
     if not new:
         add("Sessions are checked on every request", "--kind=decision")
