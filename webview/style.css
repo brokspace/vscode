@@ -1664,6 +1664,12 @@ body.vscode-high-contrast-light .bk-history-kind-on {
     max-width: 100%;
 }
 
+/* A long model name stops before the arrow instead of running under it. */
+.bk-shard-run select {
+    padding-right: 20px;
+    text-overflow: ellipsis;
+}
+
 .bk-shard-run p {
     flex-basis: 100%;
     margin: 0;
