@@ -15,11 +15,15 @@ For VS Code 1.94 or newer and editors built on it. English and Brazilian Portugu
 
 ## Install
 
-| Editor                             | How                                                                                                                                                                                    |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **VS Code**                        | In the Extensions view, search **Brokspace** and select **Install**, or run `code --install-extension brokspace.brokspace`.                                                            |
-| **Cursor, Windsurf, VSCodium**     | In the Extensions view, search **Brokspace**. These editors take extensions from [Open VSX](https://open-vsx.org/extension/brokspace/brokspace).                                       |
-| **If your editor does not list it** | Download the `.vsix` from [GitHub releases](https://github.com/brokspace/vscode/releases) and run **Extensions: Install from VSIX…**. [Without internet](https://github.com/brokspace/brok/blob/main/docs/offline.md). |
+- **VS Code:** in the Extensions view, search **Brokspace** and select **Install**,
+  or run `code --install-extension brokspace.brokspace`.
+- **Cursor, Windsurf, VSCodium:** in the Extensions view, search **Brokspace**.
+  These editors take extensions from
+  [Open VSX](https://open-vsx.org/extension/brokspace/brokspace).
+- **If your editor does not list it:** download the `.vsix` from
+  [GitHub releases](https://github.com/brokspace/vscode/releases) and run
+  **Extensions: Install from VSIX…**.
+  [Without internet](https://github.com/brokspace/brok/blob/main/docs/offline.md).
 
 We test in VS Code. In other editors a feature that needs something the editor
 lacks (such as `@brokspace` in Copilot Chat) is turned off and the rest works.
@@ -54,10 +58,10 @@ A **model** is what writes text: one on your machine (Ollama, LM Studio), a host
 API, or an agent CLI you are logged in to (Claude Code, Codex, Gemini CLI, Qwen Code).
 Add one in **Settings > AI Models**.
 
-| Works without a model                                       | Needs a model                          |
-| ----------------------------------------------------------- | -------------------------------------- |
-| Search by meaning and by name                               | Written answers                        |
-| Memory, linked workspaces                                   | Review and commit messages             |
+| Works without a model                                                 | Needs a model                     |
+| --------------------------------------------------------------------- | --------------------------------- |
+| Search by meaning and by name                                         | Written answers                   |
+| Memory, linked workspaces                                             | Review and commit messages        |
 | Search and memory for your coding agents (they bring their own model) | Quick Skills, shards, Brok Agents |
 
 Without a model, a question is answered with what the index finds. Search by
@@ -100,12 +104,12 @@ folder (`../larkspur-api`) or a git URL. Searches and answers now cover both.
 The selector next to **+** sets how much the model decides on its own. It applies
 to this workspace; `/level autonomous` applies to one conversation only.
 
-| Level          | How it works with you                                                                  |
-| -------------- | -------------------------------------------------------------------------------------- |
-| **Default**    | No level: it works as it normally would.                                                |
-| **Guided**     | Small steps, explains, asks often, waits for your approval before changes.              |
-| **Copilot**    | Agrees a plan first, then pauses at checkpoints and before risky changes.               |
-| **Autonomous** | Goes end to end within the agreed scope and reports at the end.                         |
+| Level          | How it works with you                                                      |
+| -------------- | -------------------------------------------------------------------------- |
+| **Default**    | No level: it works as it normally would.                                   |
+| **Guided**     | Small steps, explains, asks often, waits for your approval before changes. |
+| **Copilot**    | Agrees a plan first, then pauses at checkpoints and before risky changes.  |
+| **Autonomous** | Goes end to end within the agreed scope and reports at the end.            |
 
 A level never changes which model answers, what it is allowed to do, or your
 project's checks ([more about levels](https://github.com/brokspace/brok/blob/main/docs/levels.md); needs brok 0.22 or newer).
