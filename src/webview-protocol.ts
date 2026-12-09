@@ -136,6 +136,8 @@ export interface ChatTurn {
     auto?: boolean;
     /** What the assistant did to answer: the steps of this turn. */
     steps?: ActivityStep[];
+    /** A `#shard` run: Retry asks the same model again (absent: the default one). */
+    shard?: { agent?: string };
     /** Brok Agents runs this turn follows (`/agent`, `/agents`): drawn live while the run is known, `answer` otherwise. */
     agents?: { ids: string[] };
 }
@@ -202,7 +204,8 @@ export type WebviewMessage =
     | { type: 'openFile'; path: string }
     | { type: 'openExternal'; url: string }
     /** `route`: what to do with text that is no slash command (the Assistant decides when absent). */
-    | { type: 'chat/send'; text: string; route?: Route }
+    /** `shard`: the page read `text` as a `#shard` run, with the model picked for it. */
+    | { type: 'chat/send'; text: string; route?: Route; shard?: { agent?: string } }
     /** `task`: for a Context Pack, what the message box says; asked for when empty. */
     | { type: 'context/add'; source: ContextSource; task?: string }
     /** Opens the file of the `index`th item of the attached Context Pack. */

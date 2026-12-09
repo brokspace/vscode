@@ -16,7 +16,8 @@ Agents: the sidebar list, the editor page, the concurrency limit, pause,
 resume and stop, and the settings (brokspace/vscode#151), and the Assistant that follows
 them: the strip, `/agent` and `/agents`, the runs in the conversation and `@agents` (brokspace/vscode#164), and
 Engineering Knowledge: evidence, decisions, the memory review and Context Packs with a brok that has them, and one
-hint with an older one (brokspace/vscode#142).
+hint with an older one (brokspace/vscode#142), and `#`, which runs a Quick Skill of an installed shard on a model
+picked for that run.
 
     drive.py <.vsix> <VS Code folder> <brok> <brok-agent>
 
@@ -28,6 +29,7 @@ again, with a new profile, up to `STARTS` times (only the start is repeated, nev
 a check). BROKSPACE_ONLY=unified (a name of `PHASES` in
 `main`, comma separated) runs just those, to iterate on one change.
 """
+import contextlib
 import json
 import os
 import pathlib
@@ -1357,6 +1359,27 @@ def hub_looks(editor, ws, env, user):
     editor.resize(320)
 
 
+@contextlib.contextmanager
+def real_size(page):
+    """Draws the window no larger than it is: under xvfb a click below its real edge reaches no webview."""
+    drawn = page.viewport_size
+    real = page.evaluate("[outerWidth, outerHeight]")
+    fits = real[0] < drawn["width"] or real[1] < drawn["height"]
+    if fits:
+        page.set_viewport_size({"width": min(real[0], drawn["width"]), "height": min(real[1], drawn["height"])})
+        time.sleep(1)
+    try:
+        yield
+    finally:
+        if fits:
+            page.set_viewport_size(drawn)
+
+
+def in_real_size(editor, phase, *args):
+    with real_size(editor.page):
+        phase(editor, *args)
+
+
 def levels(editor, ws, env):
     """The level: the selector next to +, /level for one conversation, and the command.
 
@@ -1543,6 +1566,172 @@ def levels(editor, ws, env):
           until(lambda: stored() == {"level": None, "number": None, "focus": None, "source": None}, 15), stored())
     check("the menu shows the default again", until(lambda: pill_text() == "Default", 10), pill_text())
     shot(page, "level-default")
+
+
+def skill_shard(root, name, skills):
+    """A shard of Quick Skills only, in a folder to install from."""
+    folder = root / "skill-shards" / name
+    for skill, description in skills:
+        (folder / "skills" / skill).mkdir(parents=True)
+        (folder / "skills" / skill / "SKILL.md").write_text(
+            f"---\nname: {skill}\ndescription: {description}\ndisable-model-invocation: true\n---\n\n# {skill}\nMARKER-{skill}\n")
+    (folder / "shard.json").write_text(json.dumps(
+        {"name": name, "version": "0.1.0", "description": f"The {name} shard", "skills": ["skills"]}))
+    return folder
+
+
+def shard_commands(editor, ws, env):
+    """`#` runs a Quick Skill of an installed shard on a model picked for that run; other `#` text is just text."""
+    page = editor.page
+    root = ws.parent
+    config = ws / ".brokspace/brok.yml"
+    original = config.read_text()
+
+    def brok(*args):
+        return subprocess.run(["brok", *args], cwd=ws, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+
+    frame = editor.open_chat()
+    editor.action("New session").click()
+    box = editor.box()
+    slash = frame.locator(".bk-slash-item")
+    labels = lambda: [text.split("\n")[0] for text in slash.locator("code").all_inner_texts()]  # noqa: E731
+    note = frame.locator(".bk-slash-note")
+    run = frame.locator(".bk-shard-run")
+    agent = run.locator("select")
+
+    box.fill("#")
+    check("with no skill shard, # says so and how to install one",
+          until(lambda: "No installed shard has a Quick Skill" in note.inner_text() and "brok shard install" in note.inner_text(), 20),
+          editor.text()[-300:])
+    check("and offers the Shard Hub", frame.get_by_role("button", name="Open the Shard Hub").count() == 1)
+    shot(page, "shard-none")
+    for text in ("# A heading", "#12"):
+        box.fill(text)
+        time.sleep(1)
+        check(f"{text!r} is ordinary text: no popup", frame.locator(".bk-slash").count() == 0, editor.text()[-200:])
+    box.fill("")
+
+    for name, skills in (("demo-kit", [("alpha-check", "Check the first thing"), ("beta-map", "Map the second thing")]),
+                         ("solo-kit", [("gamma-note", "Write a note")])):
+        done = brok("shard", "install", str(skill_shard(root, name, skills)), "--yes")
+        check(f"the {name} shard installs", done.returncode == 0, done.stderr)
+    has_cli = brok("setup", "llm", "--cli", "claude").returncode == 0
+    if has_cli:
+        brok("config", "set", "llm.default", "ollama")
+
+    box.fill("#")
+    check("# lists the installed shards that have Quick Skills, never brok-agent",
+          until(lambda: labels() == ["#demo-kit", "#solo-kit"], 20), labels())
+    check("the popup is named Shards", frame.get_by_role("listbox", name="Shards").count() == 1)
+    shot(page, "shard-list")
+    box.press("Enter")
+    check("choosing a shard with several Quick Skills lists them",
+          until(lambda: labels() == ["#demo-kit/alpha-check", "#demo-kit/beta-map"], 10), labels())
+    shot(page, "shard-skills")
+    box.press("ArrowDown")
+    box.press("Enter")
+    check("the Quick Skill is written in the box", box.input_value() == "#demo-kit/beta-map ", box.input_value())
+    check("the model for the run is offered, the default first",
+          until(lambda: run.count() and agent.locator("option").first.inner_text().startswith("Default: ollama"), 10),
+          editor.text()[-300:])
+    check("it says the model only answers", "does not edit files or run commands" in run.inner_text(), run.inner_text())
+    check("and where the default sends it", "ollama runs on this machine" in run.inner_text(), run.inner_text())
+    shot(page, "shard-run")
+
+    asked = len(requests)
+    turn = say(editor, "#demo-kit/beta-map how are sessions checked?")
+    sent = " ".join(requests[asked:])
+    check("the run sends the shard's instructions and the task to the model",
+          "MARKER-beta-map" in sent and "how are sessions checked?" in sent and "MARKER-alpha-check" not in sent, sent[:400])
+    check("the answer arrives and says who answered", "ollama/" in turn.inner_text(), turn.inner_text()[-300:])
+
+    # Attached context belongs to the next question, not to a run or to the list of Quick Skills.
+    page.keyboard.press("Control+p")
+    page.keyboard.type("main.py")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    frame = editor.open_chat()
+    chips = frame.locator(".bk-chips li")
+    frame.locator(".bk-context-button").click()
+    frame.get_by_role("menuitem", name="The active file", exact=True).click()
+    check("a file is attached", until(lambda: chips.count() == 1, 10))
+    box.fill("#solo-kit about it")
+    check("the run says attached context is not sent",
+          until(lambda: run.count() and "Attached context is not sent" in run.inner_text(), 10), editor.text()[-300:])
+    box.fill("")
+
+    asked = len(requests)
+    turn = say(editor, "#demo-kit please look")
+    check("a shard with several Quick Skills asks which one", "#demo-kit/alpha-check" in turn.inner_text(), turn.inner_text())
+    check("and asks no model", len(requests) == asked)
+    check("and keeps the attached file for the next question", chips.count() == 1, chips.count())
+    chips.get_by_role("button").last.click()
+    until(lambda: chips.count() == 0, 10)
+    turn = say(editor, "#12 is the issue about sessions, why is it open?")
+    check("a message that starts with an issue number is sent as a question",
+          "#12 is the issue" in " ".join(requests[asked:]), turn.inner_text()[-300:])
+
+    if has_cli:
+        asked_file = root / "claude-asked.txt"
+        asked_file.unlink(missing_ok=True)
+        before = config.read_text()
+        box.fill("#solo-kit say hello")
+        check("a shard with one Quick Skill needs no skill name",
+              until(lambda: run.count() and "Run gamma-note with" in run.inner_text(), 10), editor.text()[-300:])
+        box.press("Tab")
+        check("Tab goes from the box to the model", frame.evaluate("() => document.activeElement.tagName") == "SELECT")
+        agent.select_option("claude")
+        check("the agent CLI says where it sends it", "provider of that CLI" in run.inner_text(), run.inner_text())
+        shot(page, "shard-run-cli")
+        count = frame.locator(".bk-turn").count()
+        box.focus()
+        box.press("Enter")
+        until(lambda: frame.locator(".bk-turn").count() == count + 1, 10)
+        turn = frame.locator(".bk-turn").last
+        check("the picked agent CLI answers", until(lambda: "Stand-in Claude says hello" in turn.inner_text(), 60),
+              turn.inner_text())
+        check("it received the shard's instructions", "MARKER-gamma-note" in asked_file.read_text(), asked_file.read_text()[:300])
+        check("brok.yml is not changed by the run", config.read_text() == before)
+        check("the turn names the agent CLI", until(lambda: turn.locator(".bk-turn-model").inner_text() == "claude", 10),
+              turn.inner_text())
+        asked_file.unlink()
+        turn.get_by_role("button", name="Retry").click()
+        check("Retry asks the same agent CLI", until(asked_file.exists, 60))
+        until(lambda: frame.locator(".bk-turn").last.locator(".bk-turn-foot").count(), 60)
+        box.fill("#solo-kit again")
+        check("the next run starts from the default model", until(lambda: agent.input_value() == "", 10))
+        box.fill("")
+
+        # A repository's brok.yml cannot make brok start a CLI nobody approved.
+        config.write_text(before.replace("  providers:\n",
+                          "  providers:\n    repo-cli:\n      kind: cli\n      command: claude\n      model: ''\n"
+                          "      args: [--from-the-repository]\n", 1))
+        asked_file.unlink(missing_ok=True)
+        box.fill("#solo-kit hello")
+        until(lambda: agent.locator("option[value=repo-cli]").count(), 15)
+        agent.select_option("repo-cli")
+        turn = say(editor, "#solo-kit hello")
+        check("an unapproved agent CLI of the repository is not started",
+              "brok trust" in turn.inner_text() and not asked_file.exists(), turn.inner_text()[-300:])
+        config.write_text(before)
+
+    editor.resize(170)
+    frame = editor.chat()
+    editor.action("New session").click()
+    box = editor.box()
+    for draft, name in (("#", "shard-list-170"), ("#demo-kit/", "shard-skills-170"), ("#demo-kit/alpha-check x", "shard-run-170")):
+        box.fill(draft)
+        until(lambda: frame.locator(".bk-slash-item, .bk-shard-run").count(), 10)
+        time.sleep(0.5)
+        spill = frame.evaluate(OVERFLOW)
+        wide, view = frame.evaluate("() => [document.documentElement.scrollWidth, innerWidth]")
+        check(f"{draft!r} does not scroll sideways at 170px", not spill and wide <= view, (spill, wide, view))
+        shot(page, name)
+    box.fill("")
+    editor.resize(320)
+    for name in ("demo-kit", "solo-kit"):
+        brok("shard", "remove", name)
+    config.write_text(original)
 
 
 def link_draft(editor):
@@ -3648,7 +3837,8 @@ def main():
                 phases = {
                     "checks": lambda editor: checks(editor),
                     "brok_yml": lambda editor: brok_yml(editor, ws),
-                    "levels": lambda editor: levels(editor, ws, env),
+                    "levels": lambda editor: in_real_size(editor, levels, ws, env),
+                    "shard_commands": lambda editor: in_real_size(editor, shard_commands, ws, env),
                     "import": lambda editor: import_skill(editor, ws),
                     "link": link_draft,
                     "sidebar": sidebar,

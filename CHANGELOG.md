@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`#shard`** in the message box runs a Quick Skill of an installed shard, like `/skill`, with autocomplete: `#name` for the shard, `#name/skill` when it has several, then the task. Before you send, **Run with** picks the model for that run only, among your configured models (agent CLIs, hosted APIs and local servers); it says where the question goes, and that the model only answers: it edits no files and runs no commands. Your default model and `brok.yml` are not changed, and brok's approvals apply as for any question (`brok trust`). Running a shard with an agent CLI needs brok 0.23.0 or newer, which keeps the CLI out of the repository with its tools off. Only installed, enabled shards with Quick Skills are listed, not brok's own `brok-agent`. Other messages that start with `#` (a heading, `#12`, a name no shard has) are sent as written, and `\#name` sends a shard's name as text.
+
 ### Changed
 
 - A **level selector** next to **+** in the message box. It always names the level in effect (**Default**, **Guided**, **Copilot** or **Autonomous**, with its focus), and its menu says how each level works and what a level never changes. Picking one stores it for this workspace (`brok level`) and replaces a `/level` of the conversation; **Default** says when your own default still applies and offers to remove it. It follows `/level` and `brok level set` in a terminal, opens on the level in effect, works by keyboard, says a change to a screen reader, and in a narrow side bar the model moves to a line of its own instead of disappearing. It replaces the level menu that sat next to the model and showed only an icon with no level set.

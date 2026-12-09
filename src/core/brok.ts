@@ -555,6 +555,7 @@ export class Brok {
                         'skill',
                         'run',
                         '--json',
+                        ...(request.provider ? [`--provider=${request.provider}`] : []),
                         ...levelArgs(request.collaboration),
                         request.name,
                         '--',
