@@ -1358,7 +1358,7 @@ export class ChatPanel extends BrokspaceWebview {
     ): Promise<Answered> {
         const root = this.model.root;
         if (!root || !this.model.ready) {
-            throw new Error(t('Set up Brokspace in this folder first: Brokspace: Set Up Workspace.'));
+            throw new Error(t('Set up this folder first, with the command "Brokspace: Set Up Workspace".'));
         }
         if (!local.argument) {
             const text =
@@ -1434,7 +1434,7 @@ export class ChatPanel extends BrokspaceWebview {
         };
         const root = this.model.root;
         if (!root || !this.model.ready) {
-            throw new Error(t('Set up Brokspace in this folder first: Brokspace: Set Up Workspace.'));
+            throw new Error(t('Set up this folder first, with the command "Brokspace: Set Up Workspace".'));
         }
         const why = this.runs.unavailable();
         if (command.kind === 'list') {

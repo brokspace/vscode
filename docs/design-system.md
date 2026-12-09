@@ -44,14 +44,6 @@ Literal colors are not allowed except the brand token and a fallback inside `var
 
 Icons are Codicons (`codicon(name)`); no emoji is used as a control.
 
-## Examples
-
-Rendered from the extension's own UI with sample data (see [Checking by hand](#checking-by-hand)).
-
-| Narrow sidebar                                          | Model menu, light theme                                           | Context menu, dark theme                                                     |
-| ------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| ![The chat in a narrow sidebar](images/narrow-dark.png) | ![The model menu of the chat header](images/model-menu-light.png) | ![The menu of context sources in the composer](images/context-menu-dark.png) |
-
 ## Accessibility
 
 - **Keyboard:** every control is a real `button`, `a`, field or has a role and a `tabindex`; tabs, the slash menu and prompt recall have arrow-key support. One focus ring (`:focus-visible`, 2 px `--bk-focus`) applies to all of them.
@@ -62,4 +54,4 @@ Rendered from the extension's own UI with sample data (see [Checking by hand](#c
 
 ## Checking by hand
 
-`npm run test:unit` covers the rules above. By hand, in the Extension Development Host (`F5`): try a light, a dark and a high-contrast theme; narrow the sidebar; press Tab through the chat, History and Settings; turn on a screen reader and ask a question; set "reduce motion" in the operating system. `python3 scripts/screenshots.py` (needs `npm run build` and Playwright) renders the real UI with sample data in a dark and a light theme and in a narrow sidebar into `docs/images`; it checks layout, not the behavior inside a running editor.
+`npm run test:unit` covers the rules above. By hand, in the Extension Development Host (`F5`): try a light, a dark and a high-contrast theme; narrow the sidebar; press Tab through the chat, History and Settings; turn on a screen reader and ask a question; set "reduce motion" in the operating system. `python3 scripts/screenshots.py` (needs `npm run build` and Playwright) renders the real UI with sample data in dark, light and high-contrast themes and in a narrow sidebar into `out/screenshots`; it checks layout, not the behavior inside a running editor.

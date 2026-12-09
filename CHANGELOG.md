@@ -12,6 +12,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The README is rewritten for someone new (install, first question, what needs a model, one example per feature), with new pictures taken in a real editor.
+- Plainer wording in the extension: "model" instead of "LLM" in messages and buttons, "coding agents" everywhere, shorter descriptions of the settings, and clearer welcome texts.
 - The editor tests in CI drive brok 0.24.0, so the checks of levels and of Engineering Knowledge run there.
 - A **level selector** next to **+** in the message box. It always names the level in effect (**Default**, **Guided**, **Copilot** or **Autonomous**, with its focus), and its menu says how each level works and what a level never changes. Picking one stores it for this workspace (`brok level`) and replaces a `/level` of the conversation; **Default** says when your own default still applies and offers to remove it. It follows `/level` and `brok level set` in a terminal, opens on the level in effect, works by keyboard, says a change to a screen reader, and in a narrow side bar the model moves to a line of its own instead of disappearing. It replaces the level menu that sat next to the model and showed only an icon with no level set.
 

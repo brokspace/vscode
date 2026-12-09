@@ -202,9 +202,9 @@ export function ChatApp({
         { insert: '/review', args: false, label: '/review', description: t('Review your uncommitted changes') },
         { insert: '/review staged', args: false, label: '/review staged', description: t('Review only the staged changes') },
         { insert: '/review base ', args: true, label: '/review base <ref>', description: t('Review the changes since a branch or commit') },
-        { insert: '/search ', args: true, label: '/search <words>', description: t('Find code in the index, without the LLM') },
+        { insert: '/search ', args: true, label: '/search <words>', description: t('Find code in the index, without a model') },
         { insert: '/remember ', args: true, label: '/remember <text>', description: t('Save a note to Brokspace memory') },
-        { insert: '/skill ', args: true, label: '/skill <name> <task>', description: t('Run a Quick Skill on your LLM') },
+        { insert: '/skill ', args: true, label: '/skill <name> <task>', description: t('Run a Quick Skill with your model') },
         { insert: '/agent ', args: true, label: '/agent [+skill] <task>', description: t('Start a Brok Agent in the background') },
         { insert: '/agents', args: false, label: '/agents', description: t('Show the Brok Agents that are running or ended') },
         ...(level && level.support !== 'none'
@@ -1083,7 +1083,7 @@ function PackContents({ id, pack, host }: { id: string; pack: PackSummary; host:
 function Activity({ steps, running, host }: { steps: ActivityStep[]; running: boolean; host: Host }): React.ReactElement {
     const kinds = {
         read: { icon: 'eye', label: t('Read only') },
-        network: { icon: 'cloud-upload', label: t('Sent to your LLM') },
+        network: { icon: 'cloud-upload', label: t('Sent to your model') },
         write: { icon: 'edit', label: t('Changes something') },
     } as const;
     const states = {

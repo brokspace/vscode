@@ -2,10 +2,11 @@
 # Brokspace for VS Code. SPDX-License-Identifier: MIT
 """
 Renders the webview bundle (dist/) with a stand-in for the extension host. It
-saves the documentation screenshots into docs/images (dark and light), and the
-states of the chat into out/screenshots (dark, light and high contrast, at two
-widths). Every rendered page is checked: a control without an accessible name
-fails the run. `--check` renders and checks without touching docs/images.
+saves the pages into out/screenshots/pages (dark and light), and the states of
+the chat into out/screenshots (dark, light and high contrast, at two widths).
+Every rendered page is checked: a control without an accessible name fails the
+run. `--check` renders and checks without saving the pages. The pictures in
+docs/images are not made here: they are taken in a real editor.
 
 Needs `npm run build` and Playwright (`pip install playwright && playwright
 install chromium`). It shows the real React UI with sample data, not a running
@@ -20,7 +21,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-OUT = ROOT / "docs" / "images"
+OUT = ROOT / "out" / "screenshots" / "pages"
 STATES_OUT = ROOT / "out" / "screenshots"
 DOCUMENTED = ("dark", "light")
 WIDTHS = (380, 260)
