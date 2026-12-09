@@ -275,7 +275,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             const skills = await model.brok.skills(root);
             const pick = await vscode.window.showQuickPick(
                 skills.filter((s) => s.user_invoked).map((s) => ({ label: s.name, description: s.source, detail: s.description })),
-                { placeHolder: t('Run a Quick Skill on your LLM') },
+                { placeHolder: t('Run a Quick Skill with your model') },
             );
             skill = pick?.label;
         }

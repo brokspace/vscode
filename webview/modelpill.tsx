@@ -34,11 +34,11 @@ export function ModelPill({
             <button
                 type="button"
                 className="bk-pill bk-pill-action"
-                title={t('Answers come from the index. Connect an LLM to get written answers.')}
+                title={t('Answers come from the index. Add a model to get written answers.')}
                 onClick={() => onOpenSettings('model')}
             >
                 <span className={codicon('plug')} aria-hidden="true" />
-                <span className="bk-pill-text">{t('Index-only · Connect LLM')}</span>
+                <span className="bk-pill-text">{t('Index only · Add a model')}</span>
             </button>
         );
     }

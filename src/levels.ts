@@ -82,7 +82,7 @@ type Scope = 'workspace' | 'user';
 export async function chooseLevel(model: BrokspaceModel, preset: { level?: string; scope?: Scope } = {}): Promise<boolean> {
     const root = model.root;
     if (!root || !model.ready) {
-        void vscode.window.showInformationMessage(t('Set up Brokspace in this folder first: Brokspace: Set Up Workspace.'));
+        void vscode.window.showInformationMessage(t('Set up this folder first, with the command "Brokspace: Set Up Workspace".'));
         return false;
     }
     const kind = await levelSupport(model);

@@ -1843,7 +1843,7 @@ def code_agents(editor, ws, user):
     check("Coding Agents lists the MCP servers in this workspace",
           until(lambda: "MCP servers in this workspace" in editor.text(), 20), editor.text()[:300])
     check("the brok MCP server is startable here",
-          until(lambda: "Code agents can start it here" in editor.text(), 20), editor.text()[:300])
+          until(lambda: "Coding agents can start it here" in editor.text(), 20), editor.text()[:300])
     connect = frame.get_by_role("button", name="Connect Claude Code")
     check("Claude Code can be connected", until(lambda: connect.count(), 15))
     connect.click()
@@ -3258,8 +3258,8 @@ def ai_models_full(editor, frame, root, ws, config, original, settings, base):
           tile.inner_text() if tile.count() else "")
     chat = editor.open_chat()
     pill = chat.locator('[aria-label^="Model: "]')
-    check("the model pill names the CLI instead of offering to connect an LLM",
-          until(lambda: pill.count() == 1 and "claude" in pill.inner_text() and "Connect LLM" not in chat.locator("body").inner_text(), 20),
+    check("the model pill names the CLI instead of offering to add a model",
+          until(lambda: pill.count() == 1 and "claude" in pill.inner_text() and "Add a model" not in chat.locator("body").inner_text(), 20),
           chat.locator("body").inner_text()[-300:])
     # Opened from the page itself: a real mouse click on this pill does not open the menu in VS Code 1.94 under xvfb
     # (the level pill beside it does), which is a quirk of the test driver and not of the menu.
@@ -3275,7 +3275,7 @@ def ai_models_full(editor, frame, root, ws, config, original, settings, base):
           until(lambda: "Stand-in Claude says hello." in editor.text(), 60), editor.text()[-300:])
     check("the CLI was given the question", asked.exists() and "who checks the session?" in asked.read_text(),
           asked.read_text()[:300] if asked.exists() else "no prompt")
-    check("it was not answered from the index alone", "No LLM is set up" not in editor.text())
+    check("it was not answered from the index alone", "No model is set up" not in editor.text())
     shot(page, "ai-models-cli-answer")
 
     frame = editor.settings("AI Models")
