@@ -17,7 +17,7 @@ resume and stop, and the settings (brokspace/vscode#151), and the Assistant that
 them: the strip, `/agent` and `/agents`, the runs in the conversation and `@agents` (brokspace/vscode#164), and
 Engineering Knowledge: evidence, decisions, the memory review and Context Packs with a brok that has them, and one
 hint with an older one (brokspace/vscode#142), and `#`, which runs a Quick Skill of an installed shard on a model
-picked for that run.
+picked for that run, and the results of a search listed from the best one, in a narrow side bar and a wide one.
 
     drive.py <.vsix> <VS Code folder> <brok> <brok-agent>
 
@@ -1055,6 +1055,89 @@ def unified_assistant(editor, ws, user):
     unified_contrast(editor, user, base)
     settings.write_text(json.dumps(base))
     editor.resize(320)
+
+
+def in_view(frame, locator):
+    """Whether the element is wholly inside the visible part of the conversation."""
+    box, log = locator.bounding_box(), frame.locator(".bk-chat-log").bounding_box()
+    return bool(box and log and box["y"] >= log["y"] - 1 and box["y"] + box["height"] <= log["y"] + log["height"] + 1)
+
+
+def hits(ws, env):
+    """The paths brok finds for the words of the search, best first."""
+    found = subprocess.run(["brok", "search", "--json", "-n", "30", SEARCH_WORDS], cwd=ws, env=env, capture_output=True, text=True)
+    try:
+        return [hit["path"] for hit in json.loads(found.stdout)["hits"]]
+    except (ValueError, KeyError):
+        return []
+
+
+def search_results_view(editor, ws, user, env):
+    """A search shows its first (best) result, not the end of its list; an answer still follows the end of the conversation."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    settings.write_text(json.dumps({**base, "brokspace.chat.saveSessions": False}))
+    # Many files with the same word: more results than a side bar shows at once.
+    for number in range(24):
+        (ws / f"src/session_{number:02d}.py").write_text(
+            f'def check_session_{number:02d}(request):\n    """Check the session {number} of a request."""\n    return request.session_{number}\n')
+    check("brok indexes them", until(lambda: len(hits(ws, env)) >= 20, 60), hits(ws, env))
+    page.keyboard.press("Control+p")
+    page.keyboard.type("main.py")
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    page.locator(".editor-instance .monaco-editor .view-lines").first.click()
+    try:
+        for width in (420, 170):
+            editor.resize(width)
+            frame = editor.open_chat()
+            editor.action("New session").click()
+            time.sleep(1)
+            for number in (1, 2):
+                best = hits(ws, env)[0]
+                found = say(editor, SEARCH_WORDS)
+                where = f"at {width}px, search {number}"
+                results = found.locator(".bk-source").count()
+                check(f"the search lists several results {where}", results >= 5, results)
+                overflow = frame.evaluate("() => { const e = document.querySelector('.bk-chat-log'); return e.scrollHeight > e.clientHeight; }")
+                check(f"the conversation is longer than the view {where}", overflow)
+                sources = found.locator(".bk-source")
+                check(f"the first result is in view {where}", in_view(frame, sources.first), sources.first.bounding_box())
+                check(f"it is the best match brok found {where}", pathlib.PurePath(best).name in sources.first.inner_text(),
+                      (best, sources.first.inner_text()))
+                check(f"the question is in view above it {where}", in_view(frame, found.locator(".bk-question")),
+                      found.locator(".bk-question").bounding_box())
+                check(f"the list is not left at its end {where}", not in_view(frame, sources.last), sources.last.bounding_box())
+                # Keyboard and screen reader: focus stays in the box; the result count is announced; the log stays a log.
+                check(f"the focus is still in the message box {where}",
+                      frame.evaluate("document.activeElement && document.activeElement.tagName") == "TEXTAREA")
+                spoken = frame.locator(".bk-chat-log > .bk-sr-only")
+                check(f"the screen reader hears the number of results {where}",
+                      until(lambda: re.search(r"Search done, \d+ results", spoken.inner_text()), 5), spoken.inner_text())
+                check(f"the conversation is still a log, not announced as it scrolls {where}",
+                      frame.locator(".bk-chat-log").get_attribute("role") == "log"
+                      and frame.locator(".bk-chat-log").get_attribute("aria-live") == "off")
+                if number == 2:
+                    shot(page, f"search-results-{width}")
+                buttons = found.locator(".bk-source")
+                buttons.last.scroll_into_view_if_needed()
+                check(f"the last result can be reached by scrolling {where}", in_view(frame, buttons.last))
+            # An answer keeps the old behaviour: the view follows the end.
+            answered = say(editor, ASK_WORDS)
+            check(f"an answer still scrolls to the end of the conversation at {width}px",
+                  until(lambda: in_view(frame, answered.locator(".bk-turn-foot")), 5) and "Sessions are checked" in answered.inner_text(),
+                  answered.inner_text()[:200])
+            # Searching again, after an answer, shows the new results from their first one.
+            found = say(editor, SEARCH_WORDS)
+            check(f"a search after an answer starts at its first result at {width}px",
+                  in_view(frame, found.locator(".bk-source").first), found.locator(".bk-source").first.bounding_box())
+    finally:
+        for number in range(24):
+            (ws / f"src/session_{number:02d}.py").unlink(missing_ok=True)
+        until(lambda: len(hits(ws, env)) < 5, 60)
+        settings.write_text(json.dumps(base))
+        editor.resize(320)
 
 
 def unified_looks(editor, user, base):
@@ -3852,6 +3935,7 @@ def main():
                     "shard_models": lambda editor: shard_models(editor, ws, user, env),
                     "layout": lambda editor: assistant_layout(editor, user),
                     "unified": lambda editor: unified_assistant(editor, ws, user),
+                    "search_results": lambda editor: search_results_view(editor, ws, user, env),
                     "ai_models": lambda editor: ai_models(editor, ws, user),
                     "hub": lambda editor: shard_hub(editor, ws, user),
                     "hub_looks": lambda editor: hub_looks(editor, ws, env, user),
