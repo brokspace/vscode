@@ -203,9 +203,14 @@ async function offerToClearUserLevel(model: BrokspaceModel, root: string, kind: 
             remove,
         )
         .then(async (picked) => {
-            if (picked === remove) {
+            if (picked !== remove) {
+                return;
+            }
+            try {
                 await model.brok.setLevel(root, kind, undefined, true);
                 await model.refresh();
+            } catch (error) {
+                void vscode.window.showErrorMessage(t('Could not change the level: {0}', message(error)));
             }
         });
 }
