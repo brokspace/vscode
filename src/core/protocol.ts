@@ -355,7 +355,8 @@ export interface ConversationTurn {
 export type AnswerRequest =
     | { kind: 'ask'; prompt: string; history?: ConversationTurn[]; collaboration?: Collaboration }
     | { kind: 'review'; staged?: boolean; base?: string }
-    | { kind: 'skill'; name: string; input: string; collaboration?: Collaboration };
+    /** `shard` and `provider`: a `#shard` run, on a model picked for this run only. */
+    | { kind: 'skill'; name: string; input: string; shard?: string; provider?: string; collaboration?: Collaboration };
 
 export interface AnswerDone {
     provider?: string;
@@ -426,6 +427,8 @@ export interface BrokConfig {
     memory: { enabled: boolean; sessions: boolean; global: boolean };
     /** `fallback`: one provider, or several tried in order (brok#454). */
     llm: { default: string; providers: Record<string, LlmProvider>; fallback?: string | string[]; roles?: Record<string, string> };
+    /** `shards.<name>.enabled`: a shard is on unless this says `false`. */
+    shards?: Record<string, { enabled?: boolean }>;
     /** `skills.export`: Quick Skill folder per code agent (brok#444). */
     skills?: { export?: Record<string, string> };
     [section: string]: unknown;

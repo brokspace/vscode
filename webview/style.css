@@ -1646,6 +1646,30 @@ body.vscode-high-contrast-light .bk-history-kind-on {
     max-width: 45%;
 }
 
+/* A `#shard` message: the model that runs it, above Send. */
+.bk-shard-run {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--bk-space-1);
+    font-size: var(--theia-ui-font-size0);
+    overflow-wrap: anywhere;
+}
+
+.bk-shard-run label,
+.bk-shard-run select {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.bk-shard-run p {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--vscode-descriptionForeground);
+}
+
 /* Not much room: the level keeps its name and gives its icon's room to the model. */
 @container (max-width: 380px) {
     .bk-composer-bar .bk-level-pill:not(.bk-level-override) > .codicon-layers {

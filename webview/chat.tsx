@@ -18,6 +18,7 @@ import { FOCUSES, LEVELS, type LevelState, levelSummary, levelTitle, MODES } fro
 import { llmName } from '../src/core/models';
 import { checklist, emptyProgress, isActive, type Progress } from '../src/core/onboarding';
 import type { SkillInfo } from '../src/core/protocol';
+import { mayNameShard, parseShardCommand, type ShardCatalog, type ShardNote, shardPopup } from '../src/core/shard-commands';
 import { cite, formatMs } from '../src/core/text';
 import type { Busy, ChatTurn, ContextChip, ContextSource, PackSummary, SettingsSection, TaskDetail } from '../src/webview-protocol';
 import { AgentCards, AgentStrip, useAgents } from './agentcards';
@@ -27,6 +28,7 @@ import { LevelPill } from './levelpill';
 import { PopMenu } from './menu';
 import { ModelPill } from './modelpill';
 import { Onboarding, title as stepTitle } from './onboarding';
+import { ShardRun } from './shardrun';
 
 // No raw HTML from the model; links open outside (see `onClick`).
 const markdown = new MarkdownIt({ html: false, linkify: true, breaks: false });
@@ -70,6 +72,10 @@ export function ChatApp({
     // `undefined` until the extension has asked brok.
     const [level, setLevel] = React.useState<LevelState | undefined>();
     const [route, setRoute] = React.useState<Route>('auto');
+    // `#`: what can be run, asked each time a `#` message is started; and the model picked for the next run.
+    const [shards, setShards] = React.useState<ShardCatalog | undefined>();
+    const [shardsFailed, setShardsFailed] = React.useState(false);
+    const [runAgent, setRunAgent] = React.useState('');
     // Whether brok can build a Context Pack, and Engineering Knowledge is on.
     const [pack, setPack] = React.useState(host.knowledge.pack);
     const { agents, announcement: agentsAnnouncement } = useAgents(host);
@@ -176,7 +182,9 @@ export function ChatApp({
         if (!text.trim() || running) {
             return;
         }
-        host.post({ type: 'chat/send', text, route });
+        const shard = shards && parseShardCommand(text, shards.shards);
+        host.post({ type: 'chat/send', text, route, shard: shard ? { agent: runAgent || undefined } : undefined });
+        setRunAgent('');
         setDraft('');
         setRecall(undefined);
     };
@@ -262,6 +270,24 @@ export function ChatApp({
                   description: skill.description,
               }))
         : [];
+    // A message starting with `#`: a shard to run, or just text.
+    const hashDraft = draft.startsWith('#') || mayNameShard(draft);
+    const hash = hashDraft && ready ? shardPopup(draft, shards, shardsFailed) : undefined;
+    const shardCommand = hashDraft && ready && shards ? parseShardCommand(draft, shards.shards) : undefined;
+    const shardDraft = shardCommand?.kind === 'run' ? shardCommand : undefined;
+    React.useEffect(() => {
+        if (hashDraft && ready) {
+            setShardsFailed(false);
+            host.rpc<ShardCatalog>('shardCatalog').then(setShards, () => setShardsFailed(true));
+        }
+    }, [hashDraft, ready, host]);
+    // A pick is for one run: another shard or ordinary text starts from the default again.
+    const runShard = shardDraft?.shard.name;
+    React.useEffect(() => {
+        if (!runShard) {
+            setRunAgent('');
+        }
+    }, [runShard]);
     // The popup under the box: `/` commands, or `@` context sources. Each entry knows what choosing it does.
     interface Entry {
         key: string;
@@ -308,21 +334,30 @@ export function ChatApp({
           ? sources
                 .filter(([, label]) => label.startsWith(`@${at[2]?.toLowerCase() ?? ''}`))
                 .map(([source, label, description, icon]) => ({ key: label, label, description, icon, run: () => attachNow(source) }))
-          : matchSlash(
-                skillEntries.length
-                    ? skillEntries
-                    : agentSkillEntries.length
-                      ? agentSkillEntries
-                      : levelEntries.length
-                        ? levelEntries
-                        : commands,
-                draft,
-            ).map((entry) => ({
-                key: entry.insert,
-                label: (entry as (typeof commands)[number]).label,
-                description: (entry as (typeof commands)[number]).description,
-                run: () => choose(entry),
-            }));
+          : hash
+            ? hash.entries.map((entry) => ({
+                  key: entry.insert,
+                  label: entry.label,
+                  description: entry.count
+                      ? [t('{0} Quick Skills', entry.count), entry.description].filter(Boolean).join(' · ')
+                      : entry.description,
+                  run: () => choose(entry),
+              }))
+            : matchSlash(
+                  skillEntries.length
+                      ? skillEntries
+                      : agentSkillEntries.length
+                        ? agentSkillEntries
+                        : levelEntries.length
+                          ? levelEntries
+                          : commands,
+                  draft,
+              ).map((entry) => ({
+                  key: entry.insert,
+                  label: (entry as (typeof commands)[number]).label,
+                  description: (entry as (typeof commands)[number]).description,
+                  run: () => choose(entry),
+              }));
     const menu = entries;
     const active = Math.min(pick, Math.max(0, menu.length - 1));
     const skillDraft = draft.toLowerCase().startsWith('/skill ') || draft.toLowerCase().startsWith('/agent ');
@@ -335,6 +370,7 @@ export function ChatApp({
             host.rpc<SkillInfo[]>('skills').then(setSkills, () => setSkillsFailed(true));
         }
     }, [skillDraft, ready]);
+    const shardNote = menuClosed || at ? undefined : hash?.note;
     const note =
         menuClosed || !ready
             ? undefined
@@ -357,12 +393,24 @@ export function ChatApp({
         task: t('Type the task for the Quick Skill'),
         'agent-task': t('Type what the agent should do, or start with + to follow Quick Skills first'),
     };
+    const shardNotes: Record<ShardNote, string> = {
+        loading: t('Loading shards…'),
+        failed: t('Could not list the shards. Enter sends this as text.'),
+        'none-installed': t(
+            'No installed shard has a Quick Skill to run. Install one from the Shard Hub tab, or with `brok shard install <folder or git URL>`. Enter sends this as text.',
+        ),
+        'no-shard': t('No shard matches. Enter sends this as text.'),
+        'no-skill': t('This shard has no such Quick Skill'),
+        'pick-skill': t('Name one of its Quick Skills first: type / after the shard name'),
+        task: t('Type the task, or press Enter to apply the Quick Skill to the workspace'),
+    };
+    const noteText = shardNote ? shardNotes[shardNote] : note && notes[note];
     const placeholders: Record<Route, string> = {
-        auto: t('Ask or search, / for commands, @ for context'),
-        ask: t('Ask a question, / for commands, @ for context'),
+        auto: t('Ask or search, / commands, # shards, @ context'),
+        ask: t('Ask a question, / commands, # shards, @ context'),
         search: t('Search by meaning or by name, / for commands'),
     };
-    const popupTitle = at ? t('Add context') : skillDraft ? t('Quick Skills') : t('Commands');
+    const popupTitle = at ? t('Add context') : hash ? t('Shards') : skillDraft ? t('Quick Skills') : t('Commands');
     // A long list in a short sidebar follows the arrows.
     React.useEffect(() => {
         document.getElementById(`bk-slash-${active}`)?.scrollIntoView({ block: 'nearest' });
@@ -556,7 +604,7 @@ export function ChatApp({
                 <div ref={end} />
             </main>
 
-            {(menu.length > 0 || note) && (
+            {(menu.length > 0 || noteText) && (
                 <div className="bk-slash">
                     <div className="bk-slash-title" aria-hidden="true">
                         {popupTitle}
@@ -587,8 +635,13 @@ export function ChatApp({
                     )}
                     {/* Always present while the popup is, so that a change is announced. */}
                     <div className="bk-slash-note" role="status">
-                        {note && notes[note]}
+                        {noteText}
                     </div>
+                    {shardNote === 'none-installed' && (
+                        <button type="button" className="bk-link-button" onClick={() => host.command('brokspace.showShardHub')}>
+                            {t('Open the Shard Hub')}
+                        </button>
+                    )}
                 </div>
             )}
 
@@ -630,6 +683,16 @@ export function ChatApp({
                         aria-autocomplete="list"
                         aria-activedescendant={menu.length ? `bk-slash-${active}` : undefined}
                     />
+                    {shardDraft && shards && menu.length === 0 && (
+                        <ShardRun
+                            skill={shardDraft.skill}
+                            catalog={shards}
+                            agent={runAgent}
+                            onAgent={setRunAgent}
+                            attached={chips.items.length > 0}
+                            onManage={() => openSettings('model')}
+                        />
+                    )}
                     <div className="bk-composer-bar">
                         <PopMenu
                             label={t('Add context: files, selection, Git changes, problems')}
@@ -846,7 +909,7 @@ function Turn({
                                 className="bk-foot-button"
                                 disabled={busy}
                                 title={turn.kind === 'search' ? t('Search again') : t('Ask this question again')}
-                                onClick={() => host.post({ type: 'chat/send', text: turn.question, route: again })}
+                                onClick={() => host.post({ type: 'chat/send', text: turn.question, route: again, shard: turn.shard })}
                             >
                                 <span className={codicon('refresh')} aria-hidden="true" /> {t('Retry')}
                             </button>

@@ -96,7 +96,12 @@ function progressText(request: AnswerRequest): string {
         case 'review':
             return t('Reviewing your changes with the code-review Quick Skill…');
         case 'skill':
-            return t('Running the {0} Quick Skill…', request.name);
+            if (!request.shard) {
+                return t('Running the {0} Quick Skill…', request.name);
+            }
+            return request.provider
+                ? t('Running {0} from the shard {1} with {2}…', request.name, request.shard, request.provider)
+                : t('Running {0} from the shard {1}…', request.name, request.shard);
         default:
             return t('Searching the workspace and asking your model…');
     }
@@ -104,6 +109,9 @@ function progressText(request: AnswerRequest): string {
 
 /** Turns common failures into the next step to take. */
 function hint(text: string): string {
+    if (/unknown LLM provider/i.test(text)) {
+        return `${text}\n\n${t('brok-agent does not have this model. If you added it just now, restart Brokspace. If the brok.yml of this repository names it, run `brok trust` in a terminal first, then restart.')}`;
+    }
     if (/no answer from the agent|connection refused|LLM/i.test(text)) {
         return `${text}\n\n${t('Is your LLM running? Start Ollama or LM Studio, then run "Brokspace: Diagnostics".')}`;
     }
