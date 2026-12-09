@@ -17,6 +17,10 @@ uses [Semantic Versioning](https://semver.org/).
 - The editor tests in CI drive brok 0.24.0, so the checks of levels and of Engineering Knowledge run there.
 - A **level selector** next to **+** in the message box. It always names the level in effect (**Default**, **Guided**, **Copilot** or **Autonomous**, with its focus), and its menu says how each level works and what a level never changes. Picking one stores it for this workspace (`brok level`) and replaces a `/level` of the conversation; **Default** says when your own default still applies and offers to remove it. It follows `/level` and `brok level set` in a terminal, opens on the level in effect, works by keyboard, says a change to a screen reader, and in a narrow side bar the model moves to a line of its own instead of disappearing. It replaces the level menu that sat next to the model and showed only an icon with no level set.
 
+### Fixed
+
+- After a search, the Assistant showed the end of the list of results, so the best result and the question were off-screen and you had to scroll up to find them. A finished search now shows from its question and first result, in a narrow side bar as in a wide one; scroll down for the rest. Answers still follow the end of the conversation. The focus stays in the message box, and the number of results is announced as before.
+
 ## [0.14.0] - 2026-12-09
 
 ### Added

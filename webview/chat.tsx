@@ -84,6 +84,7 @@ export function ChatApp({
     // Walking back through the prompts of this conversation: `recall` is the position (prompts.length = the draft being written).
     const [recall, setRecall] = React.useState<{ index: number; saved: string } | undefined>();
     const end = React.useRef<HTMLDivElement>(null);
+    const log = React.useRef<HTMLElement>(null);
     const input = React.useRef<HTMLTextAreaElement>(null);
 
     React.useEffect(
@@ -158,12 +159,24 @@ export function ChatApp({
             }),
         [host],
     );
+    // The results of the search already shown from their first one (by the list, which changes with every new turn).
+    const shown = React.useRef<ChatTurn['sources'] | undefined>(undefined);
     // biome-ignore lint/correctness/useExhaustiveDependencies: scroll down whenever the conversation grows.
     React.useEffect(() => {
         // An empty conversation starts at the top, where the checklist begins.
-        if (turns.length) {
-            end.current?.scrollIntoView({ block: 'end' });
+        if (!turns.length) {
+            return;
         }
+        // A finished search lists the best result first: show the list from there, not from its last result.
+        const last = turns[turns.length - 1];
+        if (last.kind === 'search' && last.done && !last.error && last.sources.length > 0) {
+            if (shown.current !== last.sources) {
+                shown.current = last.sources;
+                showResults(log.current, last.id);
+            }
+            return;
+        }
+        end.current?.scrollIntoView({ block: 'end' });
     }, [turns, progress]);
     // biome-ignore lint/correctness/useExhaustiveDependencies: focus on opening, and each time the chat is asked for.
     React.useEffect(() => {
@@ -520,7 +533,7 @@ export function ChatApp({
                 onAsk={() => suggest(t('What are my agents doing, and is anything wrong?'), 'agents')}
             />
 
-            <main className="bk-chat-log" role="log" aria-label={t('Conversation')} aria-live="off" aria-busy={running}>
+            <main ref={log} className="bk-chat-log" role="log" aria-label={t('Conversation')} aria-live="off" aria-busy={running}>
                 <div className="bk-sr-only" role="status" aria-live="polite">
                     {announcement}
                 </div>
@@ -777,7 +790,7 @@ function Turn({
         );
     };
     return (
-        <article className="bk-turn">
+        <article className="bk-turn" data-turn={turn.id}>
             <div className="bk-question">{turn.question}</div>
             {turn.context && turn.context.length > 0 && (
                 <div className="bk-turn-context">
@@ -937,6 +950,22 @@ function Turn({
             </div>
         </article>
     );
+}
+
+/**
+ * Scrolls the conversation to the start of the search `id`, so the question and the first (best) result are in view.
+ * When something above the results (a long question, attached context) would push them out of view, the results start the view.
+ */
+function showResults(log: HTMLElement | null, id: string): void {
+    const turn = log?.querySelector(`[data-turn="${CSS.escape(id)}"]`);
+    if (!log || !turn) {
+        return;
+    }
+    turn.scrollIntoView({ block: 'start' });
+    const first = turn.querySelector('.bk-source');
+    if (first && first.getBoundingClientRect().bottom > log.getBoundingClientRect().bottom) {
+        turn.querySelector('.bk-sources')?.scrollIntoView({ block: 'start' });
+    }
 }
 
 /** One attached item: what it is, what was done to it, and how long it stays. */
