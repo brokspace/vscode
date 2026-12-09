@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-09
+
 ### Added
 
 - **Engineering Knowledge** in the editor ([#142](https://github.com/brokspace/vscode/issues/142)). It needs a brok newer than 0.23.0, which is not released yet; with an older one, Settings > Memory says so once and the rest stays as before. Settings > Memory shows each memory's status (stale, needs review, superseded and so on) and whether it is a suggestion, and **Details** lists its evidence as found, changed, moved, missing or not checked; a file or lines inside the workspace open from there. **Decisions** lists and searches decisions, from memories and ADR files, with what each replaces and relates to. **Review** lists what may be out of date and the suggestions an agent wrote: **Confirm** first opens the whole memory as plain text and records nothing unless you pick Confirm and the memory is still what you read; **Dismiss** asks first and silences only the reasons it showed, on this machine. **Context Pack** (`@pack`, the **+** menu, or **Brokspace: Build Context for a Task**) attaches the code, decisions and risks that bear on a task to your question, with what is in it, the state of the index and brok's notes. New commands **Brokspace: Show Engineering Decisions** and **Brokspace: Review Memories**. Everything comes from `brok memory ... --json` and `brok pack --json`; turn it off with `brokspace.engineeringKnowledge.enabled`.
