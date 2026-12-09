@@ -22,8 +22,9 @@ import {
 } from './core/assistant-agents';
 import { CancelledError, message } from './core/brok';
 import { chooseRoute, isCommand, isRoute, type LocalCommand, parseLocalCommand, type Route } from './core/composer';
-import { type ContextItem, chipOf, contextTurns, MAX_TOTAL_CHARS, withinBudget } from './core/context';
+import { type ContextItem, chipOf, contextTurns, MAX_ITEM_CHARS, MAX_TOTAL_CHARS, packItem, withinBudget } from './core/context';
 import { entryText, groupHistory, isHistoryKind } from './core/history';
+import { notificationText } from './core/knowledge';
 import { Latest } from './core/latest';
 import { hasSecondarySidebar, localCommand, openChatCommands, runFirst } from './core/layout';
 import { type Collaboration, type Flavor, levelLabel, parseLevelCommand } from './core/levels';
@@ -34,6 +35,7 @@ import type { BugInput, LinkInput } from './core/protocol';
 import { isActive, suggestName as suggestAgentName } from './core/runs';
 import { markInterrupted, readHistory, remove, rename, type StoredSession, titleFrom, upsert, writeHistory } from './core/sessions';
 import { previewShard } from './core/shard-folder';
+import type { ShardModelPick } from './core/shard-models';
 import { enabledKey, isBuiltin } from './core/shards';
 import { cite, parseRequest, type SessionTurn } from './core/text';
 import { chooseLevel, currentLevel, levelSupport, upgradeHint } from './levels';
@@ -140,7 +142,10 @@ abstract class BrokspaceWebview implements vscode.Disposable {
     }
 
     protected postMemories(): void {
-        this.post({ type: 'memories', memories: this.memory.memories, loaded: this.memory.isLoaded, error: this.memory.error });
+        const { memories, isLoaded: loaded, error, review, reviewError } = this.memory;
+        // The knowledge first, so a page never draws a review it may not show.
+        this.post({ type: 'knowledge/state', knowledge: this.memory.knowledge.state });
+        this.post({ type: 'memories', memories, loaded, error, review, reviewError });
     }
 
     protected async onMessage(msg: WebviewMessage, from?: vscode.Webview): Promise<void> {
@@ -256,6 +261,15 @@ abstract class BrokspaceWebview implements vscode.Disposable {
             case 'takesShardRoles':
                 needsRoot();
                 return brok.takesShardRoles(root);
+            case 'setShardModel': {
+                needsRoot();
+                const [shard, pick] = params as [string, ShardModelPick];
+                const name = await brok.setShardModel(root, shard, pick);
+                if (name === undefined) {
+                    throw new Error(t('brok.yml changed since this page was shown. Pick the model again.'));
+                }
+                return name;
+            }
             case 'llmCheck':
                 needsRoot();
                 return brok.llmCheck(root);
@@ -403,7 +417,34 @@ abstract class BrokspaceWebview implements vscode.Disposable {
             case 'forgetMemory':
                 return this.memory.forget(params[0] as Parameters<MemoryStore['forget']>[0]);
             case 'reloadMemories':
-                return this.memory.reload();
+                return this.memory.refresh();
+            case 'knowledgeMemory':
+                needsRoot();
+                return brok.memory(root, params[0] as string, params[1] as string);
+            case 'knowledgeDecisions':
+                needsRoot();
+                return brok.decisions(root, String(params[0] ?? ''));
+            case 'knowledgeDecision':
+                needsRoot();
+                return brok.decision(root, params[0] as string);
+            // Both ask in the editor's own windows before anything happens.
+            case 'knowledgeConfirm':
+            case 'knowledgeDismiss': {
+                needsRoot();
+                const [scope, id] = params as [string, string];
+                const done = await (method === 'knowledgeConfirm'
+                    ? this.memory.knowledge.actions.confirm(scope, id)
+                    : this.memory.knowledge.actions.dismiss(scope, id));
+                if (done) {
+                    await this.memory.refresh();
+                }
+                return done;
+            }
+            case 'openEvidence':
+                return this.memory.knowledge.actions.openEvidence(params[0], params[1], params[2]);
+            case 'openDecision':
+                needsRoot();
+                return this.memory.knowledge.actions.openDecision(params[0] as string);
             case 'copy':
                 await vscode.env.clipboard.writeText(String(params[0] ?? ''));
                 return undefined;
@@ -1105,9 +1146,66 @@ export class ChatPanel extends BrokspaceWebview {
         });
     }
 
-    protected async addContext(source: ContextSource): Promise<void> {
+    /**
+     * A Context Pack for `task` (asked for when empty), attached to the
+     * conversation like any other context: nothing is sent until a question is.
+     */
+    async buildPack(task?: string): Promise<void> {
+        const root = this.model.root;
+        const knowledge = this.memory.knowledge;
+        if (!root || !(await knowledge.settled()).pack) {
+            knowledge.explainUnavailable();
+            return;
+        }
+        // A slash command left in the box is not a task.
+        const said = task?.trim().startsWith('/') ? '' : task?.trim();
+        const about =
+            said ||
+            (
+                await vscode.window.showInputBox({
+                    prompt: t('What are you about to do? Brokspace collects the code, decisions and risks that bear on it.'),
+                    placeHolder: t('Make refresh tokens expire sooner'),
+                    ignoreFocusOut: true,
+                })
+            )?.trim();
+        if (!about) {
+            return;
+        }
+        const session = this.sessionId;
+        try {
+            const pack = await vscode.window.withProgress(
+                { location: vscode.ProgressLocation.Notification, title: t('Building the Context Pack…'), cancellable: true },
+                (_progress, token) => {
+                    const abort = new AbortController();
+                    token.onCancellationRequested(() => abort.abort());
+                    return this.model.brok.contextPack(root, about, MAX_ITEM_CHARS, abort.signal);
+                },
+            );
+            // A new chat started meanwhile: the pack was for the old one.
+            if (session !== this.sessionId) {
+                return;
+            }
+            const short = about.replace(/\s+/g, ' ');
+            const label = t('Context Pack: {0}', short.length > 60 ? `${short.slice(0, 59)}…` : short);
+            // One pack at a time: the new one is for the task at hand.
+            this.attached = [...this.attached.filter((item) => item.kind !== 'pack'), packItem(crypto.randomUUID(), label, pack)];
+            this.postContext();
+            // Only now: opening the chat first would take the keyboard from the question about the task.
+            this.show();
+        } catch (error) {
+            if (!(error instanceof CancelledError)) {
+                void vscode.window.showErrorMessage(t('Brokspace could not build the Context Pack: {0}', notificationText(message(error))));
+            }
+        }
+    }
+
+    protected async addContext(source: ContextSource, task?: string): Promise<void> {
         const root = this.model.root;
         if (!root) {
+            return;
+        }
+        if (source === 'pack') {
+            await this.buildPack(task);
             return;
         }
         if (source === 'agents') {
@@ -1151,8 +1249,16 @@ export class ChatPanel extends BrokspaceWebview {
                 void this.send(msg.text, isRoute(msg.route) ? msg.route : undefined);
                 return;
             case 'context/add':
-                void this.addContext(msg.source);
+                void this.addContext(msg.source, typeof msg.task === 'string' ? msg.task : undefined);
                 return;
+            case 'context/openPackItem': {
+                // The page names the item; the path is the one brok gave, checked to stay in the workspace.
+                const item = this.attached.find((attached) => attached.id === msg.id)?.pack?.items?.[msg.index];
+                if (item) {
+                    void this.memory.knowledge.actions.openEvidence(item.path, item.start_line, item.end_line);
+                }
+                return;
+            }
             case 'context/remove':
                 this.attached = this.attached.filter((item) => item.id !== msg.id);
                 this.postContext();

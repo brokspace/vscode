@@ -2,7 +2,7 @@
   "name": "brokspace",
   "displayName": "Brokspace: Local AI Code Search & Memory",
   "description": "%description%",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "publisher": "brokspace",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -60,6 +60,19 @@
     "onStartupFinished"
   ],
   "contributes": {
+    "languages": [
+      {
+        "id": "brokspace-confirm",
+        "aliases": [
+          "Brokspace Memory"
+        ]
+      }
+    ],
+    "configurationDefaults": {
+      "[brokspace-confirm]": {
+        "editor.wordWrap": "on"
+      }
+    },
     "jsonValidation": [
       {
         "fileMatch": "shard.json",
@@ -355,6 +368,24 @@
         "title": "%cmd.forgetMemory%",
         "category": "Brokspace",
         "icon": "$(trash)"
+      },
+      {
+        "command": "brokspace.showDecisions",
+        "title": "%cmd.showDecisions%",
+        "category": "Brokspace",
+        "icon": "$(law)"
+      },
+      {
+        "command": "brokspace.reviewMemories",
+        "title": "%cmd.reviewMemories%",
+        "category": "Brokspace",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "brokspace.buildContextPack",
+        "title": "%cmd.buildContextPack%",
+        "category": "Brokspace",
+        "icon": "$(package)"
       },
       {
         "command": "brokspace.openMemory",
@@ -679,6 +710,18 @@
         {
           "command": "brokspace.clearRuns",
           "when": "brokspace.state == 'ready'"
+        },
+        {
+          "command": "brokspace.showDecisions",
+          "when": "brokspace.state == 'ready' && brokspace.knowledge.decisions"
+        },
+        {
+          "command": "brokspace.reviewMemories",
+          "when": "brokspace.state == 'ready' && brokspace.knowledge.review"
+        },
+        {
+          "command": "brokspace.buildContextPack",
+          "when": "brokspace.state == 'ready' && brokspace.knowledge.pack"
         }
       ]
     },
@@ -815,6 +858,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "%config.statusBar%"
+        },
+        "brokspace.engineeringKnowledge.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%config.engineeringKnowledge%"
         }
       }
     }

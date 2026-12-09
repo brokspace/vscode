@@ -82,5 +82,9 @@
   "config.notificationsSteps.off": "Sem notificações",
   "config.notificationsSteps.failures": "Só quando um agente falha ou pausa por causa de uma Skill rápida que falhou",
   "config.notificationsSteps.all": "Cada etapa concluída e cada agente concluído",
-  "config.agentsProvider": "O modelo que os novos Brok Agents consultam, como nomeado em `llm.providers` do brok.yml. Vazio usa o modelo padrão."
+  "config.agentsProvider": "O modelo que os novos Brok Agents consultam, como nomeado em `llm.providers` do brok.yml. Vazio usa o modelo padrão.",
+  "cmd.showDecisions": "Mostrar decisões",
+  "cmd.reviewMemories": "Revisar memórias",
+  "cmd.buildContextPack": "Montar contexto para uma tarefa…",
+  "config.engineeringKnowledge": "Mostrar o conhecimento de engenharia: evidências e situação das memórias, decisões, a revisão das memórias e os Context Packs. Precisa de um brok com `brok memory review`, `brok memory decisions` e `brok pack` (mais novo que o 0.23.0)."
 }

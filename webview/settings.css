@@ -424,7 +424,7 @@
 
 .bk-grow {
     flex: 1;
-    min-width: 140px;
+    min-width: min(140px, 100%);
 }
 
 .bk-choices {
@@ -458,6 +458,7 @@
 
 .bk-memory {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     border-top: 1px solid var(--theia-widget-border, var(--theia-panel-border, transparent));
 }
@@ -467,6 +468,8 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
+    /* Older editors centre or left-align a button's children at their full width: a long line then scrolled the page. */
+    align-items: stretch;
     gap: 2px;
     padding: var(--bk-space-2, 8px) var(--bk-space-4, 16px);
     border: none;
@@ -484,6 +487,7 @@
 
 .bk-memory-title {
     font-weight: 500;
+    overflow-wrap: anywhere;
 }
 
 .bk-memory-body {
@@ -970,4 +974,159 @@
     width: 100%;
     max-width: 100%;
     text-overflow: ellipsis;
+}
+
+/* ---------------------------------------------- engineering knowledge */
+
+.bk-memory-more {
+    flex-basis: 100%;
+    min-width: 0;
+    padding: 0 var(--bk-space-4, 16px) var(--bk-space-2, 8px);
+}
+
+/* A narrow side bar: the choices and the long badges wrap instead of scrolling sideways. */
+.bk-knowledge-tabs,
+.bk-filters .bk-choices {
+    flex-wrap: wrap;
+    max-width: 100%;
+}
+
+.bk-memory-meta .bk-badge {
+    white-space: normal;
+}
+
+.bk-knowledge-hint {
+    margin: 0;
+}
+
+.bk-knowledge-search {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--bk-space-2, 8px);
+}
+
+.bk-knowledge-search input {
+    flex: 1 1 8em;
+    width: 0;
+    min-width: 0;
+}
+
+.bk-knowledge-list,
+.bk-evidence,
+.bk-reasons,
+.bk-refs {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.bk-knowledge-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--bk-space-1, 4px);
+    min-width: 0;
+    padding: var(--bk-space-2, 8px) 0;
+    border-top: 1px solid var(--theia-widget-border, var(--theia-panel-border, transparent));
+}
+
+.bk-knowledge-title {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+.bk-knowledge-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--bk-space-2, 8px);
+}
+
+.bk-disclosure {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.bk-knowledge-detail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--bk-space-2, 8px);
+    min-width: 0;
+    padding: var(--bk-space-2, 8px) 0 0 var(--bk-space-2, 8px);
+    border-left: 2px solid var(--theia-widget-border, var(--theia-panel-border, transparent));
+    overflow-wrap: anywhere;
+}
+
+.bk-knowledge-label {
+    color: var(--theia-descriptionForeground);
+    font-size: var(--theia-ui-font-size0);
+}
+
+.bk-evidence-item,
+.bk-reasons li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--bk-space-1, 4px);
+    min-width: 0;
+}
+
+.bk-reasons li {
+    flex-wrap: nowrap;
+}
+
+.bk-reasons li > span:last-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.bk-evidence-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+}
+
+.bk-evidence-target {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-align: left;
+}
+
+.bk-evidence-unresolved .bk-evidence-target {
+    text-decoration: line-through;
+}
+
+.bk-refs .bk-link-button {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-align: left;
+}
+
+/* The word says the state; the color only helps find it. */
+.bk-state {
+    border: 1px solid transparent;
+}
+
+.bk-state-needs-review,
+.bk-state-changed,
+.bk-state-moved {
+    border-color: var(--vscode-editorWarning-foreground, var(--theia-focusBorder));
+    color: var(--theia-foreground);
+}
+
+.bk-state-stale,
+.bk-state-unresolved {
+    border-color: var(--theia-errorForeground);
+    color: var(--theia-foreground);
+}
+
+/* The text of a memory or decision, as written: never rendered. */
+.bk-knowledge-body {
+    max-height: 240px;
+    overflow: auto;
+    padding: var(--bk-space-2, 8px);
+    background: var(--vscode-textCodeBlock-background, transparent);
+    white-space: pre-wrap;
 }

@@ -9,12 +9,9 @@ import {
     applyExport,
     destinations,
     type ExportState,
-    modelDestination,
     needsOutsideConsent,
-    type ShardModelChoice,
     type ShardModelSupport,
     shardAsks,
-    shardModelChoices,
     shardModelSupport,
     shardRoleKey,
     startExport,
@@ -66,21 +63,36 @@ import type {
     StatusLlm,
 } from '../src/core/protocol';
 import { CONCURRENCY_KEY, concurrencyOf, DEFAULT_CONCURRENCY, MAX_CONCURRENCY } from '../src/core/runs';
+import {
+    connectionKey,
+    type Destination,
+    filterShardModels,
+    modelDestination,
+    providerConnections,
+    providerHost,
+    type ShardModelGroup,
+    type ShardModelList,
+    type ShardModelOption,
+    sameModel,
+    shardModelList,
+} from '../src/core/shard-models';
 import { firstLine, formatMs, rename, retarget } from '../src/core/text';
 import {
     isDiagnostics,
     loadsDiagnostics,
     type McpStatus,
+    type MemoryTab,
     type SettingsScope,
     type SettingsSection,
     type ShowOptions,
     scopeAccepts,
 } from '../src/webview-protocol';
 import { codicon, type Host, t } from './host';
+import { DecisionsPane, Disclosure, KnowledgeBadges, knowledgeScope, MemoryDetail, ReviewPane } from './knowledge';
 import { mcpText } from './mcp';
 
-/** Marks the option of a shard's picker that adds a detected agent CLI first; never a provider name. */
-const ADD_CLI = '+cli:';
+/** A shard's picker with more models than this has a filter above it. */
+const FILTER_ABOVE = 20;
 
 /** What `loadShardModels` read. */
 interface ShardModelData {
@@ -88,8 +100,6 @@ interface ShardModelData {
     /** Shard name: whether it asks a model, or why that could not be read. */
     asks: Map<string, boolean | string>;
     detected: DetectedCli[];
-    /** CLI provider: why brok will not run it yet (`brok trust`). */
-    blocked: Map<string, string>;
     error?: string;
 }
 
@@ -131,6 +141,9 @@ export class SettingsApp extends React.Component<{
 
     protected memoryFilter = '';
     protected memoryScope: MemoryScope | 'all' = 'all';
+    protected memoryTab: MemoryTab = 'memories';
+    /** Memories whose details are open, as `scope:id`. */
+    protected openMemories = new Set<string>();
     protected draft: { title: string; body: string; kind: MemoryKind; scope: MemoryScope; tags: string } = emptyDraft();
     protected showDraft = false;
     protected linkDraft: LinkDraft = emptyLink();
@@ -238,6 +251,8 @@ export class SettingsApp extends React.Component<{
         if (section === 'agents') {
             this.shardModels = undefined;
             this.shardModelsAsked = undefined;
+            this.shardCatalogs = new Map();
+            this.shardFilters.clear();
             this.mcp = undefined;
             this.agents = undefined;
             this.agentsError = undefined;
@@ -247,6 +262,10 @@ export class SettingsApp extends React.Component<{
         }
         if (options.addMemory) {
             this.showDraft = true;
+            this.memoryTab = 'memories';
+        }
+        if (options.memoryTab) {
+            this.memoryTab = options.memoryTab;
         }
         // brok.yml may have changed since the page was drawn (edited by hand, `brok setup llm` in a terminal).
         void this.loadConfig();
@@ -1074,7 +1093,59 @@ export class SettingsApp extends React.Component<{
                         !enabled || this.isolated,
                     )}
                 </div>
-                {enabled && this.renderMemories()}
+                {enabled && this.renderKnowledge()}
+            </>
+        );
+    }
+
+    /** The memories, with Decisions and Review next to them when brok has them. */
+    protected renderKnowledge(): React.ReactNode {
+        const knowledge = this.host.knowledge;
+        const tabs: { id: MemoryTab; label: string }[] = [{ id: 'memories', label: t('Memories') }];
+        if (knowledge.decisions) {
+            tabs.push({ id: 'decisions', label: t('Decisions') });
+        }
+        if (knowledge.review) {
+            const waiting = this.host.review?.items.length;
+            tabs.push({ id: 'review', label: waiting ? t('Review ({0})', waiting) : t('Review') });
+        }
+        const tab = tabs.some((entry) => entry.id === this.memoryTab) ? this.memoryTab : 'memories';
+        return (
+            <>
+                {knowledge.missing !== undefined && (
+                    <p role="note" className="bk-muted bk-knowledge-hint">
+                        {t(
+                            'Evidence, decisions, memory review and Context Packs need a newer brok than {0}. Try "brok upgrade" in a terminal.',
+                            knowledge.missing,
+                        )}
+                    </p>
+                )}
+                {tabs.length > 1 && (
+                    <div className="bk-choices bk-knowledge-tabs" role="radiogroup" aria-label={t('What to show')}>
+                        {tabs.map((entry) => (
+                            <button
+                                type="button"
+                                key={entry.id}
+                                role="radio"
+                                aria-checked={tab === entry.id}
+                                className={`bk-choice ${tab === entry.id ? 'bk-choice-on' : ''}`}
+                                onClick={() => {
+                                    this.memoryTab = entry.id;
+                                    this.update();
+                                }}
+                            >
+                                {entry.label}
+                            </button>
+                        ))}
+                    </div>
+                )}
+                {tab === 'decisions' ? (
+                    <DecisionsPane host={this.host} />
+                ) : tab === 'review' ? (
+                    <ReviewPane host={this.host} />
+                ) : (
+                    this.renderMemories()
+                )}
             </>
         );
     }
@@ -1150,14 +1221,26 @@ export class SettingsApp extends React.Component<{
     }
 
     protected renderMemoryItem(memory: Memory): React.ReactNode {
+        const key = `${memory.scope}:${memory.id}`;
+        const knowledge = this.host.knowledge;
+        // `memory list` knows only what files state; the review knows what looking at the code found.
+        const reviewed = this.host.review?.items.find((item) => `${item.scope}:${item.id}` === key);
+        // Evidence is looked up by the brok that also has these commands.
+        const details = (knowledge.decisions || knowledge.review) && memory.kind !== 'session';
+        const open = details && this.openMemories.has(key);
+        const links = memory.evidence?.length ?? 0;
         return (
-            <li key={`${memory.scope}:${memory.id}`} className="bk-memory">
+            <li key={key} className="bk-memory">
                 <button type="button" className="bk-memory-main" title={memory.path} onClick={() => this.host.openFile(memory.path)}>
                     <span className="bk-memory-title">{memory.title}</span>
                     <span className="bk-memory-body">{firstLine(memory.body)}</span>
                     <span className="bk-memory-meta">
                         <span className={`bk-badge bk-kind-${memory.kind}`}>{kindLabel(memory.kind)}</span>
                         <span className="bk-badge">{scopeLabel(memory.scope)}</span>
+                        {knowledge.enabled && <KnowledgeBadges status={reviewed?.status ?? memory.status} standing={memory.standing} />}
+                        {knowledge.enabled && links > 0 && (
+                            <span className="bk-tag">{links === 1 ? t('1 link') : t('{0} links', links)}</span>
+                        )}
                         {memory.tags.map((tag) => (
                             <span key={tag} className="bk-tag">
                                 #{tag}
@@ -1167,6 +1250,21 @@ export class SettingsApp extends React.Component<{
                     </span>
                 </button>
                 <span className="bk-memory-actions">{this.iconButton('trash', t('Forget'), () => this.forget(memory))}</span>
+                {details && (
+                    <div className="bk-memory-more">
+                        <Disclosure
+                            open={open}
+                            label={t('Details of {0}', memory.title)}
+                            onToggle={() => {
+                                if (!this.openMemories.delete(key)) {
+                                    this.openMemories.add(key);
+                                }
+                                this.update();
+                            }}
+                        />
+                        {open && <MemoryDetail host={this.host} scope={memory.scope} id={memory.id} />}
+                    </div>
+                )}
             </li>
         );
     }
@@ -2096,16 +2194,27 @@ export class SettingsApp extends React.Component<{
 
     /** What picking a model per shard needs, read when Coding agents is shown. */
     protected shardModels: ShardModelData | undefined;
-    /** What was last asked for: the shards, their versions and the agent CLIs of AI Models. */
+    /** What was last asked for: the shards and their versions. */
     protected shardModelsAsked: string | undefined;
+    /** What `brok llm models` said for each provider (by connection); `null` while it is asked. */
+    protected shardCatalogs = new Map<string, LlmCatalog | null>();
+    /** The text typed to filter a shard's long model list. */
+    protected shardFilters = new Map<string, string>();
 
     /**
      * Whether brok and brok-agent apply a model per shard, which shards ask a model at all, and the agent CLIs
      * brok detects. All of it comes from brok: the extension reads no file of those CLIs.
      */
-    protected async loadShardModels(asked: string, shards: ShardInfo[], clis: string[]): Promise<void> {
+    protected async loadShardModels(asked: string, shards: ShardInfo[]): Promise<void> {
         this.shardModelsAsked = asked;
-        const data: ShardModelData = { takesRoles: false, asks: new Map(), detected: [], blocked: new Map() };
+        const data: ShardModelData = { takesRoles: false, asks: new Map(), detected: [] };
+        // A newer read, or a new visit, replaces this one.
+        const show = () => {
+            if (this.shardModelsAsked === asked) {
+                this.shardModels = data;
+                this.update();
+            }
+        };
         try {
             data.takesRoles = await this.host.rpc<boolean>('takesShardRoles');
             const state = this.host.state;
@@ -2119,24 +2228,46 @@ export class SettingsApp extends React.Component<{
                     }
                 }
                 if ([...data.asks.values()].includes(true)) {
+                    // Asking each CLI for its version takes a while: the pickers do not wait for it.
+                    show();
                     data.detected = await this.host.rpc<DetectedCli[]>('detectClis').catch(() => []);
-                    // A CLI only the repository's brok.yml names waits for `brok trust`; brok says so without starting it.
-                    for (const name of clis) {
-                        const catalogs = await this.host.rpc<LlmCatalog[]>('llmModels', name).catch(() => []);
-                        const error = catalogs[0]?.error;
-                        if (error) {
-                            data.blocked.set(name, error);
-                        }
-                    }
                 }
             }
         } catch (error) {
             data.error = message(error);
         }
-        // A newer read, or a new visit, replaces this one.
-        if (this.shardModelsAsked === asked) {
-            this.shardModels = data;
-            this.update();
+        show();
+    }
+
+    /** Asks for the model list of each provider, each on its own: one that is slow or down holds back no other. */
+    protected loadShardCatalogs(config: BrokConfig): void {
+        const catalogs = this.shardCatalogs;
+        for (const { id, base } of providerConnections(config)) {
+            if (catalogs.has(id)) {
+                continue;
+            }
+            catalogs.set(id, null);
+            const failed = (error: string): LlmCatalog => ({
+                id: base,
+                kind: 'api',
+                default: false,
+                model: '',
+                source: 'suggested',
+                models: [],
+                error,
+            });
+            void this.host
+                .rpc<LlmCatalog[]>('llmModels', base)
+                .then(
+                    ([found]) => found ?? failed(t('brok listed nothing for {0}.', base)),
+                    (error) => failed(message(error)),
+                )
+                .then((catalog) => {
+                    if (catalogs === this.shardCatalogs) {
+                        catalogs.set(id, catalog);
+                        this.update();
+                    }
+                });
         }
     }
 
@@ -2146,16 +2277,20 @@ export class SettingsApp extends React.Component<{
         const shards = (status?.shards ?? []).filter((shard) => shard.state !== 'skills');
         const config = this.config;
         if (config && shards.length > 0) {
-            const clis = Object.entries(config.llm.providers ?? {})
-                .filter(([, p]) => providerKind(p) === 'cli')
-                .map(([name]) => name);
-            const asked = JSON.stringify([status?.version, shards.map((s) => [s.name, s.version]), clis]);
+            const asked = JSON.stringify([status?.version, shards.map((s) => [s.name, s.version])]);
             if (this.shardModelsAsked !== asked) {
-                void this.loadShardModels(asked, shards, clis);
+                void this.loadShardModels(asked, shards);
             }
         }
         const data = this.shardModels;
         const support = data && !data.error ? shardModelSupport(data.takesRoles, status?.shards ?? []) : undefined;
+        // The lists are only asked for where there is a picker to show them in.
+        const picking = !!config && !!support && !support.needs && shards.some((s) => data?.asks.get(s.name) === true);
+        if (config && picking) {
+            this.loadShardCatalogs(config);
+        }
+        const catalogs = new Map([...this.shardCatalogs].filter((entry): entry is [string, LlmCatalog] => !!entry[1]));
+        const list = config && picking ? shardModelList(config, catalogs, data?.detected ?? []) : undefined;
         return (
             <section className="bk-settings-group" aria-label={t('Shards')}>
                 <div className="bk-group-head">
@@ -2191,7 +2326,8 @@ export class SettingsApp extends React.Component<{
                               : t('A shard that asks a model uses the default one unless you pick another here.')}
                     </p>
                 )}
-                {config && data && shards.map((shard) => this.renderShardModel(config, data, shard, support))}
+                {config && list && this.renderShardModelNotes(config, list, catalogs, shards)}
+                {config && data && shards.map((shard) => this.renderShardModel(config, data, shard, support, list, catalogs))}
                 <div className="bk-buttons">
                     <button type="button" className="theia-button secondary bk-compact" onClick={() => this.showSection('model')}>
                         <span className={codicon('hubot')} aria-hidden="true" /> {t('AI Models')}
@@ -2201,27 +2337,96 @@ export class SettingsApp extends React.Component<{
         );
     }
 
-    protected renderShardModel(config: BrokConfig, data: ShardModelData, shard: ShardInfo, support?: ShardModelSupport): React.ReactNode {
+    /** What is still being listed, and the providers that could not list: only their configured models show. */
+    protected renderShardModelNotes(
+        config: BrokConfig,
+        list: ShardModelList,
+        catalogs: ReadonlyMap<string, LlmCatalog>,
+        shards: ShardInfo[],
+    ): React.ReactNode {
+        // The provider of a shard's model says its own problem under that shard.
+        const inUse = new Set(
+            shards
+                .filter((shard) => this.shardModels?.asks.get(shard.name) === true)
+                .map((shard) => config.llm.providers?.[config.llm.roles?.[`shard:${shard.name}`] || config.llm.default])
+                .map((provider) => provider && connectionKey(provider)),
+        );
+        const loading = list.groups.some((group) => !group.detected && !catalogs.has(group.id));
+        return (
+            <>
+                {/* Kept while empty, so a screen reader hears it appear; it takes no room then. */}
+                <div className={loading ? 'bk-muted' : 'bk-sr-only'} role="status" data-shard-lists={loading ? 'loading' : 'ready'}>
+                    {loading ? t('Loading the model lists…') : ''}
+                </div>
+                {list.groups.map((group) => {
+                    const catalog = catalogs.get(group.id);
+                    if (!catalog || inUse.has(group.id)) {
+                        return undefined;
+                    }
+                    const note =
+                        catalog.error ??
+                        (catalog.source === 'reported' && catalog.models.length === 0 ? t('It lists no model.') : undefined);
+                    return (
+                        note && (
+                            <div key={group.id} className="bk-setting-description bk-wrap" data-provider-note={group.name}>
+                                {`${group.name}: ${note}`}
+                            </div>
+                        )
+                    );
+                })}
+            </>
+        );
+    }
+
+    /** `local`, `CLI`, `cloud` or `remote`, as an option of the picker says it. */
+    protected destinationName(where: Destination): string {
+        return where === 'local' ? t('local') : where === 'cli' ? t('CLI') : where === 'cloud' ? t('cloud') : t('remote');
+    }
+
+    protected renderShardModel(
+        config: BrokConfig,
+        data: ShardModelData,
+        shard: ShardInfo,
+        support: ShardModelSupport | undefined,
+        list: ShardModelList | undefined,
+        catalogs: ReadonlyMap<string, LlmCatalog>,
+    ): React.ReactNode {
         const key = shardRoleKey(shard.name);
         const value = config.llm.roles?.[`shard:${shard.name}`] ?? '';
         const asks = support && !support.needs ? data.asks.get(shard.name) : undefined;
-        const pickable = asks === true;
+        const pickable = asks === true && !!list;
         const id = `bk-shard-model-${shard.name}`;
-        const { configured, addable, recommended } = shardModelChoices(config, data.detected);
         const effective = value || config.llm.default;
         const provider = config.llm.providers?.[effective];
-        const cli = provider && providerKind(provider) === 'cli' ? provider : undefined;
-        const blocked = cli ? data.blocked.get(effective) : undefined;
+        const where = provider ? modelDestination(provider) : undefined;
+        const catalog = provider ? catalogs.get(connectionKey(provider)) : undefined;
+        const missing =
+            provider &&
+            where !== 'cli' &&
+            catalog &&
+            !catalog.error &&
+            catalog.models.length > 0 &&
+            !catalog.models.some((model) => sameModel(provider, model, provider.model));
         // The login state brok reports is of the CLI on PATH: one pinned to a path may differ.
-        const loggedOut = cli && !cli.path && data.detected.some((d) => d.id === cli.command && d.login === 'needed');
-        const choiceText = (choice: ShardModelChoice) =>
-            choice.where === 'cli'
-                ? `${choice.name} · ${t('CLI')}`
-                : choice.where === 'local'
-                  ? `${choice.name} · ${t('local')}`
-                  : choice.name;
+        const loggedOut =
+            where === 'cli' && !provider?.path && data.detected.some((d) => d.id === provider?.command && d.login === 'needed');
         const byDefault = config.llm.providers?.[config.llm.default];
         const defaultWhere = byDefault ? modelDestination(byDefault) : undefined;
+        const recommended = list?.recommended;
+        const filter = this.shardFilters.get(shard.name) ?? '';
+        const total = list?.groups.reduce((sum, group) => sum + group.options.length, 0) ?? 0;
+        const shown = filterShardModels(list?.groups ?? [], total > FILTER_ABOVE ? filter : '', value);
+        const matches = shown.reduce((sum, group) => sum + group.options.length, 0);
+        const optionText = (group: ShardModelGroup, option: ShardModelOption) => {
+            const entry = option.pick.entry;
+            // The entry's own name only when it says more than its provider's, or two entries hold the same model.
+            const named =
+                entry &&
+                entry !== group.name &&
+                (!entry.startsWith(`${group.name}-`) || group.options.some((o) => o !== option && o.pick.model === option.pick.model));
+            const model = option.pick.model || t('its own default');
+            return `${model} · ${group.name}${named ? ` (${entry})` : ''} · ${this.destinationName(option.where)}`;
+        };
         return (
             <div key={shard.name} className="bk-setting" data-shard={shard.name}>
                 <span className={`bk-setting-icon ${codicon('extensions')}`} aria-hidden="true" />
@@ -2255,24 +2460,40 @@ export class SettingsApp extends React.Component<{
                             </button>
                         </div>
                     )}
-                    {pickable && cli && (
-                        <div className="bk-setting-description" id={`${id}-note`}>
-                            {t('Its questions, and the code brok retrieves for them, go to the agent CLI {0} and its provider.', effective)}
+                    {pickable && provider && where !== 'local' && (
+                        <div className="bk-setting-description bk-wrap" id={`${id}-note`}>
+                            {where === 'cli'
+                                ? t(
+                                      'Its questions, and the code brok retrieves for them, go to the agent CLI {0} and its provider.',
+                                      provider.command ?? effective,
+                                  )
+                                : where === 'cloud'
+                                  ? t(
+                                        '{0} is a cloud model: its questions, and the code brok retrieves for them, leave this machine.',
+                                        provider.model,
+                                    )
+                                  : t(
+                                        'Its questions, and the code brok retrieves for them, go to {0}, which is not this machine.',
+                                        providerHost(provider),
+                                    )}
                         </div>
                     )}
-                    {pickable && blocked && <div className="bk-warn bk-wrap">{`${effective}: ${blocked}`}</div>}
+                    {pickable && catalog?.error && <div className="bk-warn bk-wrap">{`${effective}: ${catalog.error}`}</div>}
+                    {pickable && missing && (
+                        <div className="bk-warn bk-wrap">{t('{0} does not list the model {1}.', effective, provider.model)}</div>
+                    )}
                     {pickable && loggedOut && (
                         <div className="bk-warn bk-wrap">{t('{0} is not logged in: use Log in… in AI Models.', effective)}</div>
                     )}
                     {/* Offered, never applied on its own: the shard keeps the default until the user says otherwise. */}
-                    {pickable && !value && recommended && defaultWhere !== 'local' && (
+                    {pickable && list && !value && recommended && defaultWhere !== 'local' && (
                         <div className="bk-setting-description">
                             {t('The default model is not on this machine.')}{' '}
                             <button
                                 type="button"
                                 className="bk-link-button"
                                 aria-label={t('Use {0} for {1}', recommended, shard.name)}
-                                onClick={() => void this.save(key, recommended)}
+                                onClick={() => void this.pickShardModel(config, shard.name, recommended, list)}
                             >
                                 {t('Use {0}', recommended)}
                             </button>
@@ -2281,35 +2502,58 @@ export class SettingsApp extends React.Component<{
                     {this.feedbackLine(key)}
                 </div>
                 {pickable && (
-                    <div className="bk-setting-control">
+                    <div className="bk-setting-control bk-model-picker">
+                        {total > FILTER_ABOVE && (
+                            <>
+                                <input
+                                    className="theia-input bk-text"
+                                    type="search"
+                                    aria-label={t('Filter the models of {0}', shard.name)}
+                                    placeholder={t('Filter models')}
+                                    value={filter}
+                                    onChange={(e) => {
+                                        this.shardFilters.set(shard.name, e.currentTarget.value);
+                                        this.update();
+                                    }}
+                                />
+                                <div className="bk-setting-description" role="status">
+                                    {filter.trim() ? t('Models listed: {0} of {1}', matches, total) : ''}
+                                </div>
+                            </>
+                        )}
                         <select
                             id={id}
                             className="theia-select"
-                            aria-describedby={cli ? `${id}-note` : undefined}
+                            aria-describedby={provider && where !== 'local' ? `${id}-note` : undefined}
                             value={value}
                             disabled={this.busy.has(key)}
-                            onChange={(e) => void this.pickShardModel(shard.name, e.currentTarget.value, addable)}
+                            onChange={(e) => void this.pickShardModel(config, shard.name, e.currentTarget.value, list)}
                         >
                             <option value="">
-                                {t('Default ({0})', defaultWhere === 'cli' ? `${config.llm.default} · ${t('CLI')}` : config.llm.default)}
+                                {t(
+                                    'Default ({0})',
+                                    defaultWhere && defaultWhere !== 'local'
+                                        ? `${config.llm.default} · ${this.destinationName(defaultWhere)}`
+                                        : config.llm.default,
+                                )}
                             </option>
-                            {value && !configured.some((c) => c.name === value) && (
-                                <option value={value}>{t('{0} (not configured)', value)}</option>
-                            )}
-                            {configured.map((choice) => (
-                                <option key={choice.name} value={choice.name}>
-                                    {choiceText(choice)}
-                                </option>
-                            ))}
-                            {addable.length > 0 && (
-                                <optgroup label={t('Detected, not in AI Models yet')}>
-                                    {addable.map((d) => (
-                                        <option key={d.id} value={`${ADD_CLI}${d.id}`}>
-                                            {t('Add {0}…', d.name)}
+                            {value && !config.llm.providers?.[value] && <option value={value}>{t('{0} (not configured)', value)}</option>}
+                            {shown.map((group) => (
+                                <optgroup
+                                    key={group.id}
+                                    label={
+                                        group.detected
+                                            ? t('{0}, not in AI Models yet', group.name)
+                                            : `${group.name} · ${group.where === 'remote' ? (group.host ?? '') : this.destinationName(group.where)}`
+                                    }
+                                >
+                                    {group.options.map((option) => (
+                                        <option key={option.value} value={option.value}>
+                                            {optionText(group, option)}
                                         </option>
                                     ))}
                                 </optgroup>
-                            )}
+                            ))}
                         </select>
                     </div>
                 )}
@@ -2317,33 +2561,61 @@ export class SettingsApp extends React.Component<{
         );
     }
 
-    /** Saves the shard's model. A detected CLI that is not in AI Models is added first, once the user agrees. */
-    protected async pickShardModel(shard: string, value: string, addable: DetectedCli[]): Promise<void> {
+    /**
+     * Saves the shard's model, adding its entry to AI Models when it has none. Anything that would send the
+     * shard's questions off this machine is asked first, saying where they go.
+     */
+    protected async pickShardModel(config: BrokConfig, shard: string, value: string, list: ShardModelList): Promise<void> {
         const key = shardRoleKey(shard);
-        if (!value) {
+        const providers = config.llm.providers ?? {};
+        const group = list.groups.find((g) => g.options.some((o) => o.value === value));
+        const option = group?.options.find((o) => o.value === value);
+        if (value && !option) {
+            return;
+        }
+        // The picked model, or for Default the one the shard goes back to.
+        const provider = option ? providers[option.pick.base] : providers[config.llm.default];
+        const where = option?.where ?? (provider ? modelDestination(provider) : 'local');
+        if (where !== 'local') {
+            const model = (option ? option.pick.model : provider?.model) || t('its own default');
+            let question: string;
+            if (where === 'cli') {
+                const cli = option?.addCli?.name ?? provider?.command ?? '';
+                question = t(
+                    'Use the agent CLI {0} for {1} (model: {2})? The questions of {1}, with the code brok retrieves for them, will go to {0} and its provider.',
+                    cli,
+                    shard,
+                    model,
+                );
+            } else {
+                const host = provider ? providerHost(provider) : '';
+                question =
+                    where === 'cloud'
+                        ? t(
+                              'Use {0} for {1}? It is a cloud model: the questions of {1}, with the code brok retrieves for them, will leave this machine through the server at {2}.',
+                              model,
+                              shard,
+                              host,
+                          )
+                        : t(
+                              'Use {0} for {1}? The questions of {1}, with the code brok retrieves for them, will go to {2}, which is not this machine.',
+                              model,
+                              shard,
+                              host,
+                          );
+            }
+            const adds = option && !option.pick.entry;
+            if (adds) {
+                question = `${question} ${t('brok adds the model to brok.yml and keeps {0} as the default model.', config.llm.default)}`;
+            }
+            if (!(await this.host.confirm(question, adds ? t('Add and Use') : t('Use this model')))) {
+                return;
+            }
+        }
+        if (option) {
+            await this.change(key, () => this.host.rpc('setShardModel', shard, option.pick));
+        } else {
             await this.unset(key);
-            return;
-        }
-        const cli = addable.find((d) => `${ADD_CLI}${d.id}` === value);
-        if (!cli) {
-            await this.save(key, value);
-            return;
-        }
-        const add = t('Add and Use');
-        const agreed = await this.host.confirm(
-            t(
-                'Add {0} to AI Models and use it for {1}? The questions of {1}, with the code brok retrieves for them, will go to {0} and its provider. brok adds it to brok.yml and keeps {2} as the default model.',
-                cli.name,
-                shard,
-                this.config?.llm.default ?? '',
-            ),
-            add,
-        );
-        if (agreed) {
-            await this.change(key, async () => {
-                await this.host.rpc('addCli', cli.id, undefined, false, '');
-                await this.host.rpc('setConfig', key, cli.id);
-            });
         }
     }
 
@@ -3433,6 +3705,9 @@ export function scopeLabel(scope: MemoryScope): string {
             return t('Shared');
         case 'global':
             return t('Global');
+        default:
+            // A note of an Obsidian vault.
+            return knowledgeScope(scope);
     }
 }
 

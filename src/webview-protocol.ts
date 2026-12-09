@@ -9,10 +9,11 @@
 import type { ActivityStep } from './core/activity';
 import type { AssistantAgents } from './core/assistant-agents';
 import type { Route } from './core/composer';
+import type { Features } from './core/knowledge';
 import type { LevelState } from './core/levels';
 import type { Progress, StepId } from './core/onboarding';
 import type { TaskDetail } from './core/progress';
-import type { BrokInfo, BrokStatus, BugInput, ExportEvent, Memory, SourceRef } from './core/protocol';
+import type { BrokInfo, BrokStatus, BugInput, ExportEvent, Memory, ReviewReport, SourceRef } from './core/protocol';
 import type { RunRecord } from './core/runs';
 
 export type BrokspaceState =
@@ -69,7 +70,18 @@ export function loadsDiagnostics(active: boolean | undefined): boolean {
     return active !== false;
 }
 
+/** Whether Engineering Knowledge shows: the setting, and what the installed brok can do. */
+export interface KnowledgeState extends Features {
+    enabled: boolean;
+    /** The version of a brok that lacks some of it: the page says so, once. */
+    missing?: string;
+}
+
+/** The parts of Settings > Memory. */
+export type MemoryTab = 'memories' | 'decisions' | 'review';
+
 export interface ShowOptions {
+    memoryTab?: MemoryTab;
     addLink?: boolean;
     addMemory?: boolean;
     bug?: Partial<BugInput>;
@@ -78,7 +90,7 @@ export interface ShowOptions {
 /** One piece of attached context as the composer shows it (never its content). */
 export interface ContextChip {
     id: string;
-    kind: 'file' | 'selection' | 'diagnostics' | 'diff' | 'agents';
+    kind: 'file' | 'selection' | 'diagnostics' | 'diff' | 'agents' | 'pack';
     label: string;
     persistent: boolean;
     chars: number;
@@ -87,9 +99,20 @@ export interface ContextChip {
     external: boolean;
     /** Left out of the next question: the total budget is used up. */
     omitted: boolean;
+    /** What a Context Pack holds. */
+    pack?: PackSummary;
 }
 
-export type ContextSource = 'file' | 'selection' | 'pick' | 'diagnostics' | 'tabs' | 'folder' | 'diff' | 'agents';
+/** A Context Pack as the composer lists it: what is in it and how fresh the index was. Untrusted text, shown as text. */
+export interface PackSummary {
+    indexStatus: string;
+    staleFiles: string[];
+    notes: string[];
+    omitted: number;
+    items: { section: string; ref: string; title: string; standing?: string; status?: string; why: string[]; open: boolean }[];
+}
+
+export type ContextSource = 'file' | 'selection' | 'pick' | 'diagnostics' | 'tabs' | 'folder' | 'diff' | 'agents' | 'pack';
 
 /** One question of the chat panel and its answer. */
 export interface ChatTurn {
@@ -143,7 +166,8 @@ export type HostMessage =
     /** Select this run (when given) and, with `form`, open the New agent form. */
     | { type: 'agents/show'; run?: string; form?: boolean }
     | { type: 'state'; state: BrokspaceState; root?: string }
-    | { type: 'memories'; memories: Memory[]; loaded: boolean; error?: string }
+    | { type: 'memories'; memories: Memory[]; loaded: boolean; error?: string; review?: ReviewReport; reviewError?: string }
+    | { type: 'knowledge/state'; knowledge: KnowledgeState }
     | { type: 'rpc'; id: number; result?: unknown; error?: string }
     | { type: 'show'; section: SettingsSection; options: ShowOptions }
     /** A line of `brok skill export --json`, while the settings page exports. */
@@ -179,7 +203,10 @@ export type WebviewMessage =
     | { type: 'openExternal'; url: string }
     /** `route`: what to do with text that is no slash command (the Assistant decides when absent). */
     | { type: 'chat/send'; text: string; route?: Route }
-    | { type: 'context/add'; source: ContextSource }
+    /** `task`: for a Context Pack, what the message box says; asked for when empty. */
+    | { type: 'context/add'; source: ContextSource; task?: string }
+    /** Opens the file of the `index`th item of the attached Context Pack. */
+    | { type: 'context/openPackItem'; id: string; index: number }
     | { type: 'context/remove'; id: string }
     | { type: 'context/pin'; id: string }
     | { type: 'chat/cancel' }
