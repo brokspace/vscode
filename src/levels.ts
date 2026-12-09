@@ -4,9 +4,11 @@ import * as vscode from 'vscode';
 import { message } from './core/brok';
 import {
     type Collaboration,
+    type Flavor,
     LEVEL_BROK_VERSION,
     type LevelCurrent,
     levelGate,
+    levelLabel,
     levelSummary,
     levelTitle,
     type Support,
@@ -172,9 +174,43 @@ export async function chooseLevel(model: BrokspaceModel, preset: { level?: strin
             scope = picked.value;
         }
         await model.brok.setLevel(root, kind, collaboration, scope === 'user');
+        if (!collaboration && scope === 'workspace') {
+            await offerToClearUserLevel(model, root, kind);
+        }
         return true;
     } catch (error) {
         void vscode.window.showErrorMessage(t('Could not change the level: {0}', message(error)));
         return false;
     }
+}
+
+/**
+ * With the workspace's level removed, your default still applies: brok has no
+ * "no level here". Says so, and offers to remove the default.
+ */
+async function offerToClearUserLevel(model: BrokspaceModel, root: string, kind: Flavor): Promise<void> {
+    const current = await model.brok.levelCurrent(root, kind);
+    if (!current.level || current.source !== 'user') {
+        return;
+    }
+    const remove = t('Remove my default level');
+    void vscode.window
+        .showInformationMessage(
+            t(
+                'Your default level, {0}, applies in this workspace. For Default, remove it: that changes every workspace without a level of its own.',
+                levelLabel(current, kind, t) ?? current.level,
+            ),
+            remove,
+        )
+        .then(async (picked) => {
+            if (picked !== remove) {
+                return;
+            }
+            try {
+                await model.brok.setLevel(root, kind, undefined, true);
+                await model.refresh();
+            } catch (error) {
+                void vscode.window.showErrorMessage(t('Could not change the level: {0}', message(error)));
+            }
+        });
 }

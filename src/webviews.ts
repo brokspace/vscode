@@ -622,6 +622,7 @@ export class ChatPanel extends BrokspaceWebview {
             vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration('brokspace.mcp') && this.postOnboarding()),
             // A new brok, a folder set up, or `brok level set` in a terminal: the level menu follows.
             model.onDidChange(() => void this.postLevel()),
+            this.watchLevel(),
             // The named runs, from the table Brok Agents keeps: the strip and the runs in the conversation follow them.
             runs.onDidChange(() => this.postAgents()),
             model.onDidChange(() => this.postAgents()),
@@ -646,6 +647,13 @@ export class ChatPanel extends BrokspaceWebview {
         }
     }
 
+    /** The level of this workspace is kept in `.brokspace/local.yml`: the selector follows it at once. */
+    protected watchLevel(): vscode.Disposable {
+        const watcher = vscode.workspace.createFileSystemWatcher('**/.brokspace/local.yml');
+        const changed = () => void this.postLevel();
+        return vscode.Disposable.from(watcher, watcher.onDidCreate(changed), watcher.onDidChange(changed), watcher.onDidDelete(changed));
+    }
+
     /** `/level` in this conversation: passed to `brok ask` and `brok skill run` until `/level default` or a new chat. */
     protected levelOverride: Collaboration | undefined;
 
@@ -662,6 +670,10 @@ export class ChatPanel extends BrokspaceWebview {
     /** Brokspace: Choose Level..., and the composer's level menu. */
     async chooseLevel(preset: Parameters<typeof chooseLevel>[1] = {}): Promise<boolean> {
         const changed = await chooseLevel(this.model, preset);
+        if (changed) {
+            // What was just picked applies: a `/level` of this conversation would hide it.
+            this.levelOverride = undefined;
+        }
         await this.postLevel();
         return changed;
     }
@@ -856,6 +868,8 @@ export class ChatPanel extends BrokspaceWebview {
                 return run ? boundedResult(run.answer) : { text: '', truncated: false };
             }
             case 'levelList': {
+                // The menu is opening: show what is stored now, `brok level set` in a terminal included.
+                void this.postLevel();
                 const support = await levelSupport(this.model);
                 return support === 'none' ? { levels: [], focuses: [] } : this.model.brok.levelList(this.model.root ?? '', support);
             }
