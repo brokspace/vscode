@@ -87,6 +87,7 @@ import {
     type ShowOptions,
     scopeAccepts,
 } from '../src/webview-protocol';
+import { SearchStoreSection } from './forms';
 import { codicon, type Host, t } from './host';
 import { DecisionsPane, Disclosure, KnowledgeBadges, knowledgeScope, MemoryDetail, ReviewPane } from './knowledge';
 import { mcpText } from './mcp';
@@ -1046,6 +1047,7 @@ export class SettingsApp extends React.Component<{
                         {t('Rebuild Index')}
                     </button>
                 </div>
+                <SearchStoreSection host={this.host} />
             </>
         );
     }

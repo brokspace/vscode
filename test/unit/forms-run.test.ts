@@ -4,7 +4,7 @@ import * as assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { type FormDescriptor, readValues, type Values } from '../../src/core/forms';
 import { type FormIo, FormService, parseConfig, type RunResult, trustText, type UndoRecord } from '../../src/core/forms-run';
-import { indexSync, obsidianLocal } from '../../src/core/integrations';
+import { indexSync, obsidianLocal, searchStore } from '../../src/core/integrations';
 import { getIn, hashText, setIn, unsetIn } from '../../src/core/yaml-edit';
 
 const t = (text: string, ...args: (string | number)[]): string => text.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)]));
@@ -347,6 +347,24 @@ describe('writing a form safely', () => {
         };
         const warned = await w.service.preview(rebuilding, w.config(), values, w.hash());
         assert.equal(warned.ok && warned.notes.rebuild, true);
+    });
+});
+
+describe('changing the search store', () => {
+    it('is previewed with a warning that the index is rebuilt, and writes only what changed', async () => {
+        const w = setup();
+        const d = searchStore(t);
+        const current = readValues(d, w.config());
+        const preview = await w.service.preview(d, w.config(), form(d, current, { store: 'arrow' }), w.hash());
+        assert.equal(preview.ok && preview.notes.rebuild, true);
+        assert.equal(preview.ok && preview.notes.trust, false);
+        assert.equal(w.file, START, 'a preview writes nothing');
+        const done = await w.service.apply(d, w.config(), form(d, current, { store: 'arrow' }), w.hash());
+        assert.equal(done.ok, true);
+        assert.equal(getIn(w.file, ['index', 'store']), 'arrow');
+        assert.match(w.file, /# what to remember/);
+        assert.deepEqual(await w.service.undo(), { ok: true });
+        assert.equal(w.file, START);
     });
 });
 

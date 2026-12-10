@@ -365,10 +365,78 @@ export function indexSync(t: Translate): FormDescriptor {
     };
 }
 
+export function searchStore(t: Translate): FormDescriptor {
+    return {
+        id: 'search-store',
+        title: t('Search store'),
+        summary: t('Where the index is kept and how large indexes are searched.'),
+        icon: 'database',
+        area: 'settings',
+        writer: 'config',
+        widgets: ['store-status'],
+        notes: [
+            {
+                kind: 'info',
+                text: t(
+                    'Changing the store rebuilds the affected parts of the index the next time brok indexes. It starts only when you say so.',
+                ),
+            },
+        ],
+        fields: [
+            {
+                id: 'store',
+                key: 'index.store',
+                kind: 'choice',
+                label: t('Store'),
+                default: 'auto',
+                rebuild: true,
+                choices: [
+                    {
+                        value: 'auto',
+                        label: t('Automatic'),
+                        help: t('New indexes use the built-in store. An index made with LanceDB keeps it while this brok has it.'),
+                    },
+                    {
+                        value: 'arrow',
+                        label: t('Built-in'),
+                        help: t('Memory-mapped files, exact search, and an approximate index for large workspaces.'),
+                    },
+                    { value: 'lancedb', label: t('LanceDB'), help: t('Needs a brok built with LanceDB.') },
+                ],
+            },
+            {
+                id: 'ann',
+                key: 'index.ann',
+                kind: 'choice',
+                label: t('Approximate vector index'),
+                help: t(
+                    'For the built-in store only. Large partitions get a graph file next to each segment; smaller ones are searched exactly.',
+                ),
+                default: 'auto',
+                choices: [
+                    { value: 'auto', label: t('Automatic') },
+                    { value: 'off', label: t('Off: always search exactly') },
+                ],
+            },
+            {
+                id: 'ann_threshold',
+                key: 'index.ann_threshold',
+                kind: 'number',
+                label: t('Chunks before the graph is used'),
+                help: t('The graph is built by the next index run after a partition passes this size.'),
+                default: 100000,
+                min: 1000,
+                max: 100000000,
+                visibleWhen: { field: 'ann', in: ['auto'] },
+            },
+        ],
+    };
+}
+
 /** The descriptions that ship with the extension. */
 export function builtinForms(t: Translate): FormRegistry {
     const registry = new FormRegistry();
-    for (const descriptor of [obsidianLocal(t), obsidianRemote(t), indexSync(t)]) {
+    for (const descriptor of [obsidianLocal(t), obsidianRemote(t), indexSync(t), searchStore(t)]) {
         registry.register(descriptor);
     }
     return registry;

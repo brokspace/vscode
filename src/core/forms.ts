@@ -8,6 +8,7 @@
 // imports: the webviews bundle it and `node:test` runs it.
 
 import { checkEnvName, type EnvState } from './envname';
+import type { StoreStatus } from './search-store';
 import type { SyncOutcome, SyncStatus } from './sync';
 
 /** `vscode.l10n.t`, or its stand-in in a test: the English text is the key. */
@@ -93,7 +94,7 @@ export interface Group {
 }
 
 /** A named piece of the page the description does not draw itself (the sync buttons, the vault check). */
-export type Widget = 'vault-check' | 'sync' | 'shard-needed';
+export type Widget = 'vault-check' | 'sync' | 'store-status' | 'shard-needed';
 
 export interface FormDescriptor {
     id: string;
@@ -737,6 +738,7 @@ export interface LoadResult {
     /** What `brok trust` would ask, when something waits. */
     trust?: string;
     shardInstalled: boolean;
+    store?: StoreStatus;
     syncSupported?: boolean;
     running: boolean;
 }

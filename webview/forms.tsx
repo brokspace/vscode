@@ -476,6 +476,7 @@ export function SmartForm({
                     configured={matches(desc.configuredWhen, base)}
                 />
             )}
+            {desc.widgets?.includes('store-status') && form.store && <StoreWidget host={host} form={form} />}
 
             <div aria-live="polite" className="bk-form-live">
                 {summary && (
@@ -1131,5 +1132,111 @@ function SyncWidget({
                 )}
             </div>
         </section>
+    );
+}
+
+function StoreWidget({ host, form }: { host: Host; form: LoadResult }): React.ReactElement | null {
+    const store = form.store;
+    const [checks, setChecks] = React.useState<{ status: string; name: string; detail: string; fix?: string }[] | undefined>();
+    const [error, setError] = React.useState<string | undefined>();
+    if (!store) {
+        return null;
+    }
+    const hint = (kind: string): string | undefined =>
+        ({
+            large: t(
+                'Over 100,000 chunks in the built-in store: search compares every vector, so it slows down and uses more memory as it grows.',
+            ),
+            convert: t(
+                'Part of the index was made with LanceDB and is still read as it is. Rebuilding converts it to the built-in store (it embeds again).',
+            ),
+            'ann-off': t('The approximate vector index is off, so a large partition is searched exactly.'),
+            'ann-pending': t('The approximate vector index is on and will be built by the next index run.'),
+        })[kind];
+    return (
+        <section className="bk-widget bk-store" aria-label={t('Search store now')}>
+            <h3>{t('In use now')}</h3>
+            {store.parts.length === 0 ? (
+                <p className="bk-muted">{t('Not indexed yet.')}</p>
+            ) : (
+                <ul className="bk-store-parts">
+                    {store.parts.map((part) => (
+                        <li key={`${part.tier}:${part.path}`}>
+                            <strong>{part.path === '.' ? t('this workspace') : part.path}</strong>
+                            <span className="bk-muted">
+                                {' '}
+                                {part.backend}, {t('{0} chunks', part.chunks.toLocaleString(host.boot.language))}
+                            </span>
+                            {part.ann && (
+                                <span className="bk-muted bk-store-ann">
+                                    {part.ann.active
+                                        ? t(
+                                              'approximate index in use ({0} graphs, {1}{2})',
+                                              part.ann.graphs,
+                                              formatBytes(part.ann.bytes),
+                                              part.ann.build_recall != null ? t(', recall {0}% when built', part.ann.build_recall) : '',
+                                          )
+                                        : part.ann.enabled
+                                          ? t('exact search (below {0} chunks)', part.ann.threshold.toLocaleString(host.boot.language))
+                                          : t('exact search (approximate index off)')}
+                                </span>
+                            )}
+                        </li>
+                    ))}
+                </ul>
+            )}
+            <p className="bk-muted">{t('Built with: {0}', store.built.length ? store.built.join(', ') : t('the built-in store only'))}</p>
+            {store.hints.map((kind) => (
+                <p key={kind} className="bk-note bk-note-warning">
+                    <span className={codicon('warning')} aria-hidden="true" /> {hint(kind)}
+                </p>
+            ))}
+            <div className="bk-buttons">
+                <button
+                    type="button"
+                    className="theia-button secondary bk-compact"
+                    onClick={() =>
+                        void host.rpc<typeof checks>('forms.storeChecks').then(
+                            (list) => (setError(undefined), setChecks(list)),
+                            (caught: Error) => setError(caught.message),
+                        )
+                    }
+                >
+                    {t('Check the index')}
+                </button>
+                <button type="button" className="theia-button secondary bk-compact" onClick={() => void host.rpc('forms.rebuild')}>
+                    {t('Rebuild Index…')}
+                </button>
+            </div>
+            <div aria-live="polite">
+                {checks && (
+                    <ul className="bk-int-checks">
+                        {checks.map((check) => (
+                            <li key={check.name}>
+                                <span className={codicon(check.status === 'ok' ? 'check' : 'warning')} aria-hidden="true" /> {check.name}:{' '}
+                                {check.detail}
+                                {check.fix && <span className="bk-muted"> ({check.fix})</span>}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                {error && (
+                    <p role="alert" className="bk-field-error">
+                        {error}
+                    </p>
+                )}
+            </div>
+        </section>
+    );
+}
+
+/** The search store, in Settings > Search: collapsed, so that whoever does not open it sees nothing new. */
+export function SearchStoreSection({ host }: { host: Host }): React.ReactElement {
+    const [opened, setOpened] = React.useState(false);
+    return (
+        <details className="bk-store-details" onToggle={(event) => setOpened((event.target as HTMLDetailsElement).open)}>
+            <summary>{t('Advanced: search store')}</summary>
+            {opened && <SmartForm host={host} id="search-store" />}
+        </details>
     );
 }
