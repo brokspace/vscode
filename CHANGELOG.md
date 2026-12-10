@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The pull request template asks for `Closes #<issue-number>` and for an approved issue (`ready-for-agent`, `ready-for-human`, `help wanted` or `good first issue`) within [SCOPE.md](https://github.com/brokspace/brok/blob/main/SCOPE.md); see [Pull requests start with an issue](https://github.com/brokspace/.github/blob/main/CONTRIBUTING.md#pull-requests-start-with-an-issue).
+
 ### Added
 
 - **Token Usage**: a view in the side bar (below Brok Agents) and a status bar item show, as answers happen, the tokens your models used today and in this session, a per-day chart of the last 7 or 30 days, and a breakdown per model with the latest answers. The chat shows the tokens of each answer next to the model's name. Numbers come from `brok usage` (counts only, kept on your machine; also the answers you start from a terminal), refreshed within seconds of an answer ending. A model that reports no tokens (agent CLIs) shows "tokens not reported", never zero. There are no built-in prices: add yours in `brokspace.usage.prices` and a cost appears, marked as an estimate, only for models with a price. Optional daily limits (`brokspace.usage.dailyTokenLimit`, `dailyCostLimit`, off by default) warn once a day and block nothing; `brokspace.usage.statusBar` turns the item off. Works with a brok that has `brok usage` (brokspace/brok#521); an older brok is told to update and nothing else changes. English and Brazilian Portuguese ([#203](https://github.com/brokspace/vscode/issues/203)).
