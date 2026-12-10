@@ -86,5 +86,15 @@
   "cmd.showDecisions": "Show Decisions",
   "cmd.reviewMemories": "Review Memories",
   "cmd.buildContextPack": "Build Context for a Task…",
-  "config.engineeringKnowledge": "Show the evidence and status of memories, decisions, the memory review and Context Packs. Needs brok 0.24.0 or newer."
+  "config.engineeringKnowledge": "Show the evidence and status of memories, decisions, the memory review and Context Packs. Needs brok 0.24.0 or newer.",
+  "view.usage": "Token Usage",
+  "cmd.openUsage": "Show Token Usage",
+  "cmd.usageSettings": "Token Usage Settings",
+  "config.usageStatusBar": "Show today's tokens in the status bar once a model has reported some. Counts come from `brok usage`; nothing leaves this machine.",
+  "config.usagePrices": "What your models cost, so the usage view can estimate a cost. Keys are `provider/model` (as in `brok.yml`) or just the model name; values are the price per million tokens, in the currency below. Brokspace has no built-in prices: a model without an entry shows tokens only. Estimates, not a bill.",
+  "config.usagePriceInput": "Price per million input tokens.",
+  "config.usagePriceOutput": "Price per million output tokens.",
+  "config.usageCurrency": "The currency code your prices are in (for example `USD` or `BRL`). Only used to write estimates.",
+  "config.usageTokenLimit": "Warn once a day when the tokens used today reach this number. 0 (the default) never warns.",
+  "config.usageCostLimit": "Warn once a day when the estimated cost of today reaches this amount (needs prices). 0 (the default) never warns. The token limit wins when both are set."
 }

@@ -134,6 +134,14 @@
           "when": "!brokspace.noSecondarySidebar"
         },
         {
+          "type": "webview",
+          "id": "brokspace.usage",
+          "name": "%view.usage%",
+          "icon": "media/mark.svg",
+          "visibility": "collapsed",
+          "when": "!brokspace.noSecondarySidebar && brokspace.state == 'ready'"
+        },
+        {
           "id": "brokspace.skills",
           "name": "%view.skills%",
           "icon": "media/mark.svg",
@@ -169,6 +177,14 @@
           "icon": "media/mark.svg",
           "visibility": "collapsed",
           "when": "brokspace.noSecondarySidebar"
+        },
+        {
+          "type": "webview",
+          "id": "brokspace.usage.fallback",
+          "name": "%view.usage%",
+          "icon": "media/mark.svg",
+          "visibility": "collapsed",
+          "when": "brokspace.noSecondarySidebar && brokspace.state == 'ready'"
         },
         {
           "id": "brokspace.skills.fallback",
@@ -568,6 +584,18 @@
         "command": "brokspace.installBrok",
         "title": "%cmd.installBrok%",
         "category": "Brokspace"
+      },
+      {
+        "command": "brokspace.openUsage",
+        "title": "%cmd.openUsage%",
+        "category": "Brokspace",
+        "icon": "$(graph)"
+      },
+      {
+        "command": "brokspace.usageSettings",
+        "title": "%cmd.usageSettings%",
+        "category": "Brokspace",
+        "icon": "$(settings-gear)"
       }
     ],
     "menus": {
@@ -610,6 +638,11 @@
         {
           "command": "brokspace.exportHandover",
           "when": "view =~ /^brokspace\\.members(\\.fallback)?$/",
+          "group": "navigation@1"
+        },
+        {
+          "command": "brokspace.usageSettings",
+          "when": "view =~ /^brokspace\\.usage(\\.fallback)?$/",
           "group": "navigation@1"
         }
       ],
@@ -722,6 +755,10 @@
         {
           "command": "brokspace.buildContextPack",
           "when": "brokspace.state == 'ready' && brokspace.knowledge.pack"
+        },
+        {
+          "command": "brokspace.openUsage",
+          "when": "brokspace.state == 'ready'"
         }
       ]
     },
@@ -863,6 +900,61 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "%config.engineeringKnowledge%"
+        },
+        "brokspace.usage.statusBar": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%config.usageStatusBar%"
+        },
+        "brokspace.usage.prices": {
+          "type": "object",
+          "default": {},
+          "markdownDescription": "%config.usagePrices%",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "number",
+                "minimum": 0,
+                "description": "%config.usagePriceInput%"
+              },
+              "output": {
+                "type": "number",
+                "minimum": 0,
+                "description": "%config.usagePriceOutput%"
+              }
+            },
+            "required": [
+              "input",
+              "output"
+            ],
+            "additionalProperties": false
+          },
+          "examples": [
+            {
+              "my-provider/my-model": {
+                "input": 3,
+                "output": 15
+              }
+            }
+          ]
+        },
+        "brokspace.usage.currency": {
+          "type": "string",
+          "default": "USD",
+          "markdownDescription": "%config.usageCurrency%"
+        },
+        "brokspace.usage.dailyTokenLimit": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "markdownDescription": "%config.usageTokenLimit%"
+        },
+        "brokspace.usage.dailyCostLimit": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "markdownDescription": "%config.usageCostLimit%"
         }
       }
     }

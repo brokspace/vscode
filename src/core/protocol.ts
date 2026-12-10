@@ -364,6 +364,8 @@ export interface AnswerDone {
     /** The provider that was asked, when the configured fallback answered instead. */
     fallbackFrom?: string;
     sources: SourceRef[];
+    /** What the provider reported, when it did (an agent CLI never does). */
+    usage?: { input: number; output: number };
 }
 
 /** One check of `brok doctor --json`. */

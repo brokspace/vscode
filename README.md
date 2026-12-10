@@ -148,6 +148,29 @@ and `/agent +code-review check the staged changes` follows a Quick Skill first.
 Watch, pause or stop them from the strip above the message box or with
 **Brokspace: Open Brok Agents**. They answer; they do not edit your files.
 
+### Token usage
+
+Using a paid model? The **Token Usage** view (below Brok Agents; **Brokspace: Show
+Token Usage**) and a small status bar item show the tokens your models used today
+and in this session, a chart of the last 7 or 30 days, and each model's share, as
+answers happen, also the ones you start from a terminal or a coding agent. The chat
+shows the tokens of each answer next to the model's name.
+
+- **Only what providers report.** Agent CLIs (Claude Code, Codex and the like) report
+  no tokens, so they show "tokens not reported", never zero.
+- **Cost only with your prices.** Brokspace has no price list. Add the price per
+  million tokens of a model in `brokspace.usage.prices` and the view shows a cost,
+  marked as an estimate (`~$4.80`); a model without a price shows tokens only.
+- **Limits are off.** Set `brokspace.usage.dailyTokenLimit` or `dailyCostLimit` to get
+  one warning a day when you reach it; nothing is ever blocked.
+- **Local.** Counts only (never a question or an answer) come from `brok usage`
+  and stay on your machine. Needs a brok that has `brok usage`; an older one is
+  told to update.
+
+```jsonc
+"brokspace.usage.prices": { "my-provider/my-model": { "input": 3, "output": 15 } }
+```
+
 ### Your coding agents and Copilot Chat
 
 **Brokspace: Connect Coding Agents** gives Claude Code, Cursor, VS Code, Codex and
@@ -177,7 +200,7 @@ and **Brokspace: Open the Assistant in the Editor** opens the chat in a tab.
 
 ## Privacy
 
-- **Stays on your machine:** the index, the memories, the chat history and search.
+- **Stays on your machine:** the index, the memories, the chat history, search and the token counts of Token Usage.
 - **Goes to your model:** when you ask, review, write a commit message or run a
   Quick Skill, shard or agent, brok sends your request, the code it found, recent
   turns and what you attached to the provider **you** chose. A local model keeps
@@ -199,17 +222,22 @@ Models, memory and linked workspaces are set in the Brokspace **Settings** tab
 (`Ctrl+Alt+,`). They are saved in `.brokspace/brok.yml`, so the command line and
 your agents share them. These are the editor's own settings:
 
-| Setting                                  | Default    | What it does                                                                 |
-| ---------------------------------------- | ---------- | ---------------------------------------------------------------------------- |
-| `brokspace.brokPath`                     | `""`       | Where `brok` is. Empty: found automatically.                                 |
-| `brokspace.chat.sendWith`                | `enter`    | Whether Enter or Ctrl+Enter sends.                                           |
-| `brokspace.chat.saveSessions`            | `true`     | Save chats as memories.                                                      |
-| `brokspace.mcp.enabled`                  | `true`     | Give the editor's AI Brokspace search and memory.                            |
-| `brokspace.statusBar.enabled`            | `true`     | Show Brokspace in the status bar.                                            |
-| `brokspace.notifications.steps`          | `failures` | Which Brok Agents events notify you.                                         |
-| `brokspace.agents.provider`              | `""`       | The model new Brok Agents use. Empty: the default model.                     |
-| `brokspace.engineeringKnowledge.enabled` | `true`     | Show Engineering Knowledge.                                                  |
-| `brokspace.updates.check`                | `false`    | Look once a day for a newer version (for installs from a `.vsix` file only). |
+| Setting                                  | Default    | What it does                                                                     |
+| ---------------------------------------- | ---------- | -------------------------------------------------------------------------------- |
+| `brokspace.brokPath`                     | `""`       | Where `brok` is. Empty: found automatically.                                     |
+| `brokspace.chat.sendWith`                | `enter`    | Whether Enter or Ctrl+Enter sends.                                               |
+| `brokspace.chat.saveSessions`            | `true`     | Save chats as memories.                                                          |
+| `brokspace.mcp.enabled`                  | `true`     | Give the editor's AI Brokspace search and memory.                                |
+| `brokspace.statusBar.enabled`            | `true`     | Show Brokspace in the status bar.                                                |
+| `brokspace.notifications.steps`          | `failures` | Which Brok Agents events notify you.                                             |
+| `brokspace.agents.provider`              | `""`       | The model new Brok Agents use. Empty: the default model.                         |
+| `brokspace.engineeringKnowledge.enabled` | `true`     | Show Engineering Knowledge.                                                      |
+| `brokspace.usage.statusBar`              | `true`     | Show today's tokens in the status bar once a model reported some.                |
+| `brokspace.usage.prices`                 | `{}`       | Price per million tokens of your models, to estimate a cost. No built-in prices. |
+| `brokspace.usage.currency`               | `USD`      | The currency of those prices, for writing estimates.                             |
+| `brokspace.usage.dailyTokenLimit`        | `0`        | Warn once a day at this many tokens. 0: never.                                   |
+| `brokspace.usage.dailyCostLimit`         | `0`        | Warn once a day at this estimated cost. 0: never.                                |
+| `brokspace.updates.check`                | `false`    | Look once a day for a newer version (for installs from a `.vsix` file only).     |
 
 ## If something does not work
 
