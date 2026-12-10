@@ -19,11 +19,12 @@ import {
     validate,
     writers,
 } from '../../src/core/forms';
-import { builtinForms, indexSync, MIRROR_VAULT, obsidianLocal, obsidianRemote } from '../../src/core/integrations';
+import { builtinForms, indexSync, MIRROR_VAULT, obsidianLocal, obsidianRemote, searchStore } from '../../src/core/integrations';
 
 const t = (text: string, ...args: (string | number)[]): string => text.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)]));
 /** The schema the extension ships, with the keys of the brok that has index sync and the approximate index added. */
 const schema = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../schemas/brok.schema.json'), 'utf8'));
+Object.assign(schema.$defs.IndexConfig.properties, { ann: { type: 'string' }, ann_threshold: { type: 'integer' } });
 Object.assign(schema.$defs.RemoteStore.properties, {
     workspace: { type: ['string', 'null'] },
     session_token_env: { type: ['string', 'null'] },
@@ -106,7 +107,7 @@ describe('the form engine', () => {
         const all = builtinForms(t).all();
         assert.deepEqual(
             all.map((d) => d.id),
-            ['obsidian', 'obsidian-remote', 'sync'],
+            ['obsidian', 'obsidian-remote', 'sync', 'search-store'],
         );
     });
 
@@ -344,6 +345,42 @@ describe('what this brok knows', () => {
             ['none', 's3', 'r2', 'minio', 'git-lfs', 'future'],
         );
         schema.$defs.SyncBackend.oneOf.pop();
+    });
+
+    it('says which index fields an older brok lacks, and offers the stores it lists', () => {
+        const old = JSON.parse(JSON.stringify(schema));
+        delete old.$defs.IndexConfig.properties.ann;
+        delete old.$defs.IndexConfig.properties.ann_threshold;
+        assert.deepEqual(unsupportedFields(searchStore(t), old, {}), ['ann', 'ann_threshold']);
+        assert.deepEqual(unsupportedFields(searchStore(t), schema, {}), []);
+        const store = searchStore(t).fields.find((f) => f.id === 'store');
+        assert.deepEqual(
+            choicesFor(store as never, schema).map((c) => c.value),
+            ['auto', 'lancedb', 'arrow'],
+        );
+        old.$defs.StoreBackend.oneOf = old.$defs.StoreBackend.oneOf.filter((v: { const: string }) => v.const !== 'lancedb');
+        assert.deepEqual(
+            choicesFor(store as never, old).map((c) => c.value),
+            ['auto', 'arrow'],
+        );
+    });
+
+    it('checks the search store form', () => {
+        const d = searchStore(t);
+        assert.deepEqual(validate(d, { store: 'arrow', ann: 'auto', ann_threshold: 50000 }, t), []);
+        assert.deepEqual(
+            validate(d, { store: 'qdrant' }, t).map((p) => p.field),
+            ['store'],
+        );
+        assert.deepEqual(
+            validate(d, { store: 'auto', ann: 'auto', ann_threshold: 10 }, t).map((p) => p.field),
+            ['ann_threshold'],
+        );
+        // The threshold only matters while the approximate index is on: hidden, it goes back to its default.
+        assert.equal(normalize(d, { store: 'auto', ann: 'off', ann_threshold: 5000 }).ann_threshold, 100000);
+        const current = readValues(d, {});
+        assert.deepEqual(plan(d, current, { ...current, store: 'arrow' }).steps.map(stepText), ['brok config set index.store "arrow"']);
+        assert.equal(plan(d, current, { ...current, store: 'arrow' }).changes[0]?.field.rebuild, true);
     });
 
     it('without a schema, trusts a section the file has', () => {

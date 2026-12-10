@@ -173,6 +173,18 @@ How it keeps your files safe:
 
 AI models, coding agents and linked workspaces stay in **Settings**.
 
+### Search store
+
+**Settings > Search and index > Advanced: search store** (folded until you open it)
+shows where the index of each folder is kept (`index.store`) and whether the
+approximate vector index of large workspaces is in use, from `brok status`. It warns
+when a large index is searched exactly and when part of it was made with LanceDB.
+Change the store, the approximate index (`index.ann`) or its size threshold with the
+same form as the integrations: a preview of `brok.yml`, an undo, and brok has the last
+word. A change that needs a rebuild says so and offers **Rebuild Index…**; nothing
+starts until you confirm. **Check the index** shows the index checks of `brok doctor`.
+An external vector database is not offered yet: brok does not have one.
+
 ### Brok Agents
 
 Long task? `/agent summarize how sessions are checked` runs it in the background,

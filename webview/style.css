@@ -3052,6 +3052,7 @@ body.page-integrations #root {
 }
 
 .bk-int-checks,
+.bk-store-parts,
 .bk-changes {
     list-style: none;
     margin: 0;
@@ -3060,6 +3061,10 @@ body.page-integrations #root {
     flex-direction: column;
     gap: var(--bk-space-1);
     overflow-wrap: anywhere;
+}
+
+.bk-store-ann {
+    display: block;
 }
 
 .bk-sync-status {
@@ -3127,6 +3132,15 @@ body.page-integrations #root {
 
 .bk-diff-gap {
     color: var(--theia-descriptionForeground);
+}
+
+.bk-store-details {
+    margin-top: var(--bk-space-4);
+}
+
+.bk-store-details > summary {
+    cursor: pointer;
+    font-weight: 600;
 }
 
 .bk-undo {

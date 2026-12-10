@@ -27,6 +27,7 @@ import {
 } from './core/forms';
 import { type FormIo, FormService, parseConfig, type RunResult, stripAnsi, trustText, type UndoRecord } from './core/forms-run';
 import { builtinForms } from './core/integrations';
+import { storeStatus } from './core/search-store';
 import { directionsOf, parseSyncJson, type SyncOutcome, type SyncStatus } from './core/sync';
 import type { BrokspaceModel } from './model';
 import { showWarningMessage } from './notify';
@@ -280,6 +281,10 @@ export class FormsController implements vscode.Disposable {
                 const relative = path.relative(root, chosen);
                 return relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? relative.split(path.sep).join('/') : chosen;
             }
+            case 'forms.storeChecks': {
+                const checks = await this.model.brok.doctor(this.root);
+                return checks.filter((check) => /index|ann|store|vector|storage/i.test(check.name));
+            }
             default:
                 throw new Error(`unknown method ${method}`);
         }
@@ -351,14 +356,20 @@ export class FormsController implements vscode.Disposable {
         const [config, schema] = await Promise.all([brok.config(root), this.schema(root)]);
         const load = await this.service(root).load(descriptor, config, schema);
         const ready = this.model.ready;
-        // The words of the description, with the values this brok lists.
+        // The words of the description, with the values this brok lists (and the store it was built with).
+        const built = ready?.status.backends;
         const resolved: FormDescriptor = {
             ...descriptor,
             fields: descriptor.fields.map((field) => {
                 if (field.kind !== 'choice') {
                     return field;
                 }
-                return { ...field, choices: choicesFor(field, schema) };
+                const choices = choicesFor(field, schema).map((choice) =>
+                    descriptor.id === 'search-store' && choice.value === 'lancedb' && built && !built.includes('lancedb')
+                        ? { ...choice, disabled: t('This brok was built without LanceDB: it could not search the index.') }
+                        : choice,
+                );
+                return { ...field, choices };
             }),
         };
         const env: Record<string, EnvState> = {};
@@ -376,6 +387,7 @@ export class FormsController implements vscode.Disposable {
             brokVersion: ready?.info.version ?? '',
             trust: needsTrust ? await this.trust() : undefined,
             shardInstalled: this.shardInstalled(descriptor),
+            store: descriptor.widgets?.includes('store-status') && ready ? storeStatus(ready.status) : undefined,
             syncSupported: descriptor.widgets?.includes('sync') ? await this.hasSync(root) : undefined,
             running: !!ready?.status.daemon?.running,
         };

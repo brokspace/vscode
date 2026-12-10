@@ -2208,6 +2208,54 @@ def integrations(editor, ws, user, env):
     editor.resize(320)
 
 
+def search_store(editor, ws, user, env):
+    """The search store, in Settings > Search and index: what is in use, and a form to change it (brokspace/vscode#141).
+
+    Changing the store goes through the same preview, diff and undo as the integrations, and says the index is rebuilt
+    by the next index run. Nothing is rebuilt by saving.
+    """
+    page = editor.page
+    config = ws / ".brokspace/brok.yml"
+    original = config.read_text()
+    page.keyboard.press("Escape")
+    frame = editor.settings("Search and index")
+    check("Settings > Search and index has the search store, folded", until(lambda: frame.get_by_text("Advanced: search store").count(), 15))
+    check("it is folded until asked for", frame.locator("#bk-f-store").count() == 0)
+    frame.get_by_text("Advanced: search store").first.click()
+    check("it opens a form", until(lambda: frame.locator("#bk-f-store").count() == 1, 15), frame.locator("body").inner_text())
+    text = frame.locator("body").inner_text()
+    check("it says what is in use now", "In use now" in text and "Built with" in text, text)
+    frame.locator("#bk-f-store").scroll_into_view_if_needed()
+    time.sleep(1)
+    shot(page, "search-store")
+    frame.get_by_role("button", name="Check the index").click()
+    check("checking the index lists what brok doctor says",
+          until(lambda: frame.locator(".bk-int-checks li").count() >= 1 or frame.locator(".bk-store [role=alert]").count(), 60),
+          frame.locator("body").inner_text())
+    # Changing the store: preview, then the warning about a rebuild, then the file.
+    frame.locator("#bk-f-store").get_by_role("radio", name=re.compile("Built-in")).check()
+    frame.get_by_role("button", name="Review changes").click()
+    check("the change is previewed with a diff", until(lambda: frame.locator(".bk-diff").count() == 1, 15), frame.locator("body").inner_text())
+    check("and with a warning that the index is rebuilt by the next index run",
+          "rebuilt by the next index run" in frame.locator(".bk-preview").inner_text())
+    check("the preview wrote nothing", config.read_text() == original)
+    frame.locator(".bk-preview").scroll_into_view_if_needed()
+    shot(page, "search-store-preview")
+    frame.get_by_role("button", name="Save to brok.yml").click()
+    check("the store is saved", until(lambda: frame.locator(".bk-applied").count() == 1, 20), frame.locator("body").inner_text())
+    check("brok.yml says so", "store: arrow" in config.read_text(), config.read_text())
+    check("and offers to rebuild, never doing it", frame.get_by_role("button", name=re.compile("Rebuild")).count() >= 1)
+    check("no modal asked for anything", page.locator(".dialog-modal-block").count() == 0)
+    frame.get_by_role("button", name="Undo").first.click()
+    check("undo restores brok.yml", until(lambda: config.read_text() == original, 15))
+    # Where the approximate index is not part of this brok, it is not offered, and the rest still works.
+    check("the form names no field that this brok lacks, or says it needs a newer brok",
+          frame.locator("#bk-f-ann").count() == 1 or "newer brok" in frame.locator("body").inner_text())
+    assistant = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=re.compile("^\\s*Assistant", re.I))
+    if assistant.count():
+        assistant.first.click()
+
+
 def code_agents(editor, ws, user):
     """Settings > Coding Agents: MCP status, agent connections, Quick Skill export and shard models (#163)."""
     page = editor.page
@@ -4250,6 +4298,7 @@ def main():
                     "knowledge": lambda editor: knowledge(editor, ws, user, env),
                     "token_usage": lambda editor: token_usage(editor, ws, user, env),
                     "integrations": lambda editor: in_real_size(editor, integrations, ws, user, env),
+                    "search_store": lambda editor: in_real_size(editor, search_store, ws, user, env),
                     "pt_br": lambda editor: pt_br(editor, ws, user),
                 }
                 only = [name for name in os.environ.get("BROKSPACE_ONLY", "").split(",") if name]
