@@ -29,7 +29,7 @@ export function localCommand(command: string, secondary: boolean): string {
     if (command === containerCommand(true)) {
         return containerCommand(secondary);
     }
-    const view = /^(brokspace\.(?:chat|links|members|agents|usage|skills))\.focus$/.exec(command)?.[1];
+    const view = /^(brokspace\.(?:chat|links|members|agents|usage|skills|integrations))\.focus$/.exec(command)?.[1];
     return view ? `${viewId(view, secondary)}.focus` : command;
 }
 

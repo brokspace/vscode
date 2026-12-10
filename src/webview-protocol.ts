@@ -45,7 +45,7 @@ export type McpStatus =
     /** The folder is not ready for brok yet. */
     | 'waiting';
 
-export type Page = 'settings' | 'chat' | 'workspace' | 'agents' | 'usage';
+export type Page = 'settings' | 'chat' | 'workspace' | 'agents' | 'usage' | 'integrations';
 
 export type SettingsSection = 'overview' | 'model' | 'search' | 'memory' | 'links' | 'agents' | 'brokagents' | 'diagnostics' | 'report';
 
@@ -176,6 +176,12 @@ export type HostMessage =
     | { type: 'memories'; memories: Memory[]; loaded: boolean; error?: string; review?: ReviewReport; reviewError?: string }
     | { type: 'knowledge/state'; knowledge: KnowledgeState }
     | { type: 'rpc'; id: number; result?: unknown; error?: string }
+    /** A line of what `brok sync push` or `pull` reports while it runs. */
+    | { type: 'forms/progress'; line: string }
+    /** brok.yml or brok changed: a form that is open reads it again. */
+    | { type: 'forms/changed' }
+    /** A command asked for this integration: the page opens its form. */
+    | { type: 'forms/open'; id: string }
     | { type: 'show'; section: SettingsSection; options: ShowOptions }
     /** A line of `brok skill export --json`, while the settings page exports. */
     | { type: 'agents/export'; event: ExportEvent }

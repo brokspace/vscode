@@ -147,6 +147,14 @@
           "icon": "media/mark.svg",
           "visibility": "collapsed",
           "when": "!brokspace.noSecondarySidebar"
+        },
+        {
+          "type": "webview",
+          "id": "brokspace.integrations",
+          "name": "%view.integrations%",
+          "icon": "media/mark.svg",
+          "visibility": "collapsed",
+          "when": "!brokspace.noSecondarySidebar"
         }
       ],
       "brokspace-fallback": [
@@ -189,6 +197,14 @@
         {
           "id": "brokspace.skills.fallback",
           "name": "%view.skills%",
+          "icon": "media/mark.svg",
+          "visibility": "collapsed",
+          "when": "brokspace.noSecondarySidebar"
+        },
+        {
+          "type": "webview",
+          "id": "brokspace.integrations.fallback",
+          "name": "%view.integrations%",
           "icon": "media/mark.svg",
           "visibility": "collapsed",
           "when": "brokspace.noSecondarySidebar"
@@ -268,6 +284,17 @@
       }
     ],
     "commands": [
+      {
+        "command": "brokspace.openIntegrations",
+        "title": "%cmd.openIntegrations%",
+        "category": "Brokspace",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "brokspace.openIntegrationsInEditor",
+        "title": "%cmd.openIntegrationsInEditor%",
+        "category": "Brokspace"
+      },
       {
         "command": "brokspace.search",
         "title": "%cmd.search%",
@@ -758,6 +785,14 @@
         },
         {
           "command": "brokspace.openUsage",
+          "when": "brokspace.state == 'ready'"
+        },
+        {
+          "command": "brokspace.openIntegrations",
+          "when": "brokspace.state == 'ready'"
+        },
+        {
+          "command": "brokspace.openIntegrationsInEditor",
           "when": "brokspace.state == 'ready'"
         }
       ]

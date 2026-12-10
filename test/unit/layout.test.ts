@@ -64,6 +64,18 @@ describe('where the views are', () => {
         }
     });
 
+    it('puts Integrations directly below Quick Skills, in both containers', () => {
+        for (const [set, suffix] of [
+            [views.brokspace as View[], ''],
+            [views['brokspace-fallback'] as View[], '.fallback'],
+        ] as const) {
+            const ids = set.map((v) => v.id);
+            assert.equal(ids[ids.indexOf(`brokspace.skills${suffix}`) + 1], `brokspace.integrations${suffix}`);
+            assert.equal(set.find((v) => v.id === `brokspace.integrations${suffix}`)?.visibility, 'collapsed');
+        }
+        assert.equal(localCommand('brokspace.integrations.focus', false), 'brokspace.integrations.fallback.focus');
+    });
+
     it('gives both sets their welcome texts and menus', () => {
         const welcome = (view: string) => viewsWelcome.filter((w: View) => w.view === view).map(({ view: _, ...w }: View) => w);
         for (const view of views.brokspace as View[]) {
