@@ -67,6 +67,8 @@ RICH = ("Sessions are checked in `src/auth`, " + "then refreshed and logged for 
         "| file | function | role | calls | notes |\n|---|---|---|---|---|\n"
         "| src/auth.py | check_session | validates the session cookie | 12 | " + "kept for compatibility " * 4 + "|\n")
 answer = [ANSWER]
+# Whether the stand-in model reports the tokens of an answer, as providers do at the end of a stream (#203).
+report_usage = [False]
 # Seconds the stand-in model takes to answer, so that agents can be seen running, queued and paused (#151).
 delay = [0.0]
 FAIL_ON = "FAIL-ON-PURPOSE"
@@ -121,7 +123,11 @@ class Model(BaseHTTPRequestHandler):
             self.reply(json.dumps({"error": {"message": "the model refused"}}), "application/json", 500)
             return
         chunk = json.dumps({"choices": [{"delta": {"content": answer[0]}}]})
-        self.reply(f"data: {chunk}\n\ndata: [DONE]\n\n", "text/event-stream")
+        # The last chunk of a stream that asked for usage (`stream_options.include_usage`) carries the counts.
+        last = ""
+        if report_usage[0]:
+            last = "data: " + json.dumps({"choices": [], "usage": {"prompt_tokens": 1200, "completion_tokens": 80}}) + "\n\n"
+        self.reply(f"data: {chunk}\n\n{last}data: [DONE]\n\n", "text/event-stream")
 
     def reply(self, body, kind, status=200):
         data = body.encode()
@@ -1899,6 +1905,99 @@ def quick_skills(editor, user):
             check(f"the Quick Skills title fits at {width}px ({theme})",
                   title.evaluate("(e) => e.scrollWidth <= e.clientWidth + 1"))
     settings.write_text(json.dumps(base))
+    editor.resize(320)
+
+
+def usage_frame(editor):
+    """The webview of the Token Usage view that can be seen."""
+    for frame in editor.page.frames:
+        try:
+            body = frame.locator(".bk-usage")
+            if frame != editor.page.main_frame and body.count() and body.first.is_visible():
+                return frame
+        except Exception:
+            pass
+    return None
+
+
+def token_usage(editor, ws, user, env):
+    """Live token usage: status bar item, the Usage view, the chat footer, prices and a limit (brokspace/vscode#203).
+
+    With a brok that has no `brok usage` (the one CI downloads until the next release) the view says so and nothing else shows.
+    """
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    has = subprocess.run(["brok", "usage", "--help"], cwd=ws, env=env, capture_output=True).returncode == 0
+    page.keyboard.press("Escape")
+    editor.view("Token Usage")
+    header = page.locator('.pane-header:visible', has_text=re.compile("Token Usage", re.I))
+    check("the Token Usage view is in the side bar", until(lambda: header.count(), 10))
+    frame = until(lambda: usage_frame(editor), 15)
+    check("the Token Usage view draws", bool(frame))
+    if not frame:
+        return
+    if not has:
+        check("an older brok is told to update, nothing breaks",
+              until(lambda: "does not report token usage" in frame.locator("body").inner_text(), 15))
+        check("no usage item is in the status bar", page.locator("#status\\.brokspace\\.usage, .statusbar-item", has_text="tokens").count() == 0)
+        shot(page, "usage-unsupported")
+        return
+    # Earlier phases may have asked questions: with none on record the view says so, otherwise it shows totals.
+    check("the view says what is recorded", until(lambda: re.search("Nothing yet|This session", frame.locator("body").inner_text()), 15))
+    report_usage[0] = True
+    answer[0] = ANSWER
+    chat = editor.open_chat()
+    editor.action("New session").click()
+    time.sleep(1)
+    turn = say(editor, "Where are sessions checked?")
+    foot = turn.locator(".bk-turn-foot").inner_text()
+    check("the answer shows the tokens the provider reported", "1.2k in · 80 out" in foot, foot)
+    editor.view("Token Usage")
+    frame = until(lambda: usage_frame(editor), 15)
+    check("today's tokens show within seconds, in the view", until(lambda: "1.3k tokens" in frame.locator(".bk-usage-totals").inner_text(), 20),
+          frame.locator("body").inner_text())
+    check("the status bar item shows today's tokens", until(lambda: page.locator(".statusbar", has_text="1.3k").count(), 20))
+    text = frame.locator("body").inner_text()
+    check("the view has the session, the chart and the model", "This session" in text and frame.locator("svg.bk-usage-svg").count() == 1
+          and "qwen2.5-coder:7b" in text, text)
+    check("no price, no cost", "$" not in text, text)
+    check("the chart has a name and a table for screen readers",
+          bool(frame.locator("svg.bk-usage-svg").get_attribute("aria-label")) and frame.locator(".bk-sr-only table tbody tr").count() == 7)
+    # A price turns on a cost, marked as an estimate.
+    settings.write_text(json.dumps({**base, "brokspace.usage.prices": {"qwen2.5-coder:7b": {"input": 3000, "output": 15000}}}))
+    check("a price shows an estimated cost", until(lambda: "~$4.80" in frame.locator("body").inner_text(), 20), frame.locator("body").inner_text())
+    # A limit warns once.
+    settings.write_text(json.dumps({**base, "brokspace.usage.dailyTokenLimit": 1000}))
+    check("a limit that was reached is said once in the view", until(lambda: "reached your limit" in frame.locator("body").inner_text(), 20))
+    check("and in a notification",
+          until(lambda: page.locator(".notifications-toasts", has_text="reaches the limit").count(), 15))
+    # The Assistant takes the height of the side bar: fold it, so that the whole usage view can be seen.
+    assistant = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=re.compile("^\\s*Assistant", re.I))
+    if assistant.count():
+        assistant.first.click()
+    for theme in ("Default Dark Modern", "Default Light Modern", "Default High Contrast"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme,
+                                        "brokspace.usage.prices": {"qwen2.5-coder:7b": {"input": 3000, "output": 15000}}}))
+        time.sleep(2)
+        tone = theme.split()[1].lower()
+        for width in (170, 520):
+            editor.resize(width)
+            editor.view("Token Usage")
+            frame = until(lambda: usage_frame(editor), 15)
+            time.sleep(1.5)
+            shot(page, f"usage-{tone}-{width}")
+            over = frame.evaluate(OVERFLOW)
+            sideways = frame.evaluate("() => [document.scrollingElement.scrollWidth, innerWidth, document.getElementById('root').scrollWidth, document.getElementById('root').clientWidth]")
+            check(f"the usage view scrolls no sideways at {width}px ({theme})", not over and sideways[0] <= sideways[1] + 1 and sideways[2] <= sideways[3] + 1, (over, sideways))
+            cut = frame.locator(".bk-usage *").evaluate_all(
+                "(all) => all.filter((e) => !e.closest('svg, .bk-sr-only') && e.getBoundingClientRect().right > innerWidth + 1).length")
+            check(f"nothing in the usage view is cut at {width}px ({theme})", cut == 0, cut)
+    report_usage[0] = False
+    settings.write_text(json.dumps(base))
+    folded = page.locator('.pane-header[aria-expanded="false"]:visible', has_text=re.compile("^\\s*Assistant", re.I))
+    if folded.count():
+        folded.first.click()
     editor.resize(320)
 
 
@@ -3942,6 +4041,7 @@ def main():
                     "brok_agents": lambda editor: brok_agents(editor, ws, user, env),
                     "assistant_agents": lambda editor: assistant_agents(editor, ws, user, env),
                     "knowledge": lambda editor: knowledge(editor, ws, user, env),
+                    "token_usage": lambda editor: token_usage(editor, ws, user, env),
                     "pt_br": lambda editor: pt_br(editor, ws, user),
                 }
                 only = [name for name in os.environ.get("BROKSPACE_ONLY", "").split(",") if name]

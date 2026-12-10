@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Token Usage**: a view in the side bar (below Brok Agents) and a status bar item show, as answers happen, the tokens your models used today and in this session, a per-day chart of the last 7 or 30 days, and a breakdown per model with the latest answers. The chat shows the tokens of each answer next to the model's name. Numbers come from `brok usage` (counts only, kept on your machine; also the answers you start from a terminal), refreshed within seconds of an answer ending. A model that reports no tokens (agent CLIs) shows "tokens not reported", never zero. There are no built-in prices: add yours in `brokspace.usage.prices` and a cost appears, marked as an estimate, only for models with a price. Optional daily limits (`brokspace.usage.dailyTokenLimit`, `dailyCostLimit`, off by default) warn once a day and block nothing; `brokspace.usage.statusBar` turns the item off. Works with a brok that has `brok usage` (brokspace/brok#521); an older brok is told to update and nothing else changes. English and Brazilian Portuguese ([#203](https://github.com/brokspace/vscode/issues/203)).
+
 ## [0.15.0] - 2026-12-09
 
 ### Added

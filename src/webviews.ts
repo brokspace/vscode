@@ -1622,6 +1622,7 @@ export class ChatPanel extends BrokspaceWebview {
             // An agent CLI on its own default reports no model: its name still says who answered.
             turn.model = [result.done?.provider, result.done?.model].filter(Boolean).join('/') || undefined;
             turn.fallbackFrom = result.done?.fallbackFrom;
+            turn.usage = result.done?.usage;
             turn.local = result.local;
             turn.cancelled = running.token.isCancellationRequested;
             turn.done = true;
@@ -1690,7 +1691,7 @@ function editorContext(): string {
 }
 
 /** The page: the bundle, the codicons and the strings of the UI language. */
-function html(webview: vscode.Webview, extensionUri: vscode.Uri, page: Page): string {
+export function html(webview: vscode.Webview, extensionUri: vscode.Uri, page: Page): string {
     const nonce = crypto.randomBytes(16).toString('base64');
     const asset = (...parts: string[]) => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'dist', ...parts)).toString();
     const boot = {

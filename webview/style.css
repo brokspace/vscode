@@ -315,9 +315,15 @@ body.page-settings #root {
 }
 
 .bk-progress,
-.bk-turn-model {
+.bk-turn-model,
+.bk-turn-usage {
     color: var(--theia-descriptionForeground);
     font-size: var(--theia-ui-font-size0);
+}
+
+.bk-turn-usage {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 
 .bk-markdown > :first-child {
@@ -2599,4 +2605,170 @@ body.vscode-high-contrast-light .bk-agent-card {
     .bk-agent-status[data-state="running"]::before {
         animation: none;
     }
+}
+
+/* ---------------------------------------------------------------- Token usage (side bar view)
+   Small enough for a 170 px side bar: totals stack, the chart takes the width it is given,
+   models wrap. Colors are the theme's chart colors; a word or a number always says it too. */
+
+body.page-usage #root {
+    container-type: inline-size;
+    overflow: auto;
+    line-height: var(--bk-line);
+}
+
+.bk-usage {
+    display: flex;
+    flex-direction: column;
+    gap: var(--bk-space-3);
+    padding: var(--bk-space-2) var(--bk-space-3) var(--bk-space-4);
+    min-width: 0;
+}
+
+.bk-usage-head {
+    display: flex;
+    align-items: center;
+    gap: var(--bk-space-1);
+    flex-wrap: wrap;
+}
+
+.bk-usage-totals {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+    gap: var(--bk-space-2);
+}
+
+.bk-usage-total {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--bk-space-2);
+    padding: var(--bk-space-2) var(--bk-space-3);
+    border: 1px solid var(--bk-border);
+    border-radius: var(--bk-radius);
+}
+
+.bk-usage-total-icon {
+    grid-row: span 3;
+    align-self: start;
+    color: var(--bk-accent);
+}
+
+.bk-usage-total-label,
+.bk-usage-total-detail,
+.bk-usage-model-detail,
+.bk-usage-ticks,
+.bk-usage-legend {
+    color: var(--vscode-descriptionForeground);
+    font-size: 0.9em;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.bk-usage-total-value {
+    font-size: 1.25em;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.bk-usage-chart {
+    margin: 0;
+}
+
+.bk-usage-svg {
+    display: block;
+    width: 100%;
+    height: 72px;
+}
+
+.bk-usage-axis {
+    stroke: var(--bk-border, var(--vscode-widget-border, currentColor));
+    stroke-width: 1;
+}
+
+.bk-usage-in {
+    fill: var(--vscode-charts-blue, #3794ff);
+    background: var(--vscode-charts-blue, #3794ff);
+}
+
+.bk-usage-out {
+    fill: var(--vscode-charts-orange, #d18616);
+    background: var(--vscode-charts-orange, #d18616);
+}
+
+.bk-usage-none {
+    fill: var(--vscode-descriptionForeground);
+    opacity: 0.4;
+}
+
+body.vscode-high-contrast .bk-usage-in,
+body.vscode-high-contrast .bk-usage-out,
+body.vscode-high-contrast-light .bk-usage-in,
+body.vscode-high-contrast-light .bk-usage-out {
+    stroke: var(--vscode-contrastBorder, currentColor);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+}
+
+.bk-usage-ticks {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--bk-space-2);
+}
+
+.bk-usage-legend {
+    display: flex;
+    gap: var(--bk-space-3);
+    flex-wrap: wrap;
+}
+
+.bk-usage-swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    vertical-align: baseline;
+}
+
+.bk-usage-title {
+    margin: 0;
+    font-size: 1em;
+    font-weight: 600;
+}
+
+.bk-usage-models,
+.bk-usage-recent ul {
+    display: flex;
+    flex-direction: column;
+    gap: var(--bk-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.bk-usage-model,
+.bk-usage-recent li {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.bk-usage-model-name {
+    overflow-wrap: anywhere;
+}
+
+.bk-usage-recent summary {
+    cursor: pointer;
+    margin-bottom: var(--bk-space-2);
+}
+
+.bk-usage-warn {
+    margin: 0;
+    padding: var(--bk-space-2) var(--bk-space-3);
+    border: 1px solid var(--vscode-editorWarning-foreground, var(--bk-border));
+    border-radius: var(--bk-radius);
+}
+
+.bk-usage-note {
+    margin: 0;
 }
