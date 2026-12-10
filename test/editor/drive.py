@@ -1464,6 +1464,16 @@ def real_size(page):
             page.set_viewport_size(drawn)
 
 
+def fold_other_views(page):
+    """Folds the views under the Assistant: it gets the height of the side bar, as a person narrowing it would give it."""
+    others = page.locator('.pane-header[aria-expanded="true"]:visible').filter(has_not_text=re.compile("^\\s*Assistant", re.I))
+    for _ in range(8):
+        if not others.count():
+            break
+        others.first.click()
+        time.sleep(0.3)
+
+
 def in_real_size(editor, phase, *args):
     with real_size(editor.page):
         phase(editor, *args)
@@ -1574,6 +1584,7 @@ def levels(editor, ws, env):
     check("`brok level set` in a terminal shows in the selector", until(lambda: pill_text() == "Guided", 15), pill_text())
 
     # A narrow side bar keeps the selector, the model and no sideways scroll.
+    fold_other_views(page)
     editor.resize(170)
     frame = editor.chat()
     time.sleep(1)
@@ -1994,6 +2005,202 @@ def token_usage(editor, ws, user, env):
                 "(all) => all.filter((e) => !e.closest('svg, .bk-sr-only') && e.getBoundingClientRect().right > innerWidth + 1).length")
             check(f"nothing in the usage view is cut at {width}px ({theme})", cut == 0, cut)
     report_usage[0] = False
+    settings.write_text(json.dumps(base))
+    folded = page.locator('.pane-header[aria-expanded="false"]:visible', has_text=re.compile("^\\s*Assistant", re.I))
+    if folded.count():
+        folded.first.click()
+    editor.resize(320)
+
+
+def integrations_frame(editor):
+    """The webview of the Integrations view (or tab) that can be seen."""
+    for frame in editor.page.frames:
+        try:
+            body = frame.locator(".bk-integrations")
+            if frame != editor.page.main_frame and body.count() and body.first.is_visible():
+                return frame
+        except Exception:
+            pass
+    return None
+
+
+def integrations(editor, ws, user, env):
+    """Integrations under Quick Skills: schema-driven forms for Obsidian and index sync (brokspace/vscode#204).
+
+    Forms write through `brok config set` and `brok setup sync`, show a diff first, keep comments, never take a key,
+    refuse to overwrite a brok.yml changed elsewhere, and undo. With a brok that has no `brok sync` the sync form
+    still saves its settings and says the buttons need a newer brok.
+    """
+    page = editor.page
+    config = ws / ".brokspace/brok.yml"
+    original = config.read_text()
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    has_sync = subprocess.run(["brok", "sync", "--help"], cwd=ws, env=env, capture_output=True).returncode == 0
+    vault = ws.parent / "vault"
+    (vault / ".obsidian").mkdir(parents=True, exist_ok=True)
+    page.keyboard.press("Escape")
+    editor.view("Integrations")
+    header = page.locator(".pane-header:visible", has_text=re.compile("Integrations", re.I))
+    check("the Integrations view is in the side bar", until(lambda: header.count(), 10))
+    # The Assistant takes the height of the side bar: fold it.
+    assistant = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=re.compile("^\\s*Assistant", re.I))
+    if assistant.count():
+        assistant.first.click()
+    frame = until(lambda: integrations_frame(editor), 15)
+    check("the Integrations view draws", bool(frame))
+    if not frame:
+        return
+
+    def cards():
+        return frame.locator(".bk-int-card")
+
+    check("it lists Obsidian, Obsidian on another machine and index sync", until(lambda: cards().count() == 3, 15),
+          frame.locator("body").inner_text())
+    text = frame.locator("body").inner_text()
+    check("it points to Settings for models, code agents and linked workspaces", "AI Models, code agents and linked workspaces" in text, text)
+    shot(page, "integrations-list")
+
+    # ---- Obsidian: a local vault.
+    cards().filter(has_text="Obsidian vault").click()
+    form = frame.locator("form.bk-form")
+    check("the Obsidian form opens", until(lambda: form.count() == 1, 10))
+    check("a field is named by a visible label", frame.locator("label[for='bk-f-vault']").count() == 1)
+    review = frame.get_by_role("button", name="Review changes")
+    check("nothing to review before an edit", review.is_disabled())
+    frame.locator("#bk-f-vault").fill(str(vault))
+    frame.get_by_role("button", name="Check the vault").click()
+    check("checking the vault finds .obsidian", until(lambda: "is an Obsidian vault" in frame.locator("body").inner_text(), 15),
+          frame.locator("body").inner_text())
+    review.click()
+    diff = frame.locator(".bk-diff")
+    check("the change is shown as a diff before it is written", until(lambda: diff.count() == 1, 15), frame.locator("body").inner_text())
+    check("the diff adds the vault and removes nothing", "+ " in diff.inner_text() and "vault:" in diff.inner_text() and "\n- " not in diff.inner_text(), diff.inner_text())
+    frame.locator(".bk-preview summary").click()
+    check("the commands that will run are listed", "brok config set memory.obsidian.vault" in frame.locator(".bk-preview .bk-commands").inner_text())
+    check("brok.yml is not written by a preview", config.read_text() == original)
+    frame.locator(".bk-preview").scroll_into_view_if_needed()
+    shot(page, "integrations-obsidian-preview")
+    frame.get_by_role("button", name="Save to brok.yml").click()
+    saved = frame.locator(".bk-applied")
+    check("the change is saved", until(lambda: saved.count() == 1, 20), frame.locator("body").inner_text())
+    written = config.read_text()
+    check("brok.yml has the vault", str(vault) in written, written)
+    comments = [line for line in original.splitlines() if line.lstrip().startswith("#")]
+    check("the comments of brok.yml are kept", all(line in written for line in comments))
+    trust = frame.locator(".bk-trust")
+    check("brok's own approval text is shown, as brok prints it", until(lambda: "read and write notes in" in trust.inner_text(), 15) if trust.count() else False,
+          frame.locator("body").inner_text())
+    check("and it is not approved for you", subprocess.run(["brok", "trust"], cwd=ws, env=env, capture_output=True, stdin=subprocess.DEVNULL).returncode != 0)
+    trust.scroll_into_view_if_needed()
+    shot(page, "integrations-obsidian-trust")
+    saved.scroll_into_view_if_needed()
+    shot(page, "integrations-obsidian-saved")
+    frame.get_by_role("button", name="Undo").first.click()
+    check("undo brings back the file as it was", until(lambda: config.read_text() == original, 15))
+
+    # ---- A brok.yml edited elsewhere is not overwritten.
+    frame.locator("#bk-f-vault").fill(str(vault))
+    config.write_text(original + "# written in another editor\n")
+    banner = frame.locator(".bk-banner", has_text="changed outside this form")
+    check("a brok.yml changed outside the form is noticed", until(lambda: banner.count(), 15), frame.locator("body").inner_text())
+    check("and the form will not save over it", frame.get_by_role("button", name="Review changes").is_disabled())
+    check("the file is untouched", config.read_text() == original + "# written in another editor\n")
+    config.write_text(original)
+    frame.get_by_role("button", name="Reload").first.click()
+    check("after a reload it is ready again", until(lambda: not banner.count(), 15))
+
+    # ---- Obsidian on another machine: the key is a variable name, never a value.
+    frame.get_by_role("button", name="All integrations").click()
+    cards().filter(has_text="another machine").click()
+    check("the remote form opens", until(lambda: frame.locator("#bk-f-url").count() == 1, 10))
+    frame.locator("#bk-f-url").fill("https://127.0.0.1:27124")
+    frame.locator("#bk-f-ca_file").fill(".brokspace/obsidian-ca.crt")
+    check("the key is shown as the variable that holds it, never a field for the key",
+          frame.locator("input[type=password]").count() == 0 and "OBSIDIAN_API_KEY" in frame.locator("body").inner_text())
+    check("an unset variable is said to be unset", "Not set in the environment" in frame.locator("body").inner_text(),
+          frame.locator("body").inner_text())
+    frame.locator("#bk-f-url").fill("http://127.0.0.1:27124")
+    frame.get_by_role("button", name="Review changes").click()
+    check("plain http is refused next to the field", until(lambda: frame.locator("#bk-f-url-err").count() == 1, 10))
+    shot(page, "integrations-remote-error")
+    frame.get_by_role("button", name="Discard").click()
+    frame.get_by_role("button", name="All integrations").click()
+
+    # ---- Index sync.
+    cards().filter(has_text="Index sync").click()
+    check("the sync form opens", until(lambda: frame.locator("#bk-f-backend").count() == 1, 10))
+    frame.locator("#bk-f-backend").select_option("minio")
+    frame.locator("#bk-f-bucket").fill("brok-index")
+    frame.locator("#bk-f-endpoint").fill("http://127.0.0.1:9")
+    secret = "AKIAIOSFODNN7EXAMPLE"
+    frame.locator("#bk-f-access_key_env").fill(secret)
+    frame.get_by_role("button", name="Review changes").click()
+    err = frame.locator("#bk-f-access_key_env-err")
+    check("a key typed as the variable name is refused", until(lambda: err.count() == 1, 10), frame.locator("body").inner_text())
+    # What the person typed stays in its own field; nothing else on the page repeats it.
+    elsewhere = frame.evaluate("() => { const copy = document.body.cloneNode(true); copy.querySelectorAll('input, textarea').forEach((e) => e.remove()); return copy.innerHTML + copy.innerText; }")
+    check("and never echoed back anywhere else on the page", secret not in elsewhere)
+    shot(page, "integrations-sync-secret")
+    frame.locator("#bk-f-access_key_env").fill("MINIO_ACCESS_KEY")
+    frame.locator("#bk-f-secret_key_env").fill("MINIO_SECRET_KEY")
+    frame.get_by_role("button", name="Review changes").click()
+    check("the sync change is previewed", until(lambda: frame.locator(".bk-diff").count() == 1, 15), frame.locator("body").inner_text())
+    frame.locator(".bk-preview summary").click()
+    check("it uses brok setup sync", "brok setup sync" in frame.locator(".bk-preview .bk-commands").inner_text())
+    frame.get_by_role("button", name="Save to brok.yml").click()
+    check("the sync settings are saved", until(lambda: frame.locator(".bk-applied").count() == 1, 20), frame.locator("body").inner_text())
+    written = config.read_text()
+    check("brok.yml names the variables and holds no key", "MINIO_SECRET_KEY" in written and secret not in written and "backend: minio" in written, written)
+    check("the comments of brok.yml are still there", all(line in written for line in comments))
+    if has_sync:
+        check("dry-run buttons come first", frame.get_by_role("button", name="Dry run push").count() == 1)
+        check("a real push is not offered before a dry run", frame.get_by_role("button", name="Push now").count() == 0
+              or frame.get_by_role("button", name="Push now").is_disabled())
+        frame.get_by_role("button", name="Dry run push").click()
+        check("a dry run that cannot reach the remote ends with a message, not a hang",
+              until(lambda: frame.locator("[role=alert]").filter(has_text="is not set").count()
+                    or frame.locator("[role=status]").filter(has_text="would move").count(), 60), frame.locator("body").inner_text())
+        check("and it says which variable is missing, never a value", "MINIO_ACCESS_KEY" in frame.locator("body").inner_text())
+    else:
+        check("an older brok says the buttons need a newer one", until(lambda: "need a newer brok" in frame.locator("body").inner_text(), 10),
+              frame.locator("body").inner_text())
+        check("and offers no push or pull", frame.get_by_role("button", name=re.compile("Push|Pull")).count() == 0)
+    frame.locator(".bk-applied").scroll_into_view_if_needed()
+    shot(page, "integrations-sync-saved")
+    frame.get_by_role("button", name="Undo").first.click()
+    check("undo restores brok.yml", until(lambda: config.read_text() == original, 15))
+
+    # The Assistant takes the height again after a visit to its tabs: fold it, so that the whole form can be seen.
+    assistant = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=re.compile("^\\s*Assistant", re.I))
+    if assistant.count():
+        assistant.first.click()
+
+    # ---- Looks: widths and themes.
+    for theme in ("Default Dark Modern", "Default Light Modern", "Default High Contrast"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        tone = theme.split()[1].lower()
+        for width in (170, 520):
+            editor.resize(width)
+            editor.view("Integrations")
+            frame = until(lambda: integrations_frame(editor), 15)
+            if frame.get_by_role("button", name="All integrations").count():
+                frame.get_by_role("button", name="All integrations").click()
+            frame.locator(".bk-int-card").filter(has_text="Index sync").click()
+            frame.locator("#bk-f-backend").select_option("minio")
+            frame.locator("#bk-f-bucket").fill("brok-index")
+            time.sleep(1)
+            shot(page, f"integrations-{tone}-{width}")
+            over = frame.evaluate(OVERFLOW)
+            sideways = frame.evaluate("() => [document.scrollingElement.scrollWidth, innerWidth]")
+            check(f"the form scrolls no sideways at {width}px ({theme})", not over and sideways[0] <= sideways[1] + 1, (over, sideways))
+            cut = frame.locator(".bk-integrations *").evaluate_all(
+                "(all) => all.filter((e) => !e.closest('.bk-sr-only, pre') && e.getBoundingClientRect().right > innerWidth + 1).length")
+            check(f"nothing in the form is cut at {width}px ({theme})", cut == 0, cut)
+            frame.get_by_role("button", name="Discard").click()
+            frame.get_by_role("button", name="All integrations").click()
+            shot(page, f"integrations-{tone}-{width}-list")
     settings.write_text(json.dumps(base))
     folded = page.locator('.pane-header[aria-expanded="false"]:visible', has_text=re.compile("^\\s*Assistant", re.I))
     if folded.count():
@@ -4042,6 +4249,7 @@ def main():
                     "assistant_agents": lambda editor: assistant_agents(editor, ws, user, env),
                     "knowledge": lambda editor: knowledge(editor, ws, user, env),
                     "token_usage": lambda editor: token_usage(editor, ws, user, env),
+                    "integrations": lambda editor: in_real_size(editor, integrations, ws, user, env),
                     "pt_br": lambda editor: pt_br(editor, ws, user),
                 }
                 only = [name for name in os.environ.get("BROKSPACE_ONLY", "").split(",") if name]

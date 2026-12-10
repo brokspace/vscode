@@ -96,5 +96,8 @@
   "config.usagePriceOutput": "Price per million output tokens.",
   "config.usageCurrency": "The currency code your prices are in (for example `USD` or `BRL`). Only used to write estimates.",
   "config.usageTokenLimit": "Warn once a day when the tokens used today reach this number. 0 (the default) never warns.",
-  "config.usageCostLimit": "Warn once a day when the estimated cost of today reaches this amount (needs prices). 0 (the default) never warns. The token limit wins when both are set."
+  "config.usageCostLimit": "Warn once a day when the estimated cost of today reaches this amount (needs prices). 0 (the default) never warns. The token limit wins when both are set.",
+  "view.integrations": "Integrations",
+  "cmd.openIntegrations": "Show Integrations",
+  "cmd.openIntegrationsInEditor": "Open Integrations in an Editor Tab"
 }

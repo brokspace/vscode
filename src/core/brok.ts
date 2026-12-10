@@ -318,6 +318,40 @@ export class Brok {
         return this.json<BrokConfig>(root, ['config', 'get', '--json']);
     }
 
+    /** Where brok.yml is, as this brok says. */
+    async configFile(root: string): Promise<string | undefined> {
+        try {
+            return (await this.exec(root, ['config', 'path'])).stdout.trim() || undefined;
+        } catch {
+            return undefined;
+        }
+    }
+
+    /** brok's own JSON Schema of brok.yml, or `undefined` for a brok that has none (it then offers what it already has). */
+    async configSchema(root: string): Promise<unknown> {
+        try {
+            return await this.json<unknown>(root, ['config', 'schema']);
+        } catch (error) {
+            if (/unrecognized subcommand/.test(message(error))) {
+                return undefined;
+            }
+            throw error;
+        }
+    }
+
+    /** Whether this brok has the command, asked of its own help: `false` only for "unrecognized subcommand". */
+    async hasCommand(root: string, ...command: string[]): Promise<boolean> {
+        try {
+            await this.exec(root, [...command, '--help'], undefined, undefined, VERSION_TIMEOUT_MS);
+            return true;
+        } catch (error) {
+            if (/unrecognized subcommand/.test(message(error))) {
+                return false;
+            }
+            throw error;
+        }
+    }
+
     /** Whether this brok accepts `llm.roles` `shard:<name>`, as its own schema says. */
     async takesShardRoles(root: string): Promise<boolean> {
         try {
@@ -704,12 +738,18 @@ export class Brok {
     }
 
     /** Any other command; never throws, the exit code says how it went. `onLine` follows its output. */
-    run(root: string, args: string[], signal?: AbortSignal, onLine?: (line: string) => void): Promise<CommandResult> {
+    run(
+        root: string,
+        args: string[],
+        signal?: AbortSignal,
+        onLine?: (line: string) => void,
+        extraEnv?: NodeJS.ProcessEnv,
+    ): Promise<CommandResult> {
         return new Promise((resolve) => {
             const child = execFile(
                 this.executable,
                 args,
-                { cwd: root, env: env(), maxBuffer: MAX_BUFFER, windowsHide: true, signal },
+                { cwd: root, env: { ...env(), ...extraEnv }, maxBuffer: MAX_BUFFER, windowsHide: true, signal },
                 (error, stdout, stderr) => {
                     const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
                     resolve({ code, stdout, stderr: stderr || (error && !stdout ? error.message : '') });

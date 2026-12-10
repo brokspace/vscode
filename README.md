@@ -141,6 +141,38 @@ A **shard** is an add-on, and some bring Quick Skills. For example, install
 no files. Installed shards are in the **Shard Hub** tab, which can also install
 one from a folder (the online catalog is not open yet).
 
+### Integrations
+
+The **Integrations** view (below Quick Skills; **Brokspace: Show Integrations**, or
+**Open Integrations in an Editor Tab**) connects Brokspace to other tools with forms
+instead of YAML. Each form shows only the fields that apply, checks them as you
+type, and shows exactly what will change in `brok.yml` before anything is written.
+
+- **Obsidian vault**: a vault on this machine (or the folder a sync client keeps
+  here) as one more place to remember. **Check the vault** says whether the folder
+  exists, is an Obsidian vault and can be written.
+- **Obsidian on another machine**: the `brok-obsidian` shard mirrors a remote vault
+  into a read-only folder here. The form sets its address, certificate and
+  exclusions; it says when the shard is not installed.
+- **Index sync**: share the index through S3, Cloudflare R2 or MinIO that you control,
+  with **Check status** and **Dry run push** / **Dry run pull**. A real push or pull
+  asks first and is only offered after a dry run.
+
+How it keeps your files safe:
+
+- **Keys are never stored.** A credentials field holds the _name_ of an environment
+  variable (`AWS_ACCESS_KEY_ID`), and says whether it is set in the editor's
+  environment, never its value. Something that looks like a key is refused.
+- **Your `brok.yml` stays yours.** Comments and order are kept, a change made outside
+  the form is noticed and never overwritten, and **Undo** puts the previous file back.
+- **brok has the last word.** The form writes through `brok config` and `brok setup sync`,
+  so brok validates it. When a change needs your approval (`brok trust`), the extension
+  shows brok's own text and offers a terminal; it never approves for you.
+- **Older brok works.** A form whose fields the installed brok does not know says so
+  and keeps the rest; push and pull need a brok that has `brok sync`.
+
+AI models, coding agents and linked workspaces stay in **Settings**.
+
 ### Brok Agents
 
 Long task? `/agent summarize how sessions are checked` runs it in the background,

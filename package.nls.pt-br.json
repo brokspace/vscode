@@ -96,5 +96,8 @@
   "config.usagePriceOutput": "Preço por milhão de tokens de saída.",
   "config.usageCurrency": "O código da moeda dos seus preços (por exemplo `USD` ou `BRL`). Só serve para escrever as estimativas.",
   "config.usageTokenLimit": "Avisa uma vez por dia quando os tokens usados hoje chegam a este número. 0 (o padrão) nunca avisa.",
-  "config.usageCostLimit": "Avisa uma vez por dia quando o custo estimado de hoje chega a este valor (precisa de preços). 0 (o padrão) nunca avisa. O limite de tokens vale primeiro quando os dois estão definidos."
+  "config.usageCostLimit": "Avisa uma vez por dia quando o custo estimado de hoje chega a este valor (precisa de preços). 0 (o padrão) nunca avisa. O limite de tokens vale primeiro quando os dois estão definidos.",
+  "view.integrations": "Integrações",
+  "cmd.openIntegrations": "Mostrar Integrações",
+  "cmd.openIntegrationsInEditor": "Abrir Integrações em uma aba do editor"
 }
