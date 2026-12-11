@@ -42,13 +42,20 @@ export interface Choice {
 /** When a field is shown or required: a test of other fields. */
 export type Condition = { field: string; in: (string | boolean)[] } | { not: Condition } | { all: Condition[] } | { any: Condition[] };
 
-export type Format = 'http-url' | 'https-url' | 'relative-folder' | 'path';
+export type Format = 'http-url' | 'https-url' | 'server-url' | 'relative-folder' | 'path';
+
+/**
+ * A field whose value is not a key of brok.yml. `store-server`: the vector server this machine connected the workspace
+ * to (`brok store connect`), kept in the user's configuration and read from `brok status --json`, never from the file.
+ */
+export type Virtual = 'store-server';
 
 export interface Field {
     /** Unique in the form. */
     id: string;
-    /** The dotted key of `brok.yml`. */
+    /** The dotted key of `brok.yml`; for a `virtual` field, `store_server.<name>` in the values the editor adds. */
     key: string;
+    virtual?: Virtual;
     kind: FieldKind;
     label: string;
     help?: string;
@@ -283,7 +290,7 @@ export function normalize(descriptor: FormDescriptor, values: Values): Values {
     }
     // A field that is hidden by another one does not keep a value of its own: it goes back to what brok does by default.
     for (const field of descriptor.fields) {
-        if (!isVisible(field, out) && field.kind !== 'const' && !field.fixedEnv) {
+        if (!isVisible(field, out) && field.kind !== 'const' && !field.fixedEnv && !field.virtual) {
             out[field.id] = field.default ?? (field.kind === 'list' ? [] : undefined);
         }
     }
@@ -319,6 +326,20 @@ function formatProblem(field: Field, text: string, t: Translate): string | undef
             }
             if ((match[2] ?? '').includes('@')) {
                 return t('Leave a user name or password out of the address: keys are never stored in brok.yml.');
+            }
+            return undefined;
+        }
+        case 'server-url': {
+            const match = /^(https?):\/\/(\[[^\]]+\]|[^/?#\s:@]+)(?::\d+)?(?:[/]\S*)?$/i.exec(text);
+            if (!match || /[?#]/.test(text) || /@/.test(text.split('/')[2] ?? '')) {
+                return /@/.test(text.split('/')[2] ?? '')
+                    ? t('Leave a user name or password out of the address: keys are never stored in brok.yml.')
+                    : t('Use an address like https://host:6333, with no query.');
+            }
+            const host = (match[2] ?? '').toLowerCase();
+            const here = host === 'localhost' || host === '[::1]' || /^127(\.\d{1,3}){3}$/.test(host);
+            if (match[1]?.toLowerCase() === 'http' && !here) {
+                return t('Use https:// for a server on another machine. http:// is only for localhost.');
             }
             return undefined;
         }
@@ -518,6 +539,10 @@ export function unsupportedFields(descriptor: FormDescriptor, schema: unknown, c
             if (field.kind === 'const' || field.fixedEnv) {
                 return false;
             }
+            // Not in brok.yml: this brok has it when it reported it (brok status --json).
+            if (field.virtual) {
+                return valueAt(config, field.key.split('.')[0] ?? '') === undefined;
+            }
             if (schema) {
                 return !schemaNode(schema, field.key).found;
             }
@@ -545,7 +570,11 @@ export function choicesFor(field: Field, schema: unknown): Choice[] {
 // ---------------------------------------------------------------- writing
 
 /** What is run to write a change: a brok command, or, where it has none, a comment-preserving edit of the file. */
-export type Step = { kind: 'brok'; args: string[] } | { kind: 'yaml'; path: string[]; value?: unknown };
+export type Step =
+    | { kind: 'brok'; args: string[] }
+    /** A brok command that changes the user's settings on this machine, not brok.yml: shown in the preview, run only when saving. */
+    | { kind: 'user'; args: string[] }
+    | { kind: 'yaml'; path: string[]; value?: unknown };
 
 export interface WriteContext {
     descriptor: FormDescriptor;
@@ -625,10 +654,33 @@ function syncSteps({ changes: changed, next }: WriteContext): Step[] {
     return steps;
 }
 
+/**
+ * The search store: `brok store connect` first when the server is new or changed (it sends nothing), then `brok config set`
+ * for the keys of brok.yml. The server is connected only while the store is `qdrant`; choosing another store leaves the
+ * connection as it is, so that choosing `qdrant` again does not ask for it twice.
+ */
+function storeSteps({ changes: changed, next, current }: WriteContext): Step[] {
+    const steps: Step[] = [];
+    const text = (id: string): string => String(next[id] ?? '').trim();
+    if (text('store') === 'qdrant') {
+        const server = changed.some((change) => change.field.virtual);
+        const unconnected = !String(current.server_url ?? '').trim();
+        if (server || unconnected) {
+            const args = ['store', 'connect', '--yes'];
+            if (text('server_key_env')) {
+                args.push(`--api-key-env=${text('server_key_env')}`);
+            }
+            steps.push({ kind: 'user', args: [...args, '--', text('server_url')] });
+        }
+    }
+    return [...steps, ...configSteps(changed.filter((change) => !change.field.virtual))];
+}
+
 /** Named writers. A description names one; a connector shard's uses `config`. */
 export const writers: Record<string, Writer> = {
     config: ({ changes: changed }) => configSteps(changed),
     sync: syncSteps,
+    'search-store': storeSteps,
 };
 
 /** The commands that write `next`, in the order of the form. */

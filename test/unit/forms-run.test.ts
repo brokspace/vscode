@@ -73,6 +73,9 @@ function fakeBrok(getText: () => string, setText: (text: string) => void, calls:
             setText(next);
             return { code: 0, stdout: 'Saved', stderr: '' };
         }
+        if (args[0] === 'store' && args[1] === 'connect') {
+            return { code: 0, stdout: 'connected', stderr: '' };
+        }
         return { code: 2, stdout: '', stderr: 'error: unrecognized subcommand' };
     };
 }
@@ -365,6 +368,108 @@ describe('changing the search store', () => {
         assert.match(w.file, /# what to remember/);
         assert.deepEqual(await w.service.undo(), { ok: true });
         assert.equal(w.file, START);
+    });
+});
+
+describe('connecting a vector server from the search store form', () => {
+    const connected = (url: string, key = ''): Record<string, unknown> => ({ store_server: { url, api_key_env: key } });
+
+    it('previews the commands without running the connection, and runs it, then the setting, when saved', async () => {
+        const w = setup();
+        const d = searchStore(t);
+        const config = { ...(w.config() as object), ...connected('') };
+        const current = readValues(d, config);
+        const next = form(d, current, { store: 'qdrant', server_url: 'https://q.example.com:6333', server_key_env: 'MY_QDRANT_KEY' });
+
+        const preview = await w.service.preview(d, config, next, w.hash());
+        assert.equal(preview.ok, true);
+        assert.deepEqual(preview.ok && preview.commands, [
+            'brok store connect --yes --api-key-env=MY_QDRANT_KEY https://q.example.com:6333',
+            'brok config set index.store "qdrant"',
+        ]);
+        assert.equal(preview.ok && preview.notes.rebuild, false, 'a server needs no rebuild: the local index is complete');
+        assert.equal(w.calls.length, 0, 'a preview connects nothing');
+        assert.ok(!w.scratches.some((args) => args[0] === 'store'), 'and does not rehearse the connection either');
+        assert.equal(w.file, START);
+
+        const done = await w.service.apply(d, config, next, w.hash());
+        assert.equal(done.ok, true);
+        assert.deepEqual(
+            w.calls.map((args) => args.slice(0, 3).join(' ')),
+            ['store connect --yes', 'config set --'],
+        );
+        assert.equal(getIn(w.file, ['index', 'store']), 'qdrant');
+        assert.ok(!w.file.includes('q.example.com') && !w.file.includes('MY_QDRANT_KEY'), 'the server is not written to brok.yml');
+    });
+
+    it('does not connect again when the server is the same, and leaves it connected when the store changes back', async () => {
+        const w = setup();
+        const d = searchStore(t);
+        const config = { ...(w.config() as object), ...connected('https://q.example.com:6333', 'MY_QDRANT_KEY') };
+        const current = readValues(d, config);
+        assert.equal(current.server_url, 'https://q.example.com:6333');
+        const same = await w.service.preview(d, config, form(d, current, { store: 'qdrant' }), w.hash());
+        assert.deepEqual(same.ok && same.commands, ['brok config set index.store "qdrant"']);
+        // Back to the built-in store: nothing about the server changes, and nothing is rebuilt.
+        const back = await w.service.preview(d, config, form(d, current, { store: 'arrow' }), w.hash());
+        assert.deepEqual(back.ok && back.commands, ['brok config set index.store "arrow"']);
+        // A different address connects again (a new collection, the vectors are sent again).
+        const moved = await w.service.preview(
+            d,
+            config,
+            form(d, current, { store: 'qdrant', server_url: 'https://other.example.com' }),
+            w.hash(),
+        );
+        assert.match(String(moved.ok && moved.commands[0]), /^brok store connect --yes --api-key-env=MY_QDRANT_KEY https:\/\/other/);
+    });
+
+    it('checks the address and the key variable before anything runs, and never repeats a key', async () => {
+        const w = setup();
+        const d = searchStore(t);
+        const config = { ...(w.config() as object), ...connected('') };
+        const current = readValues(d, config);
+        for (const bad of [
+            { server_url: 'http://q.example.com' },
+            { server_url: 'https://user:hunter2@q.example.com' },
+            { server_url: '' },
+        ]) {
+            const result = await w.service.preview(d, config, form(d, current, { store: 'qdrant', ...bad }), w.hash());
+            assert.equal(result.ok, false);
+            assert.ok(!JSON.stringify(result).includes('hunter2'));
+        }
+        const key = await w.service.preview(
+            d,
+            config,
+            form(d, current, { store: 'qdrant', server_url: 'http://localhost:6333', server_key_env: 'sk-live-hunter2' }),
+            w.hash(),
+        );
+        assert.equal(key.ok, false);
+        assert.ok(!JSON.stringify(key).includes('hunter2'));
+        const local = await w.service.preview(
+            d,
+            config,
+            form(d, current, { store: 'qdrant', server_url: 'http://localhost:6333' }),
+            w.hash(),
+        );
+        assert.equal(local.ok, true, 'http is fine for a server on this machine');
+        assert.equal(w.calls.length, 0);
+    });
+
+    it('puts brok.yml back when brok refuses the setting after the connection', async () => {
+        const w = setup();
+        const d = searchStore(t);
+        const config = { ...(w.config() as object), ...connected('') };
+        const current = readValues(d, config);
+        w.file = `${START}x: 1\n`;
+        const stale = await w.service.apply(
+            d,
+            config,
+            form(d, current, { store: 'qdrant', server_url: 'https://q.example.com' }),
+            hashText(START),
+        );
+        assert.equal(stale.ok, false);
+        assert.equal(stale.ok === false && stale.stale, true);
+        assert.equal(w.calls.length, 0, 'nothing ran against a file that changed');
     });
 });
 

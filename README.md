@@ -183,7 +183,15 @@ Change the store, the approximate index (`index.ann`) or its size threshold with
 same form as the integrations: a preview of `brok.yml`, an undo, and brok has the last
 word. A change that needs a rebuild says so and offers **Rebuild Index…**; nothing
 starts until you confirm. **Check the index** shows the index checks of `brok doctor`.
-An external vector database is not offered yet: brok does not have one.
+With a brok that has `brok store` (0.27 and newer), **Vector server (Qdrant)** is also offered: the
+address of a server you run and the **name** of the environment variable that holds its key.
+They are connected with `brok store connect` and kept in your user settings of brok, never in
+`brok.yml`. The preview shows the commands and sends nothing; the server receives vectors and
+opaque ids only, never file text or paths, and it is not anonymous. **Test connection** runs the
+check of `brok doctor`, and the section shows the server, how many vectors it acknowledged and
+whether it is reachable. The local index stays complete and is searched whenever the server
+cannot answer, so switching to a server rebuilds nothing. With an older brok the choice is not
+offered.
 
 ### Brok Agents
 

@@ -27,7 +27,7 @@ import {
 } from './core/forms';
 import { type FormIo, FormService, parseConfig, type RunResult, stripAnsi, trustText, type UndoRecord } from './core/forms-run';
 import { builtinForms } from './core/integrations';
-import { storeStatus } from './core/search-store';
+import { serverValues, storeStatus } from './core/search-store';
 import { directionsOf, parseSyncJson, type SyncOutcome, type SyncStatus } from './core/sync';
 import type { BrokspaceModel } from './model';
 import { showWarningMessage } from './notify';
@@ -230,7 +230,7 @@ export class FormsController implements vscode.Disposable {
             case 'forms.preview': {
                 const root = this.root;
                 const descriptor = this.descriptor(String(params[0]));
-                const config = parseConfig((await this.model.brok.run(root, ['config', 'get', '--json'])).stdout);
+                const config = this.withServer(parseConfig((await this.model.brok.run(root, ['config', 'get', '--json'])).stdout));
                 return this.service(root).preview(descriptor, config, params[1] as Values, String(params[2]));
             }
             case 'forms.apply':
@@ -281,6 +281,10 @@ export class FormsController implements vscode.Disposable {
                 const relative = path.relative(root, chosen);
                 return relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? relative.split(path.sep).join('/') : chosen;
             }
+            case 'forms.storeStatus':
+                return this.storeJson(['store', 'status', '--json']);
+            case 'forms.storeTest':
+                return this.storeJson(['store', 'test', '--json']);
             case 'forms.storeChecks': {
                 const checks = await this.model.brok.doctor(this.root);
                 return checks.filter((check) => /index|ann|store|vector|storage/i.test(check.name));
@@ -288,6 +292,24 @@ export class FormsController implements vscode.Disposable {
             default:
                 throw new Error(`unknown method ${method}`);
         }
+    }
+
+    /** What `brok store status|test --json` says (it asks the server), or what went wrong. Never a key: brok has none to say. */
+    private async storeJson(args: string[]): Promise<unknown> {
+        const result = await this.model.brok.run(this.root, args);
+        try {
+            return JSON.parse(result.stdout);
+        } catch {
+            throw new Error(
+                tidy((result.stderr || result.stdout).trim().split(/\r?\n/).filter(Boolean).pop() ?? '') || t('brok could not answer.'),
+            );
+        }
+    }
+
+    /** The server this machine connected the workspace to is not in brok.yml: the form reads it from the status brok gave. */
+    private withServer(config: unknown): unknown {
+        const server = serverValues(this.model.ready?.status);
+        return server && config && typeof config === 'object' ? { ...config, store_server: server } : config;
     }
 
     async list(): Promise<{ ready: boolean; cards: Card[] }> {
@@ -353,7 +375,12 @@ export class FormsController implements vscode.Disposable {
         const root = this.root;
         const descriptor = this.descriptor(id);
         const brok = this.model.brok;
-        const [config, schema] = await Promise.all([brok.config(root), this.schema(root)]);
+        // What the server section shows is what brok says now, not what it said when the page was last refreshed.
+        if (descriptor.id === 'search-store') {
+            await this.model.refresh();
+        }
+        const [rawConfig, schema] = await Promise.all([brok.config(root), this.schema(root)]);
+        const config = this.withServer(rawConfig);
         const load = await this.service(root).load(descriptor, config, schema);
         const ready = this.model.ready;
         // The words of the description, with the values this brok lists (and the store it was built with).
@@ -364,11 +391,19 @@ export class FormsController implements vscode.Disposable {
                 if (field.kind !== 'choice') {
                     return field;
                 }
-                const choices = choicesFor(field, schema).map((choice) =>
-                    descriptor.id === 'search-store' && choice.value === 'lancedb' && built && !built.includes('lancedb')
-                        ? { ...choice, disabled: t('This brok was built without LanceDB: it could not search the index.') }
-                        : choice,
-                );
+                const choices = choicesFor(field, schema).map((choice) => {
+                    if (descriptor.id !== 'search-store') {
+                        return choice;
+                    }
+                    if (choice.value === 'lancedb' && built && !built.includes('lancedb')) {
+                        return { ...choice, disabled: t('This brok was built without LanceDB: it could not search the index.') };
+                    }
+                    // A brok without `brok store` could not connect the server, whatever its schema says.
+                    if (choice.value === 'qdrant' && ready && ready.status.store === undefined) {
+                        return { ...choice, disabled: t('This brok has no vector server support: update brok.') };
+                    }
+                    return choice;
+                });
                 return { ...field, choices };
             }),
         };
@@ -396,7 +431,7 @@ export class FormsController implements vscode.Disposable {
     private async apply(id: string, values: Values, hash: string): Promise<unknown> {
         const root = this.root;
         const descriptor = this.descriptor(id);
-        const config = parseConfig((await this.model.brok.run(root, ['config', 'get', '--json'])).stdout);
+        const config = this.withServer(parseConfig((await this.model.brok.run(root, ['config', 'get', '--json'])).stdout));
         const result = await this.service(root).apply(descriptor, config, values, hash);
         if (!result.ok) {
             return result;

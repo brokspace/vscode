@@ -25,6 +25,7 @@ const t = (text: string, ...args: (string | number)[]): string => text.replace(/
 /** The schema the extension ships, with the keys of the brok that has index sync and the approximate index added. */
 const schema = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../schemas/brok.schema.json'), 'utf8'));
 Object.assign(schema.$defs.IndexConfig.properties, { ann: { type: 'string' }, ann_threshold: { type: 'integer' } });
+schema.$defs.StoreBackend.oneOf.push({ const: 'qdrant', type: 'string' });
 Object.assign(schema.$defs.RemoteStore.properties, {
     workspace: { type: ['string', 'null'] },
     session_token_env: { type: ['string', 'null'] },
@@ -313,7 +314,7 @@ describe('writing index sync', () => {
     });
 
     it('has writers by name', () => {
-        assert.deepEqual(Object.keys(writers).sort(), ['config', 'sync']);
+        assert.deepEqual(Object.keys(writers).sort(), ['config', 'search-store', 'sync']);
     });
 });
 
@@ -321,7 +322,7 @@ describe('what this brok knows', () => {
     it('finds keys, their values and free-form settings in the schema of brok', () => {
         assert.equal(schemaNode(schema, 'sync.remote.bucket').found, true);
         assert.equal(schemaNode(schema, 'sync.remote.nope').found, false);
-        assert.deepEqual(schemaNode(schema, 'index.store').values, ['auto', 'lancedb', 'arrow']);
+        assert.deepEqual(schemaNode(schema, 'index.store').values, ['auto', 'lancedb', 'arrow', 'qdrant']);
         assert.equal(schemaNode(schema, 'shards.brok-obsidian.settings.url').found, true, 'settings are free-form');
         assert.equal(schemaNode(schema, 'shards.brok-obsidian.enabled').found, true);
         assert.equal(schemaNode(schema, 'shards.brok-obsidian.nope').found, false);
@@ -351,27 +352,53 @@ describe('what this brok knows', () => {
         const old = JSON.parse(JSON.stringify(schema));
         delete old.$defs.IndexConfig.properties.ann;
         delete old.$defs.IndexConfig.properties.ann_threshold;
-        assert.deepEqual(unsupportedFields(searchStore(t), old, {}), ['ann', 'ann_threshold']);
-        assert.deepEqual(unsupportedFields(searchStore(t), schema, {}), []);
+        const withServer = { store_server: { url: '', api_key_env: '' } };
+        assert.deepEqual(unsupportedFields(searchStore(t), old, withServer), ['ann', 'ann_threshold']);
+        assert.deepEqual(unsupportedFields(searchStore(t), schema, withServer), []);
+        // A brok that does not report its vector server (it has no `brok store`) lacks those fields, whatever its schema says.
+        assert.deepEqual(unsupportedFields(searchStore(t), schema, {}), ['server_url', 'server_key_env']);
         const store = searchStore(t).fields.find((f) => f.id === 'store');
         assert.deepEqual(
             choicesFor(store as never, schema).map((c) => c.value),
-            ['auto', 'lancedb', 'arrow'],
+            ['auto', 'lancedb', 'arrow', 'qdrant'],
         );
         old.$defs.StoreBackend.oneOf = old.$defs.StoreBackend.oneOf.filter((v: { const: string }) => v.const !== 'lancedb');
         assert.deepEqual(
             choicesFor(store as never, old).map((c) => c.value),
-            ['auto', 'arrow'],
+            ['auto', 'arrow', 'qdrant'],
         );
     });
 
     it('checks the search store form', () => {
         const d = searchStore(t);
         assert.deepEqual(validate(d, { store: 'arrow', ann: 'auto', ann_threshold: 50000 }, t), []);
+        // The server is required for a vector server, and checked.
         assert.deepEqual(
             validate(d, { store: 'qdrant' }, t).map((p) => p.field),
-            ['store'],
+            ['server_url'],
         );
+        assert.deepEqual(validate(d, { store: 'qdrant', server_url: 'https://q.example.com:6333' }, t), []);
+        assert.deepEqual(validate(d, { store: 'qdrant', server_url: 'http://127.0.0.1:6333', server_key_env: 'QDRANT_KEY' }, t), []);
+        assert.deepEqual(validate(d, { store: 'qdrant', server_url: 'http://[::1]:6333' }, t), []);
+        for (const bad of [
+            'http://q.example.com',
+            'ftp://q',
+            'https://u:p@q.example.com',
+            'https://q.example.com/?api-key=1',
+            'q.example.com',
+        ]) {
+            assert.deepEqual(
+                validate(d, { store: 'qdrant', server_url: bad }, t).map((p) => p.field),
+                ['server_url'],
+                bad,
+            );
+        }
+        assert.deepEqual(
+            validate(d, { store: 'qdrant', server_url: 'https://q.example.com', server_key_env: 'abc-123-secret' }, t).map((p) => p.field),
+            ['server_key_env'],
+        );
+        // Not asked for while another store is chosen.
+        assert.deepEqual(validate(d, { store: 'arrow', server_url: 'nonsense' }, t), []);
         assert.deepEqual(
             validate(d, { store: 'auto', ann: 'auto', ann_threshold: 10 }, t).map((p) => p.field),
             ['ann_threshold'],

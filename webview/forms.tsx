@@ -1139,6 +1139,36 @@ function StoreWidget({ host, form }: { host: Host; form: LoadResult }): React.Re
     const store = form.store;
     const [checks, setChecks] = React.useState<{ status: string; name: string; detail: string; fix?: string }[] | undefined>();
     const [error, setError] = React.useState<string | undefined>();
+    const [health, setHealth] = React.useState<{ ok: boolean; text: string } | undefined>();
+    const server = store?.server;
+    // What identifies the server and its key: asked again when either changes.
+    const serverKey = server?.active ? `${server.url} ${server.keyVariable ?? ''}` : undefined;
+    // Asking the server takes a moment and a network: only when a server is in use, and when the page opens.
+    React.useEffect(() => {
+        if (!serverKey) {
+            setHealth(undefined);
+            return;
+        }
+        let current = true;
+        host.rpc<{ server?: { health?: { reachable: boolean; error?: string; version?: string; points?: number } } }>(
+            'forms.storeStatus',
+        ).then(
+            (answer) => {
+                const h = answer.server?.health;
+                if (current && h) {
+                    setHealth(
+                        h.reachable && !h.error
+                            ? { ok: true, text: h.version ? t('reachable (Qdrant {0})', h.version) : t('reachable') }
+                            : { ok: false, text: h.error ?? t('not reachable') },
+                    );
+                }
+            },
+            () => current && setHealth({ ok: false, text: t('brok could not check the server.') }),
+        );
+        return () => {
+            current = false;
+        };
+    }, [host, serverKey]);
     if (!store) {
         return null;
     }
@@ -1186,6 +1216,29 @@ function StoreWidget({ host, form }: { host: Host; form: LoadResult }): React.Re
                 </ul>
             )}
             <p className="bk-muted">{t('Built with: {0}', store.built.length ? store.built.join(', ') : t('the built-in store only'))}</p>
+            {server && (
+                <div className="bk-store-server">
+                    <p>
+                        <strong>{t('Vector server')}</strong> <span className="bk-muted">{server.url}</span>
+                        {server.keyVariable && <span className="bk-muted"> {t('(key in {0})', server.keyVariable)}</span>}
+                    </p>
+                    {!server.active && <p className="bk-muted">{t('Not used: the store is not set to the vector server.')}</p>}
+                    {server.active && (
+                        <p className="bk-muted">
+                            {t(
+                                '{0} vectors acknowledged by the server; {1}',
+                                server.pointsAcknowledged ?? 0,
+                                server.upToDate ? t('up to date') : t('searches use the local index until it is up to date'),
+                            )}
+                        </p>
+                    )}
+                    {health && (
+                        <p className={health.ok ? 'bk-muted' : 'bk-note bk-note-warning'}>
+                            <span className={codicon(health.ok ? 'check' : 'warning')} aria-hidden="true" /> {health.text}
+                        </p>
+                    )}
+                </div>
+            )}
             {store.hints.map((kind) => (
                 <p key={kind} className="bk-note bk-note-warning">
                     <span className={codicon('warning')} aria-hidden="true" /> {hint(kind)}
@@ -1204,6 +1257,20 @@ function StoreWidget({ host, form }: { host: Host; form: LoadResult }): React.Re
                 >
                     {t('Check the index')}
                 </button>
+                {server && (
+                    <button
+                        type="button"
+                        className="theia-button secondary bk-compact"
+                        onClick={() =>
+                            void host.rpc<typeof checks>('forms.storeTest').then(
+                                (list) => (setError(undefined), setChecks(list)),
+                                (caught: Error) => setError(caught.message),
+                            )
+                        }
+                    >
+                        {t('Test connection')}
+                    </button>
+                )}
                 <button type="button" className="theia-button secondary bk-compact" onClick={() => void host.rpc('forms.rebuild')}>
                     {t('Rebuild Index…')}
                 </button>
