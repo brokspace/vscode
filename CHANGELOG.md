@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The pull request template asks for `Closes #<issue-number>` and for an approved issue (`ready-for-agent`, `ready-for-human`, `help wanted` or `good first issue`) within [SCOPE.md](https://github.com/brokspace/brok/blob/main/SCOPE.md); see [Pull requests start with an issue](https://github.com/brokspace/.github/blob/main/CONTRIBUTING.md#pull-requests-start-with-an-issue).
+
 ### Added
 
 - **Integrations**: a view below Quick Skills (**Brokspace: Show Integrations**, also in an editor tab) with smart forms for **Obsidian** (a vault on this machine, or a remote vault mirrored by the `brok-obsidian` shard) and **Index sync** (S3, Cloudflare R2, MinIO or another S3-compatible endpoint). A form shows only the fields that apply, checks them as you type (and brok checks them again), and shows a diff of `brok.yml` and the brok commands before it writes. It writes through `brok config` and `brok setup sync`, keeps the comments and order of your file, refuses to overwrite a `brok.yml` changed outside the form, restores it when brok refuses a step, and offers **Undo**. Keys are never stored: credentials fields hold the name of an environment variable and say whether it is set in the editor, never its value, and a key pasted by mistake is refused. When a change needs approval, the extension shows what `brok trust` asks, word for word, and opens a terminal for the answer; it never approves. Index sync adds **Check status** and **Dry run push / pull**, with a real push or pull offered only after a dry run and after a confirmation, with progress and a cancel. A brok that lacks a field or `brok sync` is told so and the rest keeps working. English and Brazilian Portuguese ([#204](https://github.com/brokspace/vscode/issues/204)).
