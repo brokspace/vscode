@@ -47,6 +47,28 @@ export interface BrokStatus {
     memory?: { enabled: boolean; sessions: boolean; global: boolean; counts: Record<MemoryScope, number> };
     /** What works right now (brok 0.13 and newer). */
     readiness?: Readiness;
+    /** The chunk store and its vector server (a brok that has `brok store`). */
+    store?: StoreInfo;
+}
+
+/** `store` of `brok status --json`. Open: a newer brok may say more. */
+export interface StoreInfo {
+    /** `index.store`. */
+    setting: string;
+    /** The setting is `qdrant` and a server is connected: vectors are sent. */
+    active: boolean;
+    large_index?: boolean;
+    warning?: string | null;
+    /** The vector server this machine connected the workspace to; `null` when there is none. */
+    server?: {
+        kind: string;
+        url: string;
+        api_key_env?: string | null;
+        collection: string;
+        points_acknowledged?: number;
+        up_to_date?: boolean;
+        health?: { reachable: boolean; version?: string; collection_exists?: boolean; points?: number; error?: string };
+    } | null;
 }
 
 /**

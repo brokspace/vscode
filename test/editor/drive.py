@@ -2233,7 +2233,12 @@ def search_store(editor, ws, user, env):
           until(lambda: frame.locator(".bk-int-checks li").count() >= 1 or frame.locator(".bk-store [role=alert]").count(), 60),
           frame.locator("body").inner_text())
     # Changing the store: preview, then the warning about a rebuild, then the file.
-    frame.locator("#bk-f-store").get_by_role("radio", name=re.compile("Built-in")).check()
+    # Four stores are a list to pick from, not buttons (a brok without a vector server lists three).
+    pick = frame.locator("#bk-f-store")
+    if pick.evaluate("(e) => e.tagName") == "SELECT":
+        pick.select_option(label="Built-in")
+    else:
+        pick.get_by_role("radio", name=re.compile("Built-in")).check()
     frame.get_by_role("button", name="Review changes").click()
     check("the change is previewed with a diff", until(lambda: frame.locator(".bk-diff").count() == 1, 15), frame.locator("body").inner_text())
     check("and with a warning that the index is rebuilt by the next index run",
@@ -2251,9 +2256,140 @@ def search_store(editor, ws, user, env):
     # Where the approximate index is not part of this brok, it is not offered, and the rest still works.
     check("the form names no field that this brok lacks, or says it needs a newer brok",
           frame.locator("#bk-f-ann").count() == 1 or "newer brok" in frame.locator("body").inner_text())
+    vector_server(editor, ws, env)
     assistant = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=re.compile("^\\s*Assistant", re.I))
     if assistant.count():
         assistant.first.click()
+
+
+class VectorStandIn(BaseHTTPRequestHandler):
+    """A Qdrant that answers its health check, says nothing exists yet, and remembers what it was asked."""
+    asked = []
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.asked.append(f"GET {self.path}")
+        if self.path == "/healthz":
+            self.reply(200, {"text": "healthz check passed"})
+        elif self.path == "/":
+            self.reply(200, {"title": "qdrant - vector search engine", "version": "1.16.0"})
+        else:
+            self.reply(404, {"status": {"error": "Not found: collection doesn't exist"}})
+
+    def do_PUT(self):
+        self.asked.append(f"PUT {self.path}")
+        self.reply(200, {"result": True})
+
+    do_POST = do_PUT
+
+    def reply(self, status, body):
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def vector_server(editor, ws, env):
+    """A vector server in the search store form (brokspace/vscode#141, brokspace/brok#368).
+
+    The address and the name of the key variable are connected with `brok store connect`, never written to brok.yml; the
+    preview shows the commands and sends nothing; a missing key variable and an unreachable server are said in words. A
+    brok without `brok store` does not offer it.
+    """
+    page = editor.page
+    config = ws / ".brokspace/brok.yml"
+    original = config.read_text()
+    supported = subprocess.run(["brok", "store", "status", "--json"], cwd=ws, env=env, capture_output=True).returncode == 0
+    frame = editor.settings("Search and index")
+    if not frame.locator("#bk-f-store").count():
+        frame.get_by_text("Advanced: search store").first.click()
+    check("the store form is open", until(lambda: frame.locator("#bk-f-store").count() == 1, 15))
+    choice = frame.locator("#bk-f-store option", has_text="Vector server")
+    if not supported:
+        check("a brok without `brok store` does not offer a vector server", choice.count() == 0, frame.locator("#bk-f-store").inner_text())
+        return
+    VectorStandIn.asked = []
+    stand_in = ThreadingHTTPServer(("127.0.0.1", 0), VectorStandIn)
+    threading.Thread(target=stand_in.serve_forever, daemon=True).start()
+    address = f"http://127.0.0.1:{stand_in.server_port}"
+    try:
+        check("a vector server is offered", until(lambda: choice.count() == 1, 15), frame.locator("#bk-f-store").inner_text())
+        check("its address is not asked for before it is chosen", frame.locator("#bk-f-server_url").count() == 0)
+        frame.locator("#bk-f-store").select_option(label="Vector server (Qdrant)")
+        check("choosing it asks for the address and the key variable",
+              until(lambda: frame.locator("#bk-f-server_url").count() == 1 and frame.locator("#bk-f-server_key_env").count() == 1, 10))
+        text = frame.locator("body").inner_text()
+        check("and says what leaves the machine", "not anonymous" in text and "never file text" in text, text)
+        check("and that nothing is rebuilt", "rebuilds nothing" in text, text)
+        frame.locator("#bk-f-server_url").scroll_into_view_if_needed()
+        shot(page, "search-store-server")
+        review = frame.get_by_role("button", name="Review changes")
+        review.click()
+        check("an address is required", until(lambda: frame.locator("#bk-f-server_url[aria-invalid=true]").count() == 1, 10), frame.locator("body").inner_text())
+        frame.locator("#bk-f-server_url").fill("http://qdrant.example.com:6333")
+        review.click()
+        check("http to another machine is refused",
+              until(lambda: "Use https:// for a server on another machine" in frame.locator("body").inner_text(), 10))
+        frame.locator("#bk-f-server_url").fill(address)
+        frame.locator("#bk-f-server_key_env").fill("sk-live-0123456789abcdef")
+        review.click()
+        check("a key typed for the variable's name is refused",
+              until(lambda: frame.locator("#bk-f-server_key_env[aria-invalid=true]").count() == 1, 10))
+        check("and never repeated", "0123456789abcdef" not in frame.locator("body").inner_text())
+        frame.locator("#bk-f-server_key_env").fill("BROK_EDITOR_TEST_QDRANT_KEY")
+        review.click()
+        check("the change is previewed", until(lambda: frame.locator(".bk-preview").count() == 1, 15), frame.locator("body").inner_text())
+        preview = frame.locator(".bk-preview").text_content() or ""
+        check("with the connection and the setting as commands",
+              "brok store connect" in preview and "--api-key-env=BROK_EDITOR_TEST_QDRANT_KEY" in preview
+              and 'brok config set index.store "qdrant"' in preview, preview)
+        check("without a rebuild warning", "rebuilt by the next index run" not in preview, preview)
+        check("the preview wrote and sent nothing", config.read_text() == original and not VectorStandIn.asked, VectorStandIn.asked)
+        frame.locator(".bk-preview").scroll_into_view_if_needed()
+        shot(page, "search-store-server-preview")
+        frame.get_by_role("button", name="Save to brok.yml").click()
+        check("it is saved", until(lambda: frame.locator(".bk-applied").count() == 1, 30), frame.locator("body").inner_text())
+        written = config.read_text()
+        check("brok.yml holds the store and not the server", "store: qdrant" in written and address not in written
+              and "BROK_EDITOR_TEST_QDRANT_KEY" not in written, written)
+        status = json.loads(subprocess.run(["brok", "status", "--json"], cwd=ws, env=env, capture_output=True).stdout)
+        check("brok knows the server", status["store"]["server"]["url"] == address and status["store"]["active"] is True, status["store"])
+        check("the page says what is in use", until(lambda: "Vector server" in frame.locator(".bk-store").inner_text(), 20),
+              frame.locator("body").inner_text())
+        check("the key variable is named, never a key", "BROK_EDITOR_TEST_QDRANT_KEY" in frame.locator(".bk-store").inner_text())
+        frame.locator(".bk-store").scroll_into_view_if_needed()
+        frame.get_by_role("button", name="Test connection").click()
+        check("Test connection says the variable is not set in words",
+              until(lambda: "BROK_EDITOR_TEST_QDRANT_KEY is not set" in frame.locator(".bk-int-checks").inner_text(), 30),
+              frame.locator("body").inner_text())
+        shot(page, "search-store-server-test")
+        # Without a key variable the server answers: reachable, and still nothing is uploaded (no embeddings here).
+        frame.locator("#bk-f-server_key_env").fill("")
+        review.click()
+        check("the connection is previewed again without a key variable",
+              until(lambda: frame.locator(".bk-preview").count() == 1 and "--api-key-env" not in frame.locator(".bk-preview").inner_text(), 15),
+              frame.locator("body").inner_text())
+        frame.get_by_role("button", name="Save to brok.yml").click()
+        check("and saved", until(lambda: frame.locator(".bk-applied").count() == 1, 30), frame.locator("body").inner_text())
+        frame.locator(".bk-store").scroll_into_view_if_needed()
+        frame.get_by_role("button", name="Test connection").click()
+        check("Test connection says the server is reachable",
+              until(lambda: "reachable" in frame.locator(".bk-int-checks").inner_text() and "Qdrant 1.16.0" in frame.locator(".bk-int-checks").inner_text(), 30),
+              frame.locator("body").inner_text())
+        check("the page shows its health", until(lambda: "reachable" in frame.locator(".bk-store-server").inner_text(), 20),
+              frame.locator(".bk-store-server").inner_text())
+        check("the stand-in was asked its health and nothing was written to it",
+              any("/healthz" in line for line in VectorStandIn.asked) and not any(line.startswith(("PUT", "POST")) for line in VectorStandIn.asked),
+              VectorStandIn.asked)
+        shot(page, "search-store-server-reachable")
+    finally:
+        stand_in.shutdown()
+        subprocess.run(["brok", "store", "disconnect", "--yes"], cwd=ws, env=env, capture_output=True)
+        subprocess.run(["brok", "config", "set", "index.store", "auto"], cwd=ws, env=env, capture_output=True)
 
 
 def code_agents(editor, ws, user):

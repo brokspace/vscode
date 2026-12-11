@@ -3,7 +3,7 @@
 import * as assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { BrokStatus } from '../../src/core/protocol';
-import { type AnnStatus, EXACT_SEARCH_CHUNKS, storeStatus } from '../../src/core/search-store';
+import { type AnnStatus, EXACT_SEARCH_CHUNKS, serverValues, storeStatus } from '../../src/core/search-store';
 
 const part = (backend: string, chunks: number, ann?: Partial<AnnStatus>) => ({
     tier: 'workspace',
@@ -26,8 +26,41 @@ describe('the search store brok reports', () => {
     });
 
     it('is quiet for a brok that reports nothing about the stores, and for no index', () => {
-        assert.deepEqual(storeStatus(status([])), { built: [], parts: [], hints: [] });
+        assert.deepEqual(storeStatus(status([])), { built: [], serverSupported: false, server: undefined, parts: [], hints: [] });
         assert.deepEqual(storeStatus({} as BrokStatus).parts, []);
+    });
+
+    it('shows the vector server brok reports, without a key', () => {
+        const base = status([part('arrow', 10)]);
+        assert.equal(storeStatus(base).serverSupported, false);
+        const none = { ...base, store: { setting: 'auto', active: false, server: null } };
+        assert.deepEqual([storeStatus(none).serverSupported, storeStatus(none).server], [true, undefined]);
+        const server = {
+            kind: 'qdrant',
+            url: 'https://q.example.com',
+            api_key_env: 'QDRANT_KEY',
+            collection: 'brok_x',
+            points_acknowledged: 12,
+            up_to_date: true,
+            health: { reachable: false, error: 'cannot connect' },
+        };
+        const shown = storeStatus({ ...base, store: { setting: 'qdrant', active: true, server } }).server;
+        assert.deepEqual(shown, {
+            url: 'https://q.example.com',
+            keyVariable: 'QDRANT_KEY',
+            active: true,
+            pointsAcknowledged: 12,
+            upToDate: true,
+            health: 'down',
+            error: 'cannot connect',
+            version: undefined,
+        });
+        assert.equal(
+            storeStatus({ ...base, store: { setting: 'qdrant', active: true, server: { ...server, health: undefined } } }).server?.health,
+            'unchecked',
+        );
+        assert.deepEqual(serverValues({ ...base, store: { setting: 'auto', active: false, server: null } }), { url: '', api_key_env: '' });
+        assert.equal(serverValues(base), undefined);
     });
 
     it('warns about a large index searched exactly', () => {

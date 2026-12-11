@@ -372,9 +372,23 @@ export function searchStore(t: Translate): FormDescriptor {
         summary: t('Where the index is kept and how large indexes are searched.'),
         icon: 'database',
         area: 'settings',
-        writer: 'config',
+        writer: 'search-store',
         widgets: ['store-status'],
         notes: [
+            {
+                kind: 'warning',
+                when: { field: 'store', in: ['qdrant'] },
+                text: t(
+                    'The server receives the vector of each chunk with an opaque id and a partition tag, and the vector of each search: never file text, paths or symbols. This is not anonymous, since vectors can be partly turned back into text: use a server you would trust with your code.',
+                ),
+            },
+            {
+                kind: 'info',
+                when: { field: 'store', in: ['qdrant'] },
+                text: t(
+                    'The local index stays complete and is searched whenever the server cannot answer, so switching to or from a server rebuilds nothing. Changing the address starts a new collection and sends the vectors again; the old server keeps what it had.',
+                ),
+            },
             {
                 kind: 'info',
                 text: t(
@@ -402,7 +416,33 @@ export function searchStore(t: Translate): FormDescriptor {
                         help: t('Memory-mapped files, exact search, and an approximate index for large workspaces.'),
                     },
                     { value: 'lancedb', label: t('LanceDB'), help: t('Needs a brok built with LanceDB.') },
+                    {
+                        value: 'qdrant',
+                        label: t('Vector server (Qdrant)'),
+                        help: t('A search copy of the vectors on a server you run. Nothing is sent until its address is set below.'),
+                    },
                 ],
+            },
+            {
+                id: 'server_url',
+                key: 'store_server.url',
+                virtual: 'store-server',
+                kind: 'text',
+                format: 'server-url',
+                label: t('Server address'),
+                help: t('https://host:6333. http:// only for a server on this machine. Kept on this machine, not in brok.yml.'),
+                placeholder: 'https://qdrant.example.com:6333',
+                requiredWhen: { field: 'store', in: ['qdrant'] },
+                visibleWhen: { field: 'store', in: ['qdrant'] },
+            },
+            {
+                id: 'server_key_env',
+                key: 'store_server.api_key_env',
+                virtual: 'store-server',
+                kind: 'env',
+                label: t('Variable with the API key (optional)'),
+                help: t('The name of an environment variable, not the key itself.'),
+                visibleWhen: { field: 'store', in: ['qdrant'] },
             },
             {
                 id: 'ann',

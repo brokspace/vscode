@@ -69,8 +69,18 @@ function view(changed: Change[]): ChangeView[] {
     return changed.map((change) => ({ field: change.field.id, label: change.field.label, from: shown(change.from), to: shown(change.to) }));
 }
 
+/** Between the built-in store and a vector server nothing is rebuilt: the local index is complete either way. */
+function needsRebuild(change: Change): boolean {
+    if (!change.field.rebuild) {
+        return false;
+    }
+    const builtIn = (value: unknown): boolean => value === undefined || value === 'auto' || value === 'arrow';
+    const server = change.field.id === 'store' && (change.from === 'qdrant' || change.to === 'qdrant');
+    return !(server && (builtIn(change.from) || builtIn(change.to)));
+}
+
 function notesOf(changed: Change[]): Notes {
-    return { trust: changed.some((c) => c.field.needsTrust), rebuild: changed.some((c) => c.field.rebuild) };
+    return { trust: changed.some((c) => c.field.needsTrust), rebuild: changed.some(needsRebuild) };
 }
 
 /** Parses `brok config get --json`, or `undefined` when it is not JSON. */
@@ -139,6 +149,10 @@ export class FormService {
     ): Promise<{ ok: true; text: string } | { ok: false; problems: Problem[]; error: string }> {
         let copy = text;
         for (const step of steps) {
+            // Changes the user's settings, not brok.yml: shown, and run when the form is saved.
+            if (step.kind === 'user') {
+                continue;
+            }
             if (step.kind === 'yaml') {
                 try {
                     copy = step.value === undefined ? unsetIn(copy, step.path) : setIn(copy, step.path, step.value);
