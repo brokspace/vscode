@@ -2,7 +2,7 @@
   "name": "brokspace",
   "displayName": "Brokspace: Local AI Code Search & Memory",
   "description": "%description%",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "publisher": "brokspace",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -134,8 +134,24 @@
           "when": "!brokspace.noSecondarySidebar"
         },
         {
+          "type": "webview",
+          "id": "brokspace.usage",
+          "name": "%view.usage%",
+          "icon": "media/mark.svg",
+          "visibility": "collapsed",
+          "when": "!brokspace.noSecondarySidebar && brokspace.state == 'ready'"
+        },
+        {
           "id": "brokspace.skills",
           "name": "%view.skills%",
+          "icon": "media/mark.svg",
+          "visibility": "collapsed",
+          "when": "!brokspace.noSecondarySidebar"
+        },
+        {
+          "type": "webview",
+          "id": "brokspace.integrations",
+          "name": "%view.integrations%",
           "icon": "media/mark.svg",
           "visibility": "collapsed",
           "when": "!brokspace.noSecondarySidebar"
@@ -171,8 +187,24 @@
           "when": "brokspace.noSecondarySidebar"
         },
         {
+          "type": "webview",
+          "id": "brokspace.usage.fallback",
+          "name": "%view.usage%",
+          "icon": "media/mark.svg",
+          "visibility": "collapsed",
+          "when": "brokspace.noSecondarySidebar && brokspace.state == 'ready'"
+        },
+        {
           "id": "brokspace.skills.fallback",
           "name": "%view.skills%",
+          "icon": "media/mark.svg",
+          "visibility": "collapsed",
+          "when": "brokspace.noSecondarySidebar"
+        },
+        {
+          "type": "webview",
+          "id": "brokspace.integrations.fallback",
+          "name": "%view.integrations%",
           "icon": "media/mark.svg",
           "visibility": "collapsed",
           "when": "brokspace.noSecondarySidebar"
@@ -252,6 +284,17 @@
       }
     ],
     "commands": [
+      {
+        "command": "brokspace.openIntegrations",
+        "title": "%cmd.openIntegrations%",
+        "category": "Brokspace",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "brokspace.openIntegrationsInEditor",
+        "title": "%cmd.openIntegrationsInEditor%",
+        "category": "Brokspace"
+      },
       {
         "command": "brokspace.search",
         "title": "%cmd.search%",
@@ -568,6 +611,18 @@
         "command": "brokspace.installBrok",
         "title": "%cmd.installBrok%",
         "category": "Brokspace"
+      },
+      {
+        "command": "brokspace.openUsage",
+        "title": "%cmd.openUsage%",
+        "category": "Brokspace",
+        "icon": "$(graph)"
+      },
+      {
+        "command": "brokspace.usageSettings",
+        "title": "%cmd.usageSettings%",
+        "category": "Brokspace",
+        "icon": "$(settings-gear)"
       }
     ],
     "menus": {
@@ -610,6 +665,11 @@
         {
           "command": "brokspace.exportHandover",
           "when": "view =~ /^brokspace\\.members(\\.fallback)?$/",
+          "group": "navigation@1"
+        },
+        {
+          "command": "brokspace.usageSettings",
+          "when": "view =~ /^brokspace\\.usage(\\.fallback)?$/",
           "group": "navigation@1"
         }
       ],
@@ -722,6 +782,18 @@
         {
           "command": "brokspace.buildContextPack",
           "when": "brokspace.state == 'ready' && brokspace.knowledge.pack"
+        },
+        {
+          "command": "brokspace.openUsage",
+          "when": "brokspace.state == 'ready'"
+        },
+        {
+          "command": "brokspace.openIntegrations",
+          "when": "brokspace.state == 'ready'"
+        },
+        {
+          "command": "brokspace.openIntegrationsInEditor",
+          "when": "brokspace.state == 'ready'"
         }
       ]
     },
@@ -863,6 +935,61 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "%config.engineeringKnowledge%"
+        },
+        "brokspace.usage.statusBar": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%config.usageStatusBar%"
+        },
+        "brokspace.usage.prices": {
+          "type": "object",
+          "default": {},
+          "markdownDescription": "%config.usagePrices%",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "number",
+                "minimum": 0,
+                "description": "%config.usagePriceInput%"
+              },
+              "output": {
+                "type": "number",
+                "minimum": 0,
+                "description": "%config.usagePriceOutput%"
+              }
+            },
+            "required": [
+              "input",
+              "output"
+            ],
+            "additionalProperties": false
+          },
+          "examples": [
+            {
+              "my-provider/my-model": {
+                "input": 3,
+                "output": 15
+              }
+            }
+          ]
+        },
+        "brokspace.usage.currency": {
+          "type": "string",
+          "default": "USD",
+          "markdownDescription": "%config.usageCurrency%"
+        },
+        "brokspace.usage.dailyTokenLimit": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "markdownDescription": "%config.usageTokenLimit%"
+        },
+        "brokspace.usage.dailyCostLimit": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "markdownDescription": "%config.usageCostLimit%"
         }
       }
     }
@@ -880,7 +1007,7 @@
     "vscode:prepublish": "npm run build -- --production"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
+    "@biomejs/biome": "2.6.10",
     "@types/markdown-it": "^14.1.2",
     "@types/mocha": "^10.0.10",
     "@types/node": "^20.17.0",

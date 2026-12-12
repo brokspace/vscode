@@ -23,7 +23,10 @@ const STALE_MS = 10_000;
 export class BrokspaceModel implements vscode.Disposable {
     protected readonly onDidChangeEmitter = new vscode.EventEmitter<BrokspaceState>();
     readonly onDidChange = this.onDidChangeEmitter.event;
-    protected readonly disposables: vscode.Disposable[] = [this.onDidChangeEmitter];
+    /** An answer of brok ended (chat, a Quick Skill, a review): its usage is on record. */
+    protected readonly onDidAnswerEmitter = new vscode.EventEmitter<void>();
+    readonly onDidAnswer = this.onDidAnswerEmitter.event;
+    protected readonly disposables: vscode.Disposable[] = [this.onDidChangeEmitter, this.onDidAnswerEmitter];
 
     protected _state: BrokspaceState = { kind: 'loading' };
     protected _brok: Brok;
@@ -58,7 +61,9 @@ export class BrokspaceModel implements vscode.Disposable {
 
     protected createBrok(): Brok {
         const configured = vscode.workspace.getConfiguration('brokspace').get<string>('brokPath');
-        return new Brok(resolveBrok(configured, process.env, this.storageDir ? managedExecutable(this.storageDir) : undefined));
+        const brok = new Brok(resolveBrok(configured, process.env, this.storageDir ? managedExecutable(this.storageDir) : undefined));
+        brok.onAnswered = () => this.onDidAnswerEmitter.fire();
+        return brok;
     }
 
     /** Looks for brok again (after an install, or when `brokspace.brokPath` changed). */

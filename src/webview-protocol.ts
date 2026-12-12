@@ -15,6 +15,7 @@ import type { Progress, StepId } from './core/onboarding';
 import type { TaskDetail } from './core/progress';
 import type { BrokInfo, BrokStatus, BugInput, ExportEvent, Memory, ReviewReport, SourceRef } from './core/protocol';
 import type { RunRecord } from './core/runs';
+import type { UsageView } from './core/usage';
 
 export type BrokspaceState =
     | { kind: 'loading' }
@@ -44,7 +45,7 @@ export type McpStatus =
     /** The folder is not ready for brok yet. */
     | 'waiting';
 
-export type Page = 'settings' | 'chat' | 'workspace' | 'agents';
+export type Page = 'settings' | 'chat' | 'workspace' | 'agents' | 'usage' | 'integrations';
 
 export type SettingsSection = 'overview' | 'model' | 'search' | 'memory' | 'links' | 'agents' | 'brokagents' | 'diagnostics' | 'report';
 
@@ -125,6 +126,8 @@ export interface ChatTurn {
     model?: string;
     /** The provider that did not answer, when a fallback answered. */
     fallbackFrom?: string;
+    /** Tokens the provider reported for this answer; absent when it reported none (an agent CLI never does). */
+    usage?: { input: number; output: number };
     /** Answered from the local index (no LLM). */
     local?: boolean;
     done?: boolean;
@@ -163,6 +166,8 @@ export interface AgentsView {
 
 export type HostMessage =
     | { type: 'agents/state'; view: AgentsView }
+    /** The token usage the Usage view draws. */
+    | { type: 'usage/state'; view: UsageView }
     /** The named runs, for the Assistant: the strip above the message box and the runs in the conversation. */
     | { type: 'assistant/agents'; agents: AssistantAgents }
     /** Select this run (when given) and, with `form`, open the New agent form. */
@@ -171,6 +176,12 @@ export type HostMessage =
     | { type: 'memories'; memories: Memory[]; loaded: boolean; error?: string; review?: ReviewReport; reviewError?: string }
     | { type: 'knowledge/state'; knowledge: KnowledgeState }
     | { type: 'rpc'; id: number; result?: unknown; error?: string }
+    /** A line of what `brok sync push` or `pull` reports while it runs. */
+    | { type: 'forms/progress'; line: string }
+    /** brok.yml or brok changed: a form that is open reads it again. */
+    | { type: 'forms/changed' }
+    /** A command asked for this integration: the page opens its form. */
+    | { type: 'forms/open'; id: string }
     | { type: 'show'; section: SettingsSection; options: ShowOptions }
     /** A line of `brok skill export --json`, while the settings page exports. */
     | { type: 'agents/export'; event: ExportEvent }
@@ -196,6 +207,9 @@ export type HostMessage =
 
 export type WebviewMessage =
     | { type: 'ready' }
+    /** The Usage view: its period (7 or 30 days), and a refresh. */
+    | { type: 'usage/period'; days: number }
+    | { type: 'usage/refresh' }
     /** The side bar view gained or lost the keyboard focus. */
     | { type: 'focus'; focused: boolean }
     | { type: 'rpc'; id: number; method: string; params?: unknown[] }

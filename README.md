@@ -141,12 +141,87 @@ A **shard** is an add-on, and some bring Quick Skills. For example, install
 no files. Installed shards are in the **Shard Hub** tab, which can also install
 one from a folder (the online catalog is not open yet).
 
+### Integrations
+
+The **Integrations** view (below Quick Skills; **Brokspace: Show Integrations**, or
+**Open Integrations in an Editor Tab**) connects Brokspace to other tools with forms
+instead of YAML. Each form shows only the fields that apply, checks them as you
+type, and shows exactly what will change in `brok.yml` before anything is written.
+
+- **Obsidian vault**: a vault on this machine (or the folder a sync client keeps
+  here) as one more place to remember. **Check the vault** says whether the folder
+  exists, is an Obsidian vault and can be written.
+- **Obsidian on another machine**: the `brok-obsidian` shard mirrors a remote vault
+  into a read-only folder here. The form sets its address, certificate and
+  exclusions; it says when the shard is not installed.
+- **Index sync**: share the index through S3, Cloudflare R2 or MinIO that you control,
+  with **Check status** and **Dry run push** / **Dry run pull**. A real push or pull
+  asks first and is only offered after a dry run.
+
+How it keeps your files safe:
+
+- **Keys are never stored.** A credentials field holds the _name_ of an environment
+  variable (`AWS_ACCESS_KEY_ID`), and says whether it is set in the editor's
+  environment, never its value. Something that looks like a key is refused.
+- **Your `brok.yml` stays yours.** Comments and order are kept, a change made outside
+  the form is noticed and never overwritten, and **Undo** puts the previous file back.
+- **brok has the last word.** The form writes through `brok config` and `brok setup sync`,
+  so brok validates it. When a change needs your approval (`brok trust`), the extension
+  shows brok's own text and offers a terminal; it never approves for you.
+- **Older brok works.** A form whose fields the installed brok does not know says so
+  and keeps the rest; push and pull need a brok that has `brok sync`.
+
+AI models, coding agents and linked workspaces stay in **Settings**.
+
+### Search store
+
+**Settings > Search and index > Advanced: search store** (folded until you open it)
+shows where the index of each folder is kept (`index.store`) and whether the
+approximate vector index of large workspaces is in use, from `brok status`. It warns
+when a large index is searched exactly and when part of it was made with LanceDB.
+Change the store, the approximate index (`index.ann`) or its size threshold with the
+same form as the integrations: a preview of `brok.yml`, an undo, and brok has the last
+word. A change that needs a rebuild says so and offers **Rebuild Index…**; nothing
+starts until you confirm. **Check the index** shows the index checks of `brok doctor`.
+With a brok that has `brok store` (newer than 0.27), **Vector server (Qdrant)** is also offered: the
+address of a server you run and the **name** of the environment variable that holds its key.
+They are connected with `brok store connect` and kept in your user settings of brok, never in
+`brok.yml`. The preview shows the commands and sends nothing; the server receives vectors and
+opaque ids only, never file text or paths, and it is not anonymous. **Test connection** runs the
+check of `brok doctor`, and the section shows the server, how many vectors it acknowledged and
+whether it is reachable. The local index stays complete and is searched whenever the server
+cannot answer, so switching to a server rebuilds nothing. With an older brok the choice is not
+offered.
+
 ### Brok Agents
 
 Long task? `/agent summarize how sessions are checked` runs it in the background,
 and `/agent +code-review check the staged changes` follows a Quick Skill first.
 Watch, pause or stop them from the strip above the message box or with
 **Brokspace: Open Brok Agents**. They answer; they do not edit your files.
+
+### Token usage
+
+Using a paid model? The **Token Usage** view (below Brok Agents; **Brokspace: Show
+Token Usage**) and a small status bar item show the tokens your models used today
+and in this session, a chart of the last 7 or 30 days, and each model's share, as
+answers happen, also the ones you start from a terminal or a coding agent. The chat
+shows the tokens of each answer next to the model's name.
+
+- **Only what providers report.** Agent CLIs (Claude Code, Codex and the like) report
+  no tokens, so they show "tokens not reported", never zero.
+- **Cost only with your prices.** Brokspace has no price list. Add the price per
+  million tokens of a model in `brokspace.usage.prices` and the view shows a cost,
+  marked as an estimate (`~$4.80`); a model without a price shows tokens only.
+- **Limits are off.** Set `brokspace.usage.dailyTokenLimit` or `dailyCostLimit` to get
+  one warning a day when you reach it; nothing is ever blocked.
+- **Local.** Counts only (never a question or an answer) come from `brok usage`
+  and stay on your machine. Needs a brok that has `brok usage`; an older one is
+  told to update.
+
+```jsonc
+"brokspace.usage.prices": { "my-provider/my-model": { "input": 3, "output": 15 } }
+```
 
 ### Your coding agents and Copilot Chat
 
@@ -177,7 +252,7 @@ and **Brokspace: Open the Assistant in the Editor** opens the chat in a tab.
 
 ## Privacy
 
-- **Stays on your machine:** the index, the memories, the chat history and search.
+- **Stays on your machine:** the index, the memories, the chat history, search and the token counts of Token Usage.
 - **Goes to your model:** when you ask, review, write a commit message or run a
   Quick Skill, shard or agent, brok sends your request, the code it found, recent
   turns and what you attached to the provider **you** chose. A local model keeps
@@ -199,17 +274,22 @@ Models, memory and linked workspaces are set in the Brokspace **Settings** tab
 (`Ctrl+Alt+,`). They are saved in `.brokspace/brok.yml`, so the command line and
 your agents share them. These are the editor's own settings:
 
-| Setting                                  | Default    | What it does                                                                 |
-| ---------------------------------------- | ---------- | ---------------------------------------------------------------------------- |
-| `brokspace.brokPath`                     | `""`       | Where `brok` is. Empty: found automatically.                                 |
-| `brokspace.chat.sendWith`                | `enter`    | Whether Enter or Ctrl+Enter sends.                                           |
-| `brokspace.chat.saveSessions`            | `true`     | Save chats as memories.                                                      |
-| `brokspace.mcp.enabled`                  | `true`     | Give the editor's AI Brokspace search and memory.                            |
-| `brokspace.statusBar.enabled`            | `true`     | Show Brokspace in the status bar.                                            |
-| `brokspace.notifications.steps`          | `failures` | Which Brok Agents events notify you.                                         |
-| `brokspace.agents.provider`              | `""`       | The model new Brok Agents use. Empty: the default model.                     |
-| `brokspace.engineeringKnowledge.enabled` | `true`     | Show Engineering Knowledge.                                                  |
-| `brokspace.updates.check`                | `false`    | Look once a day for a newer version (for installs from a `.vsix` file only). |
+| Setting                                  | Default    | What it does                                                                     |
+| ---------------------------------------- | ---------- | -------------------------------------------------------------------------------- |
+| `brokspace.brokPath`                     | `""`       | Where `brok` is. Empty: found automatically.                                     |
+| `brokspace.chat.sendWith`                | `enter`    | Whether Enter or Ctrl+Enter sends.                                               |
+| `brokspace.chat.saveSessions`            | `true`     | Save chats as memories.                                                          |
+| `brokspace.mcp.enabled`                  | `true`     | Give the editor's AI Brokspace search and memory.                                |
+| `brokspace.statusBar.enabled`            | `true`     | Show Brokspace in the status bar.                                                |
+| `brokspace.notifications.steps`          | `failures` | Which Brok Agents events notify you.                                             |
+| `brokspace.agents.provider`              | `""`       | The model new Brok Agents use. Empty: the default model.                         |
+| `brokspace.engineeringKnowledge.enabled` | `true`     | Show Engineering Knowledge.                                                      |
+| `brokspace.usage.statusBar`              | `true`     | Show today's tokens in the status bar once a model reported some.                |
+| `brokspace.usage.prices`                 | `{}`       | Price per million tokens of your models, to estimate a cost. No built-in prices. |
+| `brokspace.usage.currency`               | `USD`      | The currency of those prices, for writing estimates.                             |
+| `brokspace.usage.dailyTokenLimit`        | `0`        | Warn once a day at this many tokens. 0: never.                                   |
+| `brokspace.usage.dailyCostLimit`         | `0`        | Warn once a day at this estimated cost. 0: never.                                |
+| `brokspace.updates.check`                | `false`    | Look once a day for a newer version (for installs from a `.vsix` file only).     |
 
 ## If something does not work
 

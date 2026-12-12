@@ -47,6 +47,7 @@ import type {
 import { skillBody, WATCH_TOPICS } from './runs';
 import { planShardModel, type ShardModelPick } from './shard-models';
 import { type ImportScan, importArgs } from './skills';
+import { isUsageReport, type UsageReport } from './usage';
 
 const EXE = process.platform === 'win32' ? 'brok.exe' : 'brok';
 /** Output larger than this is cut (search results with whole chunks can be big). */
@@ -132,6 +133,9 @@ export function writeHistory(history: ConversationTurn[], tmp: string = os.tmpdi
 export class Brok {
     protected readonly answers = new Map<string, ChildProcess>();
     private exports = 0;
+
+    /** Called when an answer ended, with or without an error: usage is worth reading again. */
+    onAnswered: (() => void) | undefined;
 
     constructor(readonly executable: string) {}
 
@@ -312,6 +316,40 @@ export class Brok {
 
     config(root: string): Promise<BrokConfig> {
         return this.json<BrokConfig>(root, ['config', 'get', '--json']);
+    }
+
+    /** Where brok.yml is, as this brok says. */
+    async configFile(root: string): Promise<string | undefined> {
+        try {
+            return (await this.exec(root, ['config', 'path'])).stdout.trim() || undefined;
+        } catch {
+            return undefined;
+        }
+    }
+
+    /** brok's own JSON Schema of brok.yml, or `undefined` for a brok that has none (it then offers what it already has). */
+    async configSchema(root: string): Promise<unknown> {
+        try {
+            return await this.json<unknown>(root, ['config', 'schema']);
+        } catch (error) {
+            if (/unrecognized subcommand/.test(message(error))) {
+                return undefined;
+            }
+            throw error;
+        }
+    }
+
+    /** Whether this brok has the command, asked of its own help: `false` only for "unrecognized subcommand". */
+    async hasCommand(root: string, ...command: string[]): Promise<boolean> {
+        try {
+            await this.exec(root, [...command, '--help'], undefined, undefined, VERSION_TIMEOUT_MS);
+            return true;
+        } catch (error) {
+            if (/unrecognized subcommand/.test(message(error))) {
+                return false;
+            }
+            throw error;
+        }
     }
 
     /** Whether this brok accepts `llm.roles` `shard:<name>`, as its own schema says. */
@@ -529,6 +567,22 @@ export class Brok {
         return this.json<DoctorCheck[]>(root || os.homedir(), ['doctor', '--json']);
     }
 
+    /**
+     * `brok usage --json` (brok 0.27 and newer): tokens the providers reported. `since` is an RFC 3339 moment (a session),
+     * `utcOffset` the minutes east of UTC for the per-day totals. Rejects with brok's "unrecognized subcommand" on an older brok.
+     */
+    async usage(root: string, days: number, since: string | undefined, utcOffset: number): Promise<UsageReport> {
+        const args = ['usage', '--json', `--days=${Math.max(1, Math.round(days))}`, `--utc-offset=${Math.round(utcOffset)}`];
+        if (since) {
+            args.push(`--since=${since}`);
+        }
+        const report = await this.json<unknown>(root, args);
+        if (!isUsageReport(report)) {
+            throw new Error('unsupported brok usage format');
+        }
+        return report;
+    }
+
     stats(root: string, days: number): Promise<StatsSummary> {
         return this.json<StatsSummary>(root, ['stats', '--json', `--days=${Math.max(1, Math.round(days))}`]);
     }
@@ -609,8 +663,8 @@ export class Brok {
             if (event?.type === 'chunk' && event.text) {
                 onChunk(event.text);
             } else if (event?.type === 'done') {
-                const { provider, model, fallback_from: fallbackFrom, sources } = event;
-                done = { provider, model, fallbackFrom, sources: sources ?? [] };
+                const { provider, model, fallback_from: fallbackFrom, sources, usage } = event;
+                done = { provider, model, fallbackFrom, sources: sources ?? [], usage: tokenUsage(usage) };
             }
         });
         try {
@@ -628,6 +682,7 @@ export class Brok {
         } finally {
             this.answers.delete(id);
             history?.remove();
+            this.onAnswered?.();
         }
     }
 
@@ -683,12 +738,18 @@ export class Brok {
     }
 
     /** Any other command; never throws, the exit code says how it went. `onLine` follows its output. */
-    run(root: string, args: string[], signal?: AbortSignal, onLine?: (line: string) => void): Promise<CommandResult> {
+    run(
+        root: string,
+        args: string[],
+        signal?: AbortSignal,
+        onLine?: (line: string) => void,
+        extraEnv?: NodeJS.ProcessEnv,
+    ): Promise<CommandResult> {
         return new Promise((resolve) => {
             const child = execFile(
                 this.executable,
                 args,
-                { cwd: root, env: env(), maxBuffer: MAX_BUFFER, windowsHide: true, signal },
+                { cwd: root, env: { ...env(), ...extraEnv }, maxBuffer: MAX_BUFFER, windowsHide: true, signal },
                 (error, stdout, stderr) => {
                     const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
                     resolve({ code, stdout, stderr: stderr || (error && !stdout ? error.message : '') });
@@ -783,7 +844,14 @@ function env(): NodeJS.ProcessEnv {
     return { ...rest, NO_COLOR: '1', CLICOLOR: '0', TERM: 'dumb' };
 }
 
-type AnswerEvent = { type?: string; text?: string; fallback_from?: string } & Partial<AnswerDone>;
+type AnswerEvent = { type?: string; text?: string; fallback_from?: string; usage?: unknown } & Partial<Omit<AnswerDone, 'usage'>>;
+
+/** The counts of a `done` event's `usage`, when brok sent them (the provider reported them): never a guess. */
+export function tokenUsage(raw: unknown): { input: number; output: number } | undefined {
+    const { input_tokens: input, output_tokens: output } = (raw ?? {}) as Record<string, unknown>;
+    const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined);
+    return count(input) === undefined && count(output) === undefined ? undefined : { input: count(input) ?? 0, output: count(output) ?? 0 };
+}
 
 /** One line of `brok ask --json`; `undefined` for anything else (a stray line, an older brok). */
 export function parseEvent(line: string): AnswerEvent | undefined {

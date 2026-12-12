@@ -67,6 +67,8 @@ RICH = ("Sessions are checked in `src/auth`, " + "then refreshed and logged for 
         "| file | function | role | calls | notes |\n|---|---|---|---|---|\n"
         "| src/auth.py | check_session | validates the session cookie | 12 | " + "kept for compatibility " * 4 + "|\n")
 answer = [ANSWER]
+# Whether the stand-in model reports the tokens of an answer, as providers do at the end of a stream (#203).
+report_usage = [False]
 # Seconds the stand-in model takes to answer, so that agents can be seen running, queued and paused (#151).
 delay = [0.0]
 FAIL_ON = "FAIL-ON-PURPOSE"
@@ -121,7 +123,11 @@ class Model(BaseHTTPRequestHandler):
             self.reply(json.dumps({"error": {"message": "the model refused"}}), "application/json", 500)
             return
         chunk = json.dumps({"choices": [{"delta": {"content": answer[0]}}]})
-        self.reply(f"data: {chunk}\n\ndata: [DONE]\n\n", "text/event-stream")
+        # The last chunk of a stream that asked for usage (`stream_options.include_usage`) carries the counts.
+        last = ""
+        if report_usage[0]:
+            last = "data: " + json.dumps({"choices": [], "usage": {"prompt_tokens": 1200, "completion_tokens": 80}}) + "\n\n"
+        self.reply(f"data: {chunk}\n\n{last}data: [DONE]\n\n", "text/event-stream")
 
     def reply(self, body, kind, status=200):
         data = body.encode()
@@ -1458,6 +1464,16 @@ def real_size(page):
             page.set_viewport_size(drawn)
 
 
+def fold_other_views(page):
+    """Folds the views under the Assistant: it gets the height of the side bar, as a person narrowing it would give it."""
+    others = page.locator('.pane-header[aria-expanded="true"]:visible').filter(has_not_text=re.compile("^\\s*Assistant", re.I))
+    for _ in range(8):
+        if not others.count():
+            break
+        others.first.click()
+        time.sleep(0.3)
+
+
 def in_real_size(editor, phase, *args):
     with real_size(editor.page):
         phase(editor, *args)
@@ -1568,6 +1584,7 @@ def levels(editor, ws, env):
     check("`brok level set` in a terminal shows in the selector", until(lambda: pill_text() == "Guided", 15), pill_text())
 
     # A narrow side bar keeps the selector, the model and no sideways scroll.
+    fold_other_views(page)
     editor.resize(170)
     frame = editor.chat()
     time.sleep(1)
@@ -1900,6 +1917,479 @@ def quick_skills(editor, user):
                   title.evaluate("(e) => e.scrollWidth <= e.clientWidth + 1"))
     settings.write_text(json.dumps(base))
     editor.resize(320)
+
+
+def usage_frame(editor):
+    """The webview of the Token Usage view that can be seen."""
+    for frame in editor.page.frames:
+        try:
+            body = frame.locator(".bk-usage")
+            if frame != editor.page.main_frame and body.count() and body.first.is_visible():
+                return frame
+        except Exception:
+            pass
+    return None
+
+
+def token_usage(editor, ws, user, env):
+    """Live token usage: status bar item, the Usage view, the chat footer, prices and a limit (brokspace/vscode#203).
+
+    With a brok that has no `brok usage` (the one CI downloads until the next release) the view says so and nothing else shows.
+    """
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    has = subprocess.run(["brok", "usage", "--help"], cwd=ws, env=env, capture_output=True).returncode == 0
+    page.keyboard.press("Escape")
+    editor.view("Token Usage")
+    header = page.locator('.pane-header:visible', has_text=re.compile("Token Usage", re.I))
+    check("the Token Usage view is in the side bar", until(lambda: header.count(), 10))
+    frame = until(lambda: usage_frame(editor), 15)
+    check("the Token Usage view draws", bool(frame))
+    if not frame:
+        return
+    if not has:
+        check("an older brok is told to update, nothing breaks",
+              until(lambda: "does not report token usage" in frame.locator("body").inner_text(), 15))
+        check("no usage item is in the status bar", page.locator("#status\\.brokspace\\.usage, .statusbar-item", has_text="tokens").count() == 0)
+        shot(page, "usage-unsupported")
+        return
+    # Earlier phases may have asked questions: with none on record the view says so, otherwise it shows totals.
+    check("the view says what is recorded", until(lambda: re.search("Nothing yet|This session", frame.locator("body").inner_text()), 15))
+    report_usage[0] = True
+    answer[0] = ANSWER
+    chat = editor.open_chat()
+    editor.action("New session").click()
+    time.sleep(1)
+    turn = say(editor, "Where are sessions checked?")
+    foot = turn.locator(".bk-turn-foot").inner_text()
+    check("the answer shows the tokens the provider reported", "1.2k in · 80 out" in foot, foot)
+    editor.view("Token Usage")
+    frame = until(lambda: usage_frame(editor), 15)
+    check("today's tokens show within seconds, in the view", until(lambda: "1.3k tokens" in frame.locator(".bk-usage-totals").inner_text(), 20),
+          frame.locator("body").inner_text())
+    check("the status bar item shows today's tokens", until(lambda: page.locator(".statusbar", has_text="1.3k").count(), 20))
+    text = frame.locator("body").inner_text()
+    check("the view has the session, the chart and the model", "This session" in text and frame.locator("svg.bk-usage-svg").count() == 1
+          and "qwen2.5-coder:7b" in text, text)
+    check("no price, no cost", "$" not in text, text)
+    check("the chart has a name and a table for screen readers",
+          bool(frame.locator("svg.bk-usage-svg").get_attribute("aria-label")) and frame.locator(".bk-sr-only table tbody tr").count() == 7)
+    # A price turns on a cost, marked as an estimate.
+    settings.write_text(json.dumps({**base, "brokspace.usage.prices": {"qwen2.5-coder:7b": {"input": 3000, "output": 15000}}}))
+    check("a price shows an estimated cost", until(lambda: "~$4.80" in frame.locator("body").inner_text(), 20), frame.locator("body").inner_text())
+    # A limit warns once.
+    settings.write_text(json.dumps({**base, "brokspace.usage.dailyTokenLimit": 1000}))
+    check("a limit that was reached is said once in the view", until(lambda: "reached your limit" in frame.locator("body").inner_text(), 20))
+    check("and in a notification",
+          until(lambda: page.locator(".notifications-toasts", has_text="reaches the limit").count(), 15))
+    # The Assistant takes the height of the side bar: fold it, so that the whole usage view can be seen.
+    assistant = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=re.compile("^\\s*Assistant", re.I))
+    if assistant.count():
+        assistant.first.click()
+    for theme in ("Default Dark Modern", "Default Light Modern", "Default High Contrast"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme,
+                                        "brokspace.usage.prices": {"qwen2.5-coder:7b": {"input": 3000, "output": 15000}}}))
+        time.sleep(2)
+        tone = theme.split()[1].lower()
+        for width in (170, 520):
+            editor.resize(width)
+            editor.view("Token Usage")
+            frame = until(lambda: usage_frame(editor), 15)
+            time.sleep(1.5)
+            shot(page, f"usage-{tone}-{width}")
+            over = frame.evaluate(OVERFLOW)
+            sideways = frame.evaluate("() => [document.scrollingElement.scrollWidth, innerWidth, document.getElementById('root').scrollWidth, document.getElementById('root').clientWidth]")
+            check(f"the usage view scrolls no sideways at {width}px ({theme})", not over and sideways[0] <= sideways[1] + 1 and sideways[2] <= sideways[3] + 1, (over, sideways))
+            cut = frame.locator(".bk-usage *").evaluate_all(
+                "(all) => all.filter((e) => !e.closest('svg, .bk-sr-only') && e.getBoundingClientRect().right > innerWidth + 1).length")
+            check(f"nothing in the usage view is cut at {width}px ({theme})", cut == 0, cut)
+    report_usage[0] = False
+    settings.write_text(json.dumps(base))
+    folded = page.locator('.pane-header[aria-expanded="false"]:visible', has_text=re.compile("^\\s*Assistant", re.I))
+    if folded.count():
+        folded.first.click()
+    editor.resize(320)
+
+
+def integrations_frame(editor):
+    """The webview of the Integrations view (or tab) that can be seen."""
+    for frame in editor.page.frames:
+        try:
+            body = frame.locator(".bk-integrations")
+            if frame != editor.page.main_frame and body.count() and body.first.is_visible():
+                return frame
+        except Exception:
+            pass
+    return None
+
+
+def integrations(editor, ws, user, env):
+    """Integrations under Quick Skills: schema-driven forms for Obsidian and index sync (brokspace/vscode#204).
+
+    Forms write through `brok config set` and `brok setup sync`, show a diff first, keep comments, never take a key,
+    refuse to overwrite a brok.yml changed elsewhere, and undo. With a brok that has no `brok sync` the sync form
+    still saves its settings and says the buttons need a newer brok.
+    """
+    page = editor.page
+    config = ws / ".brokspace/brok.yml"
+    original = config.read_text()
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    has_sync = subprocess.run(["brok", "sync", "--help"], cwd=ws, env=env, capture_output=True).returncode == 0
+    vault = ws.parent / "vault"
+    (vault / ".obsidian").mkdir(parents=True, exist_ok=True)
+    page.keyboard.press("Escape")
+    editor.view("Integrations")
+    header = page.locator(".pane-header:visible", has_text=re.compile("Integrations", re.I))
+    check("the Integrations view is in the side bar", until(lambda: header.count(), 10))
+    # The Assistant takes the height of the side bar: fold it.
+    assistant = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=re.compile("^\\s*Assistant", re.I))
+    if assistant.count():
+        assistant.first.click()
+    frame = until(lambda: integrations_frame(editor), 15)
+    check("the Integrations view draws", bool(frame))
+    if not frame:
+        return
+
+    def cards():
+        return frame.locator(".bk-int-card")
+
+    check("it lists Obsidian, Obsidian on another machine and index sync", until(lambda: cards().count() == 3, 15),
+          frame.locator("body").inner_text())
+    text = frame.locator("body").inner_text()
+    check("it points to Settings for models, code agents and linked workspaces", "AI Models, code agents and linked workspaces" in text, text)
+    shot(page, "integrations-list")
+
+    # ---- Obsidian: a local vault.
+    cards().filter(has_text="Obsidian vault").click()
+    form = frame.locator("form.bk-form")
+    check("the Obsidian form opens", until(lambda: form.count() == 1, 10))
+    check("a field is named by a visible label", frame.locator("label[for='bk-f-vault']").count() == 1)
+    review = frame.get_by_role("button", name="Review changes")
+    check("nothing to review before an edit", review.is_disabled())
+    frame.locator("#bk-f-vault").fill(str(vault))
+    frame.get_by_role("button", name="Check the vault").click()
+    check("checking the vault finds .obsidian", until(lambda: "is an Obsidian vault" in frame.locator("body").inner_text(), 15),
+          frame.locator("body").inner_text())
+    review.click()
+    diff = frame.locator(".bk-diff")
+    check("the change is shown as a diff before it is written", until(lambda: diff.count() == 1, 15), frame.locator("body").inner_text())
+    check("the diff adds the vault and removes nothing", "+ " in diff.inner_text() and "vault:" in diff.inner_text() and "\n- " not in diff.inner_text(), diff.inner_text())
+    frame.locator(".bk-preview summary").click()
+    check("the commands that will run are listed", "brok config set memory.obsidian.vault" in frame.locator(".bk-preview .bk-commands").inner_text())
+    check("brok.yml is not written by a preview", config.read_text() == original)
+    frame.locator(".bk-preview").scroll_into_view_if_needed()
+    shot(page, "integrations-obsidian-preview")
+    frame.get_by_role("button", name="Save to brok.yml").click()
+    saved = frame.locator(".bk-applied")
+    check("the change is saved", until(lambda: saved.count() == 1, 20), frame.locator("body").inner_text())
+    written = config.read_text()
+    check("brok.yml has the vault", str(vault) in written, written)
+    comments = [line for line in original.splitlines() if line.lstrip().startswith("#")]
+    check("the comments of brok.yml are kept", all(line in written for line in comments))
+    trust = frame.locator(".bk-trust")
+    check("brok's own approval text is shown, as brok prints it", until(lambda: "read and write notes in" in trust.inner_text(), 15) if trust.count() else False,
+          frame.locator("body").inner_text())
+    check("and it is not approved for you", subprocess.run(["brok", "trust"], cwd=ws, env=env, capture_output=True, stdin=subprocess.DEVNULL).returncode != 0)
+    trust.scroll_into_view_if_needed()
+    shot(page, "integrations-obsidian-trust")
+    saved.scroll_into_view_if_needed()
+    shot(page, "integrations-obsidian-saved")
+    frame.get_by_role("button", name="Undo").first.click()
+    check("undo brings back the file as it was", until(lambda: config.read_text() == original, 15))
+
+    # ---- A brok.yml edited elsewhere is not overwritten.
+    frame.locator("#bk-f-vault").fill(str(vault))
+    config.write_text(original + "# written in another editor\n")
+    banner = frame.locator(".bk-banner", has_text="changed outside this form")
+    check("a brok.yml changed outside the form is noticed", until(lambda: banner.count(), 15), frame.locator("body").inner_text())
+    check("and the form will not save over it", frame.get_by_role("button", name="Review changes").is_disabled())
+    check("the file is untouched", config.read_text() == original + "# written in another editor\n")
+    config.write_text(original)
+    frame.get_by_role("button", name="Reload").first.click()
+    check("after a reload it is ready again", until(lambda: not banner.count(), 15))
+
+    # ---- Obsidian on another machine: the key is a variable name, never a value.
+    frame.get_by_role("button", name="All integrations").click()
+    cards().filter(has_text="another machine").click()
+    check("the remote form opens", until(lambda: frame.locator("#bk-f-url").count() == 1, 10))
+    frame.locator("#bk-f-url").fill("https://127.0.0.1:27124")
+    frame.locator("#bk-f-ca_file").fill(".brokspace/obsidian-ca.crt")
+    check("the key is shown as the variable that holds it, never a field for the key",
+          frame.locator("input[type=password]").count() == 0 and "OBSIDIAN_API_KEY" in frame.locator("body").inner_text())
+    check("an unset variable is said to be unset", "Not set in the environment" in frame.locator("body").inner_text(),
+          frame.locator("body").inner_text())
+    frame.locator("#bk-f-url").fill("http://127.0.0.1:27124")
+    frame.get_by_role("button", name="Review changes").click()
+    check("plain http is refused next to the field", until(lambda: frame.locator("#bk-f-url-err").count() == 1, 10))
+    shot(page, "integrations-remote-error")
+    frame.get_by_role("button", name="Discard").click()
+    frame.get_by_role("button", name="All integrations").click()
+
+    # ---- Index sync.
+    cards().filter(has_text="Index sync").click()
+    check("the sync form opens", until(lambda: frame.locator("#bk-f-backend").count() == 1, 10))
+    frame.locator("#bk-f-backend").select_option("minio")
+    frame.locator("#bk-f-bucket").fill("brok-index")
+    frame.locator("#bk-f-endpoint").fill("http://127.0.0.1:9")
+    secret = "AKIAIOSFODNN7EXAMPLE"
+    frame.locator("#bk-f-access_key_env").fill(secret)
+    frame.get_by_role("button", name="Review changes").click()
+    err = frame.locator("#bk-f-access_key_env-err")
+    check("a key typed as the variable name is refused", until(lambda: err.count() == 1, 10), frame.locator("body").inner_text())
+    # What the person typed stays in its own field; nothing else on the page repeats it.
+    elsewhere = frame.evaluate("() => { const copy = document.body.cloneNode(true); copy.querySelectorAll('input, textarea').forEach((e) => e.remove()); return copy.innerHTML + copy.innerText; }")
+    check("and never echoed back anywhere else on the page", secret not in elsewhere)
+    shot(page, "integrations-sync-secret")
+    frame.locator("#bk-f-access_key_env").fill("MINIO_ACCESS_KEY")
+    frame.locator("#bk-f-secret_key_env").fill("MINIO_SECRET_KEY")
+    frame.get_by_role("button", name="Review changes").click()
+    check("the sync change is previewed", until(lambda: frame.locator(".bk-diff").count() == 1, 15), frame.locator("body").inner_text())
+    frame.locator(".bk-preview summary").click()
+    check("it uses brok setup sync", "brok setup sync" in frame.locator(".bk-preview .bk-commands").inner_text())
+    frame.get_by_role("button", name="Save to brok.yml").click()
+    check("the sync settings are saved", until(lambda: frame.locator(".bk-applied").count() == 1, 20), frame.locator("body").inner_text())
+    written = config.read_text()
+    check("brok.yml names the variables and holds no key", "MINIO_SECRET_KEY" in written and secret not in written and "backend: minio" in written, written)
+    check("the comments of brok.yml are still there", all(line in written for line in comments))
+    if has_sync:
+        check("dry-run buttons come first", frame.get_by_role("button", name="Dry run push").count() == 1)
+        check("a real push is not offered before a dry run", frame.get_by_role("button", name="Push now").count() == 0
+              or frame.get_by_role("button", name="Push now").is_disabled())
+        frame.get_by_role("button", name="Dry run push").click()
+        check("a dry run that cannot reach the remote ends with a message, not a hang",
+              until(lambda: frame.locator("[role=alert]").filter(has_text="is not set").count()
+                    or frame.locator("[role=status]").filter(has_text="would move").count(), 60), frame.locator("body").inner_text())
+        check("and it says which variable is missing, never a value", "MINIO_ACCESS_KEY" in frame.locator("body").inner_text())
+    else:
+        check("an older brok says the buttons need a newer one", until(lambda: "need a newer brok" in frame.locator("body").inner_text(), 10),
+              frame.locator("body").inner_text())
+        check("and offers no push or pull", frame.get_by_role("button", name=re.compile("Push|Pull")).count() == 0)
+    frame.locator(".bk-applied").scroll_into_view_if_needed()
+    shot(page, "integrations-sync-saved")
+    frame.get_by_role("button", name="Undo").first.click()
+    check("undo restores brok.yml", until(lambda: config.read_text() == original, 15))
+
+    # The Assistant takes the height again after a visit to its tabs: fold it, so that the whole form can be seen.
+    assistant = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=re.compile("^\\s*Assistant", re.I))
+    if assistant.count():
+        assistant.first.click()
+
+    # ---- Looks: widths and themes.
+    for theme in ("Default Dark Modern", "Default Light Modern", "Default High Contrast"):
+        settings.write_text(json.dumps({**base, "workbench.colorTheme": theme}))
+        time.sleep(2)
+        tone = theme.split()[1].lower()
+        for width in (170, 520):
+            editor.resize(width)
+            editor.view("Integrations")
+            frame = until(lambda: integrations_frame(editor), 15)
+            if frame.get_by_role("button", name="All integrations").count():
+                frame.get_by_role("button", name="All integrations").click()
+            frame.locator(".bk-int-card").filter(has_text="Index sync").click()
+            frame.locator("#bk-f-backend").select_option("minio")
+            frame.locator("#bk-f-bucket").fill("brok-index")
+            time.sleep(1)
+            shot(page, f"integrations-{tone}-{width}")
+            over = frame.evaluate(OVERFLOW)
+            sideways = frame.evaluate("() => [document.scrollingElement.scrollWidth, innerWidth]")
+            check(f"the form scrolls no sideways at {width}px ({theme})", not over and sideways[0] <= sideways[1] + 1, (over, sideways))
+            cut = frame.locator(".bk-integrations *").evaluate_all(
+                "(all) => all.filter((e) => !e.closest('.bk-sr-only, pre') && e.getBoundingClientRect().right > innerWidth + 1).length")
+            check(f"nothing in the form is cut at {width}px ({theme})", cut == 0, cut)
+            frame.get_by_role("button", name="Discard").click()
+            frame.get_by_role("button", name="All integrations").click()
+            shot(page, f"integrations-{tone}-{width}-list")
+    settings.write_text(json.dumps(base))
+    folded = page.locator('.pane-header[aria-expanded="false"]:visible', has_text=re.compile("^\\s*Assistant", re.I))
+    if folded.count():
+        folded.first.click()
+    editor.resize(320)
+
+
+def search_store(editor, ws, user, env):
+    """The search store, in Settings > Search and index: what is in use, and a form to change it (brokspace/vscode#141).
+
+    Changing the store goes through the same preview, diff and undo as the integrations, and says the index is rebuilt
+    by the next index run. Nothing is rebuilt by saving.
+    """
+    page = editor.page
+    config = ws / ".brokspace/brok.yml"
+    original = config.read_text()
+    page.keyboard.press("Escape")
+    frame = editor.settings("Search and index")
+    check("Settings > Search and index has the search store, folded", until(lambda: frame.get_by_text("Advanced: search store").count(), 15))
+    check("it is folded until asked for", frame.locator("#bk-f-store").count() == 0)
+    frame.get_by_text("Advanced: search store").first.click()
+    check("it opens a form", until(lambda: frame.locator("#bk-f-store").count() == 1, 15), frame.locator("body").inner_text())
+    text = frame.locator("body").inner_text()
+    check("it says what is in use now", "In use now" in text and "Built with" in text, text)
+    frame.locator("#bk-f-store").scroll_into_view_if_needed()
+    time.sleep(1)
+    shot(page, "search-store")
+    frame.get_by_role("button", name="Check the index").click()
+    check("checking the index lists what brok doctor says",
+          until(lambda: frame.locator(".bk-int-checks li").count() >= 1 or frame.locator(".bk-store [role=alert]").count(), 60),
+          frame.locator("body").inner_text())
+    # Changing the store: preview, then the warning about a rebuild, then the file.
+    # Four stores are a list to pick from, not buttons (a brok without a vector server lists three).
+    pick = frame.locator("#bk-f-store")
+    if pick.evaluate("(e) => e.tagName") == "SELECT":
+        pick.select_option(label="Built-in")
+    else:
+        pick.get_by_role("radio", name=re.compile("Built-in")).check()
+    frame.get_by_role("button", name="Review changes").click()
+    check("the change is previewed with a diff", until(lambda: frame.locator(".bk-diff").count() == 1, 15), frame.locator("body").inner_text())
+    check("and with a warning that the index is rebuilt by the next index run",
+          "rebuilt by the next index run" in frame.locator(".bk-preview").inner_text())
+    check("the preview wrote nothing", config.read_text() == original)
+    frame.locator(".bk-preview").scroll_into_view_if_needed()
+    shot(page, "search-store-preview")
+    frame.get_by_role("button", name="Save to brok.yml").click()
+    check("the store is saved", until(lambda: frame.locator(".bk-applied").count() == 1, 20), frame.locator("body").inner_text())
+    check("brok.yml says so", "store: arrow" in config.read_text(), config.read_text())
+    check("and offers to rebuild, never doing it", frame.get_by_role("button", name=re.compile("Rebuild")).count() >= 1)
+    check("no modal asked for anything", page.locator(".dialog-modal-block").count() == 0)
+    frame.get_by_role("button", name="Undo").first.click()
+    check("undo restores brok.yml", until(lambda: config.read_text() == original, 15))
+    # Where the approximate index is not part of this brok, it is not offered, and the rest still works.
+    check("the form names no field that this brok lacks, or says it needs a newer brok",
+          frame.locator("#bk-f-ann").count() == 1 or "newer brok" in frame.locator("body").inner_text())
+    vector_server(editor, ws, env)
+    assistant = page.locator('.pane-header[aria-expanded="true"]:visible', has_text=re.compile("^\\s*Assistant", re.I))
+    if assistant.count():
+        assistant.first.click()
+
+
+class VectorStandIn(BaseHTTPRequestHandler):
+    """A Qdrant that answers its health check, says nothing exists yet, and remembers what it was asked."""
+    asked = []
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.asked.append(f"GET {self.path}")
+        if self.path == "/healthz":
+            self.reply(200, {"text": "healthz check passed"})
+        elif self.path == "/":
+            self.reply(200, {"title": "qdrant - vector search engine", "version": "1.16.0"})
+        else:
+            self.reply(404, {"status": {"error": "Not found: collection doesn't exist"}})
+
+    def do_PUT(self):
+        self.asked.append(f"PUT {self.path}")
+        self.reply(200, {"result": True})
+
+    do_POST = do_PUT
+
+    def reply(self, status, body):
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def vector_server(editor, ws, env):
+    """A vector server in the search store form (brokspace/vscode#141, brokspace/brok#368).
+
+    The address and the name of the key variable are connected with `brok store connect`, never written to brok.yml; the
+    preview shows the commands and sends nothing; a missing key variable and an unreachable server are said in words. A
+    brok without `brok store` does not offer it.
+    """
+    page = editor.page
+    config = ws / ".brokspace/brok.yml"
+    original = config.read_text()
+    supported = subprocess.run(["brok", "store", "status", "--json"], cwd=ws, env=env, capture_output=True).returncode == 0
+    frame = editor.settings("Search and index")
+    if not frame.locator("#bk-f-store").count():
+        frame.get_by_text("Advanced: search store").first.click()
+    check("the store form is open", until(lambda: frame.locator("#bk-f-store").count() == 1, 15))
+    choice = frame.locator("#bk-f-store option", has_text="Vector server")
+    if not supported:
+        check("a brok without `brok store` does not offer a vector server", choice.count() == 0, frame.locator("#bk-f-store").inner_text())
+        return
+    VectorStandIn.asked = []
+    stand_in = ThreadingHTTPServer(("127.0.0.1", 0), VectorStandIn)
+    threading.Thread(target=stand_in.serve_forever, daemon=True).start()
+    address = f"http://127.0.0.1:{stand_in.server_port}"
+    try:
+        check("a vector server is offered", until(lambda: choice.count() == 1, 15), frame.locator("#bk-f-store").inner_text())
+        check("its address is not asked for before it is chosen", frame.locator("#bk-f-server_url").count() == 0)
+        frame.locator("#bk-f-store").select_option(label="Vector server (Qdrant)")
+        check("choosing it asks for the address and the key variable",
+              until(lambda: frame.locator("#bk-f-server_url").count() == 1 and frame.locator("#bk-f-server_key_env").count() == 1, 10))
+        text = frame.locator("body").inner_text()
+        check("and says what leaves the machine", "not anonymous" in text and "never file text" in text, text)
+        check("and that nothing is rebuilt", "rebuilds nothing" in text, text)
+        frame.locator("#bk-f-server_url").scroll_into_view_if_needed()
+        shot(page, "search-store-server")
+        review = frame.get_by_role("button", name="Review changes")
+        review.click()
+        check("an address is required", until(lambda: frame.locator("#bk-f-server_url[aria-invalid=true]").count() == 1, 10), frame.locator("body").inner_text())
+        frame.locator("#bk-f-server_url").fill("http://qdrant.example.com:6333")
+        review.click()
+        check("http to another machine is refused",
+              until(lambda: "Use https:// for a server on another machine" in frame.locator("body").inner_text(), 10))
+        frame.locator("#bk-f-server_url").fill(address)
+        frame.locator("#bk-f-server_key_env").fill("sk-live-0123456789abcdef")
+        review.click()
+        check("a key typed for the variable's name is refused",
+              until(lambda: frame.locator("#bk-f-server_key_env[aria-invalid=true]").count() == 1, 10))
+        check("and never repeated", "0123456789abcdef" not in frame.locator("body").inner_text())
+        frame.locator("#bk-f-server_key_env").fill("BROK_EDITOR_TEST_QDRANT_KEY")
+        review.click()
+        check("the change is previewed", until(lambda: frame.locator(".bk-preview").count() == 1, 15), frame.locator("body").inner_text())
+        preview = frame.locator(".bk-preview").text_content() or ""
+        check("with the connection and the setting as commands",
+              "brok store connect" in preview and "--api-key-env=BROK_EDITOR_TEST_QDRANT_KEY" in preview
+              and 'brok config set index.store "qdrant"' in preview, preview)
+        check("without a rebuild warning", "rebuilt by the next index run" not in preview, preview)
+        check("the preview wrote and sent nothing", config.read_text() == original and not VectorStandIn.asked, VectorStandIn.asked)
+        frame.locator(".bk-preview").scroll_into_view_if_needed()
+        shot(page, "search-store-server-preview")
+        frame.get_by_role("button", name="Save to brok.yml").click()
+        check("it is saved", until(lambda: frame.locator(".bk-applied").count() == 1, 30), frame.locator("body").inner_text())
+        written = config.read_text()
+        check("brok.yml holds the store and not the server", "store: qdrant" in written and address not in written
+              and "BROK_EDITOR_TEST_QDRANT_KEY" not in written, written)
+        status = json.loads(subprocess.run(["brok", "status", "--json"], cwd=ws, env=env, capture_output=True).stdout)
+        check("brok knows the server", status["store"]["server"]["url"] == address and status["store"]["active"] is True, status["store"])
+        check("the page says what is in use", until(lambda: "Vector server" in frame.locator(".bk-store").inner_text(), 20),
+              frame.locator("body").inner_text())
+        check("the key variable is named, never a key", "BROK_EDITOR_TEST_QDRANT_KEY" in frame.locator(".bk-store").inner_text())
+        frame.locator(".bk-store").scroll_into_view_if_needed()
+        frame.get_by_role("button", name="Test connection").click()
+        check("Test connection says the variable is not set in words",
+              until(lambda: "BROK_EDITOR_TEST_QDRANT_KEY is not set" in frame.locator(".bk-int-checks").inner_text(), 30),
+              frame.locator("body").inner_text())
+        shot(page, "search-store-server-test")
+        # Without a key variable the server answers: reachable, and still nothing is uploaded (no embeddings here).
+        frame.locator("#bk-f-server_key_env").fill("")
+        review.click()
+        check("the connection is previewed again without a key variable",
+              until(lambda: frame.locator(".bk-preview").count() == 1 and "--api-key-env" not in frame.locator(".bk-preview").inner_text(), 15),
+              frame.locator("body").inner_text())
+        frame.get_by_role("button", name="Save to brok.yml").click()
+        check("and saved", until(lambda: frame.locator(".bk-applied").count() == 1, 30), frame.locator("body").inner_text())
+        frame.locator(".bk-store").scroll_into_view_if_needed()
+        frame.get_by_role("button", name="Test connection").click()
+        check("Test connection says the server is reachable",
+              until(lambda: "reachable" in frame.locator(".bk-int-checks").inner_text() and "Qdrant 1.16.0" in frame.locator(".bk-int-checks").inner_text(), 30),
+              frame.locator("body").inner_text())
+        check("the page shows its health", until(lambda: "reachable" in frame.locator(".bk-store-server").inner_text(), 20),
+              frame.locator(".bk-store-server").inner_text())
+        check("the stand-in was asked its health and nothing was written to it",
+              any("/healthz" in line for line in VectorStandIn.asked) and not any(line.startswith(("PUT", "POST")) for line in VectorStandIn.asked),
+              VectorStandIn.asked)
+        shot(page, "search-store-server-reachable")
+    finally:
+        stand_in.shutdown()
+        subprocess.run(["brok", "store", "disconnect", "--yes"], cwd=ws, env=env, capture_output=True)
+        subprocess.run(["brok", "config", "set", "index.store", "auto"], cwd=ws, env=env, capture_output=True)
 
 
 def code_agents(editor, ws, user):
@@ -3942,6 +4432,9 @@ def main():
                     "brok_agents": lambda editor: brok_agents(editor, ws, user, env),
                     "assistant_agents": lambda editor: assistant_agents(editor, ws, user, env),
                     "knowledge": lambda editor: knowledge(editor, ws, user, env),
+                    "token_usage": lambda editor: token_usage(editor, ws, user, env),
+                    "integrations": lambda editor: in_real_size(editor, integrations, ws, user, env),
+                    "search_store": lambda editor: in_real_size(editor, search_store, ws, user, env),
                     "pt_br": lambda editor: pt_br(editor, ws, user),
                 }
                 only = [name for name in os.environ.get("BROKSPACE_ONLY", "").split(",") if name]

@@ -86,5 +86,18 @@
   "cmd.showDecisions": "Mostrar decisões",
   "cmd.reviewMemories": "Revisar memórias",
   "cmd.buildContextPack": "Montar contexto para uma tarefa…",
-  "config.engineeringKnowledge": "Mostrar a evidência e o estado das memórias, as decisões, a revisão de memórias e os Context Packs. Precisa do brok 0.24.0 ou mais novo."
+  "config.engineeringKnowledge": "Mostrar a evidência e o estado das memórias, as decisões, a revisão de memórias e os Context Packs. Precisa do brok 0.24.0 ou mais novo.",
+  "view.usage": "Uso de tokens",
+  "cmd.openUsage": "Mostrar uso de tokens",
+  "cmd.usageSettings": "Configurações do uso de tokens",
+  "config.usageStatusBar": "Mostra os tokens de hoje na barra de status quando um modelo já informou algum. Os números vêm de `brok usage`; nada sai desta máquina.",
+  "config.usagePrices": "Quanto seus modelos custam, para a visão de uso estimar um custo. As chaves são `provedor/modelo` (como no `brok.yml`) ou só o nome do modelo; os valores são o preço por milhão de tokens, na moeda abaixo. O Brokspace não traz preços: um modelo sem entrada mostra só os tokens. São estimativas, não uma fatura.",
+  "config.usagePriceInput": "Preço por milhão de tokens de entrada.",
+  "config.usagePriceOutput": "Preço por milhão de tokens de saída.",
+  "config.usageCurrency": "O código da moeda dos seus preços (por exemplo `USD` ou `BRL`). Só serve para escrever as estimativas.",
+  "config.usageTokenLimit": "Avisa uma vez por dia quando os tokens usados hoje chegam a este número. 0 (o padrão) nunca avisa.",
+  "config.usageCostLimit": "Avisa uma vez por dia quando o custo estimado de hoje chega a este valor (precisa de preços). 0 (o padrão) nunca avisa. O limite de tokens vale primeiro quando os dois estão definidos.",
+  "view.integrations": "Integrações",
+  "cmd.openIntegrations": "Mostrar Integrações",
+  "cmd.openIntegrationsInEditor": "Abrir Integrações em uma aba do editor"
 }

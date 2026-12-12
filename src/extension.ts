@@ -6,7 +6,7 @@ import { registerChatParticipant } from './chat';
 import { isAtLeast, message } from './core/brok';
 import { assetName, installBrok, lacksAgent, networkCause } from './core/installer';
 import { memoryScopes } from './core/isolation';
-import { containerCommand, hasSecondarySidebar, NO_SECONDARY_SIDEBAR, viewId } from './core/layout';
+import { containerCommand, hasSecondarySidebar, NO_SECONDARY_SIDEBAR, runFirst, viewId } from './core/layout';
 import { declaredInWorkspace } from './core/mcp';
 import { llmName } from './core/models';
 import { type TaskDetail, tidy, withLine } from './core/progress';
@@ -26,6 +26,7 @@ import { canRemove } from './core/shards';
 import { lastLines, noLinks } from './core/text';
 import { checkDue, latestExtensionRelease, newerRelease } from './core/updates';
 import { announcement } from './core/whatsnew';
+import { FormsController } from './forms';
 import { importSkill } from './import-skill';
 import { Knowledge } from './knowledge';
 import { MemoryStore } from './memory';
@@ -34,9 +35,10 @@ import { showErrorMessage, showInformationMessage, showWarningMessage } from './
 import { AgentRuns } from './runs';
 import { selectedQuery } from './search';
 import { readinessLines, stepLabel } from './status';
+import { UsageMonitor, UsageViewProvider, usageStatusBar } from './usage';
 import { AgentsTree, type Item, kindIcon, LinksTree, MembersTree, SkillsTree } from './views';
 import type { SettingsSection, ShowOptions } from './webview-protocol';
-import { AgentsPanel, ChatPanel, SettingsPanel } from './webviews';
+import { AgentsPanel, ChatPanel, IntegrationsPanel, SettingsPanel, setFormsController } from './webviews';
 
 const t = vscode.l10n.t;
 const INSTALL_URL = 'https://brokspace.org/docs/getting-started#1-install-brok';
@@ -95,6 +97,49 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     registerChatParticipant(context, model, memory);
     registerMcp(context, model);
     context.subscriptions.push(statusBar(model));
+    const formsController = new FormsController(context, model);
+    setFormsController(formsController);
+    const integrations = new IntegrationsPanel(context, model, memory);
+    context.subscriptions.push(
+        formsController,
+        integrations,
+        vscode.window.registerWebviewViewProvider(viewId('brokspace.integrations', secondary), integrations, {
+            webviewOptions: { retainContextWhenHidden: true },
+        }),
+        vscode.commands.registerCommand('brokspace.openIntegrations', async (id?: unknown) => {
+            const opened = await runFirst(
+                [`${viewId('brokspace.integrations', secondary)}.focus`, containerCommand(secondary)],
+                (command) => vscode.commands.executeCommand(command),
+            );
+            if (!opened) {
+                void showInformationMessage(t('Open the Brokspace side bar to see integrations.'));
+            } else if (typeof id === 'string') {
+                integrations.show(id);
+            }
+        }),
+        vscode.commands.registerCommand('brokspace.openIntegrationsInEditor', (id?: unknown) =>
+            integrations.show(typeof id === 'string' ? id : undefined),
+        ),
+    );
+    const usage = new UsageMonitor(model, context.globalState);
+    context.subscriptions.push(
+        usage,
+        usageStatusBar(usage),
+        vscode.window.registerWebviewViewProvider(viewId('brokspace.usage', secondary), new UsageViewProvider(context, usage), {
+            webviewOptions: { retainContextWhenHidden: true },
+        }),
+        vscode.commands.registerCommand('brokspace.openUsage', async () => {
+            const opened = await runFirst([`${viewId('brokspace.usage', secondary)}.focus`, containerCommand(secondary)], (command) =>
+                vscode.commands.executeCommand(command),
+            );
+            if (!opened) {
+                void showInformationMessage(t('Open the Brokspace side bar to see token usage.'));
+            }
+        }),
+        vscode.commands.registerCommand('brokspace.usageSettings', () =>
+            vscode.commands.executeCommand('workbench.action.openSettings', 'brokspace.usage'),
+        ),
+    );
 
     /** The background task the chat can cancel. */
     let activeTask: { abort: AbortController; title: string } | undefined;

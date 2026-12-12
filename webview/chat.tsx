@@ -20,6 +20,7 @@ import { checklist, emptyProgress, isActive, type Progress } from '../src/core/o
 import type { SkillInfo } from '../src/core/protocol';
 import { mayNameShard, parseShardCommand, type ShardCatalog, type ShardNote, shardPopup } from '../src/core/shard-commands';
 import { cite, formatMs } from '../src/core/text';
+import { formatTokens } from '../src/core/usage';
 import type { Busy, ChatTurn, ContextChip, ContextSource, PackSummary, SettingsSection, TaskDetail } from '../src/webview-protocol';
 import { AgentCards, AgentStrip, useAgents } from './agentcards';
 import { codicon, type Host, t } from './host';
@@ -944,6 +945,18 @@ function Turn({
                             </button>
                         )}
                         <span className="bk-spacer" />
+                        {turn.usage && (
+                            <span
+                                className="bk-turn-usage"
+                                title={t(
+                                    'Tokens the provider reported: {0} in, {1} out',
+                                    turn.usage.input.toLocaleString(),
+                                    turn.usage.output.toLocaleString(),
+                                )}
+                            >
+                                {t('{0} in · {1} out', formatTokens(turn.usage.input), formatTokens(turn.usage.output))}
+                            </span>
+                        )}
                         {turn.model && <span className="bk-turn-model">{turn.model}</span>}
                     </div>
                 )}

@@ -47,6 +47,7 @@ import { previewShard } from './core/shard-folder';
 import type { ShardModelPick } from './core/shard-models';
 import { enabledKey, isBuiltin } from './core/shards';
 import { cite, parseRequest, type SessionTurn } from './core/text';
+import type { FormsController } from './forms';
 import { chooseLevel, currentLevel, levelSupport, upgradeHint } from './levels';
 import type { MemoryStore } from './memory';
 import type { BrokspaceModel } from './model';
@@ -83,6 +84,13 @@ function isAgentSetting(key: string): key is 'notifications.steps' | 'agents.pro
     return key === 'notifications.steps' || key === 'agents.provider';
 }
 
+/** The smart forms' side of the editor, which the pages that show a form call into (`forms.*`). */
+let forms: FormsController | undefined;
+
+export function setFormsController(controller: FormsController): void {
+    forms = controller;
+}
+
 /** Shared by both webviews: RPC with brok, commands, opening files and links. */
 abstract class BrokspaceWebview implements vscode.Disposable {
     protected panel: vscode.WebviewPanel | undefined;
@@ -108,6 +116,11 @@ abstract class BrokspaceWebview implements vscode.Disposable {
         for (const disposable of this.disposables) {
             disposable.dispose();
         }
+    }
+
+    /** Disposed with the page. */
+    track(disposable: vscode.Disposable): void {
+        this.disposables.push(disposable);
     }
 
     protected resourceRoots(): vscode.Uri[] {
@@ -475,8 +488,18 @@ abstract class BrokspaceWebview implements vscode.Disposable {
                 return undefined;
             }
             default:
+                if (method.startsWith('forms.') && forms) {
+                    return forms.call(method, params, (msg) => this.post(msg));
+                }
                 throw new Error(`unknown method ${method}`);
         }
+    }
+}
+
+/** Tells a page with forms that brok.yml changed under it. */
+function followForms(webview: BrokspaceWebview, post: () => void): void {
+    if (forms) {
+        webview.track(forms.onDidChange(post));
     }
 }
 
@@ -486,6 +509,7 @@ export class SettingsPanel extends BrokspaceWebview {
 
     constructor(context: vscode.ExtensionContext, model: BrokspaceModel, memory: MemoryStore) {
         super(context, model, memory, 'settings', t('Brokspace Settings'));
+        followForms(this, () => this.post({ type: 'forms/changed' }));
     }
 
     show(section: SettingsSection = 'overview', options: ShowOptions = {}): void {
@@ -504,6 +528,39 @@ export class SettingsPanel extends BrokspaceWebview {
     protected override onReady(): void {
         if (this.pending) {
             this.post({ type: 'show', ...this.pending });
+            this.pending = undefined;
+        }
+    }
+}
+
+/** The Integrations view of the side bar, and the same page in an editor tab for a long form. */
+export class IntegrationsPanel extends BrokspaceWebview implements vscode.WebviewViewProvider {
+    protected pending: string | undefined;
+
+    constructor(context: vscode.ExtensionContext, model: BrokspaceModel, memory: MemoryStore) {
+        super(context, model, memory, 'integrations', t('Brokspace Integrations'));
+        followForms(this, () => this.post({ type: 'forms/changed' }));
+    }
+
+    resolveWebviewView(view: vscode.WebviewView): void {
+        view.webview.options = { enableScripts: true, localResourceRoots: this.resourceRoots() };
+        this.attach(view.webview, view.onDidDispose.bind(view));
+    }
+
+    /** Opens the page in an editor tab, on the form of `id` when given. */
+    show(id?: string): void {
+        const fresh = !this.panel;
+        this.reveal(vscode.ViewColumn.Active);
+        if (fresh) {
+            this.pending = id;
+        } else if (id) {
+            this.post({ type: 'forms/open', id });
+        }
+    }
+
+    protected override onReady(): void {
+        if (this.pending) {
+            this.post({ type: 'forms/open', id: this.pending });
             this.pending = undefined;
         }
     }
@@ -1622,6 +1679,7 @@ export class ChatPanel extends BrokspaceWebview {
             // An agent CLI on its own default reports no model: its name still says who answered.
             turn.model = [result.done?.provider, result.done?.model].filter(Boolean).join('/') || undefined;
             turn.fallbackFrom = result.done?.fallbackFrom;
+            turn.usage = result.done?.usage;
             turn.local = result.local;
             turn.cancelled = running.token.isCancellationRequested;
             turn.done = true;
@@ -1690,7 +1748,7 @@ function editorContext(): string {
 }
 
 /** The page: the bundle, the codicons and the strings of the UI language. */
-function html(webview: vscode.Webview, extensionUri: vscode.Uri, page: Page): string {
+export function html(webview: vscode.Webview, extensionUri: vscode.Uri, page: Page): string {
     const nonce = crypto.randomBytes(16).toString('base64');
     const asset = (...parts: string[]) => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'dist', ...parts)).toString();
     const boot = {
