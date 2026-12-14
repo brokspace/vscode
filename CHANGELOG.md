@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-14
+
 ### Added
 
 - **README: installing a shard** ([#223](https://github.com/brokspace/vscode/issues/223)): what the consent screen shows, which buttons install and which never do, what a digest and a verdict do not prove, what happens with a link in Restricted Mode, and which editors were tested.
