@@ -49,6 +49,7 @@ suite('Brokspace for VS Code', () => {
             'brokspace.pauseRun',
             'brokspace.resumeRun',
             'brokspace.stopRun',
+            'brokspace.installFromHub',
         ]) {
             assert.ok(commands.includes(id), `${id} is registered`);
         }
@@ -100,5 +101,25 @@ suite('Brokspace for VS Code', () => {
             return api.state() === 'ready' ? true : undefined;
         });
         assert.equal(api.state(), 'ready');
+    });
+
+    test('a malformed install link changes nothing', async () => {
+        const extension = vscode.extensions.getExtension<{ handleInstallLink(uri: vscode.Uri): Promise<string> }>(ID);
+        assert.ok(extension);
+        const api = await extension.activate();
+        const digest = `sha256:${'0123456789abcdef'.repeat(4)}`;
+        const link = (query: string, path = '/install') => vscode.Uri.parse(`vscode://brokspace.brokspace${path}?${query}`);
+        for (const uri of [
+            link(`v=1&package=acme%2Fx&version=latest&digest=${digest}`),
+            link(`v=1&package=acme%2Fx&version=1.0.0&digest=${digest}&yes=1`),
+            link(`v=1&package=acme%252Fx&version=1.0.0&digest=${digest}`),
+            link('v=2&anything=1'),
+            link(`v=1&package=acme%2Fx&version=1.0.0&digest=${digest}`, '/other'),
+            link(''),
+        ]) {
+            assert.equal(await api.handleInstallLink(uri), 'invalid', uri.toString());
+        }
+        const before = fs.existsSync(path.join(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '', '.brokspace', 'shards'));
+        assert.equal(before, false, 'no shard folder appeared');
     });
 });

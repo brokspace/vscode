@@ -1412,5 +1412,22 @@
   "exact search (below {0} chunks)": "busca exata (abaixo de {0} trechos)",
   "the built-in store only": "só o armazenamento integrado",
   "this workspace": "este workspace",
-  "{0} chunks": "{0} trechos"
+  "{0} chunks": "{0} trechos",
+  "Installing {0} is not available in this version yet.": "Instalar {0} ainda não está disponível nesta versão.",
+  "Brokspace does not handle this link. Nothing was changed.": "O Brokspace não trata este link. Nada foi alterado.",
+  "This link needs a newer Brokspace. Update the extension and open the link again.": "Este link precisa de um Brokspace mais novo. Atualize a extensão e abra o link de novo.",
+  "This install link is not valid, so nothing was installed.": "Este link de instalação não é válido, então nada foi instalado.",
+  "Install from the Hub: a package, as namespace/name or namespace/name@1.2.0": "Instalar do Hub: um pacote, como namespace/nome ou namespace/nome@1.2.0",
+  "Use namespace/name, or namespace/name@1.2.0 for one version.": "Use namespace/nome, ou namespace/nome@1.2.0 para uma versão.",
+  "Another install is waiting for your answer. Finish or cancel it, then open the link again.": "Outra instalação está esperando a sua resposta. Termine ou cancele, e abra o link de novo.",
+  "Install into which folder?": "Instalar em qual pasta?",
+  "The shard is installed into this folder only": "O shard é instalado só nesta pasta",
+  "Integrations are not installed from links yet. Use the Integrations view in Brokspace.": "Integrações ainda não são instaladas por links. Use a visão Integrações do Brokspace.",
+  "This folder is not trusted (Restricted Mode), so Brokspace does not install a shard into it. Trust the folder, then open the link again.": "Esta pasta não é confiável (Modo Restrito), então o Brokspace não instala um shard nela. Confie na pasta e abra o link de novo.",
+  "Open a folder first: a shard is installed into a workspace, and nothing was installed.": "Abra uma pasta primeiro: um shard é instalado em um workspace, e nada foi instalado.",
+  "brok was not found yet. Install it, then open the link again.": "O brok ainda não foi encontrado. Instale-o e abra o link de novo.",
+  "Installing from a link needs brok {0} or newer, and this is brok {1}. Run \"brok upgrade\" in a terminal, then open the link again. Nothing was installed.": "Instalar por um link precisa do brok {0} ou mais novo, e este é o brok {1}. Rode \"brok upgrade\" em um terminal e abra o link de novo. Nada foi instalado.",
+  "Installing from a link needs brok {0} or newer. Run \"brok upgrade\" in a terminal, then open the link again. Nothing was installed.": "Instalar por um link precisa do brok {0} ou mais novo. Rode \"brok upgrade\" em um terminal e abra o link de novo. Nada foi instalado.",
+  "Set up this folder with Brokspace first, then open the link again.": "Configure esta pasta com o Brokspace primeiro e abra o link de novo.",
+  "brok does not work in this folder yet: {0}": "O brok ainda não funciona nesta pasta: {0}"
 }
