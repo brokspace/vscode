@@ -23,7 +23,7 @@ export class ConsentInstall implements InstallFlow {
         private readonly output: vscode.OutputChannel,
     ) {}
 
-    async run(source: InstallSource, folder: vscode.WorkspaceFolder): Promise<void> {
+    async run(source: InstallSource, folder: vscode.WorkspaceFolder): Promise<boolean> {
         const args = installArgs(source);
         if (args.some((arg) => FORBIDDEN_FLAGS.includes(arg.split('=')[0]))) {
             throw new Error('refusing to start an install with a flag that stands for a decision');
@@ -71,6 +71,7 @@ export class ConsentInstall implements InstallFlow {
         }
         this.show(outcome, source, approved);
         void this.model.refresh();
+        return outcome.kind === 'installed';
     }
 
     /** The screen: "Do Not Install" is the focused button, Escape and closing cancel, one click per step. */
