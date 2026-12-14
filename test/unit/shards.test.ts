@@ -195,7 +195,9 @@ describe('the Shard Hub tab', () => {
 
     it('asks before it installs or removes, and installs only a folder it showed', () => {
         const extension = read('src/extension.ts');
-        assert.match(extension, /showWarningMessage\(\s*t\('Install \{0\}\?/);
+        // The generic "a shard runs on your machine" question is gone: the consent screen of brok's event replaces it (#221).
+        assert.match(extension, /installLinks\.install\(parsed\.source\)/);
+        assert.doesNotMatch(extension, /A shard runs on your machine/);
         assert.match(extension, /t\('Remove the shard \{0\}\?'/);
         assert.match(hub, /preview\?\.ok &&\s+run\('install'/);
     });

@@ -1261,7 +1261,13 @@ def malformed_shard(ws):
     return folder
 
 
-def shard_hub(editor, ws, user):
+def has_consent_stdio(ws, env):
+    """Whether this brok can show the consent screen of a shard install (brok 0.29.0)."""
+    done = subprocess.run(["brok", "shard", "install", "--help"], cwd=ws, env=env, capture_output=True, text=True)
+    return "--consent-stdio" in done.stdout
+
+
+def shard_hub(editor, ws, user, env):
     """The Shard Hub tab: installed shards, install from a folder, enable, remove, and the catalog coming soon (#162)."""
     page = editor.page
     code_editor(page)
@@ -1333,21 +1339,35 @@ def shard_hub(editor, ws, user):
           panel.inner_text()[-200:])
     field.fill(str(folder))
     check("the preview comes back for the path that is shown", until(lambda: preview.count(), 10))
+    consented = has_consent_stdio(ws, env)
     preview.get_by_role("button", name="Install").click()
-    check("Install asks first", until(lambda: dialog.is_visible() and "hub-demo" in dialog.inner_text(), 20),
-          dialog.inner_text() if dialog.count() else "")
-    dialog.get_by_role("button", name="Cancel").click()
-    time.sleep(1)
-    check("Cancel installs nothing", not panel.locator('[data-shard="hub-demo"]').count())
-    preview.get_by_role("button", name="Install").click()
-    until(lambda: dialog.is_visible(), 20)
-    dialog.get_by_role("button", name="Install").click()
+    if consented:
+        # Every install shows the consent screen of brok's own event (#220, #221); Do Not Install is its default.
+        check("Install asks first", until(lambda: dialog.is_visible() and "Install hub-demo 0.3.1" in dialog.inner_text(), 30),
+              dialog.inner_text() if dialog.count() else "")
+        dialog.get_by_role("button", name="Cancel", exact=True).click()
+        time.sleep(1)
+        check("Cancel installs nothing", not panel.locator('[data-shard="hub-demo"]').count())
+        preview.get_by_role("button", name="Install").click()
+        until(lambda: dialog.is_visible() and "Install hub-demo 0.3.1" in dialog.inner_text(), 30)
+        dialog.get_by_role("button", name="Install", exact=True).click()
+    else:
+        # An older brok cannot show the consent screen: the extension says so and never falls back to --yes (#221).
+        notice = page.locator(".notification-toast", has_text="needs brok")
+        check("an older brok is told to upgrade, and nothing is installed",
+              until(lambda: notice.count(), 30) and not dialog.count() and not panel.locator('[data-shard="hub-demo"]').count(),
+              page.locator(".notification-toast").all_inner_texts())
+        # The rest of the phase needs the shard: installed here the way a person with an older brok would.
+        subprocess.run(["brok", "shard", "install", "--yes", str(folder)], cwd=ws, env=env, check=True, capture_output=True)
+        editor.command("Brokspace: Refresh Status")
     row = panel.locator('[data-shard="hub-demo"]')
     check("the installed shard is listed", until(lambda: row.count(), 90), panel.inner_text()[-300:])
-    check("the field is empty again", field.input_value() == "", field.input_value())
+    if consented:  # what a finished install in the tab leaves; an install made outside it does not
+        check("the field is empty again", field.input_value() == "", field.input_value())
     check("a skill shard says it only has Quick Skills", "Quick Skills only" in row.inner_text(), row.inner_text())
     check("it shows its version and description", "0.3.1" in row.inner_text() and "A demo shard" in row.inner_text(), row.inner_text())
-    check("the tab offers to restart", "Restart Brokspace" in panel.inner_text(), panel.inner_text()[:300])
+    if consented:
+        check("the tab offers to restart", "Restart Brokspace" in panel.inner_text(), panel.inner_text()[:300])
     shot(page, "hub-installed-demo")
 
     # Enable state goes through brok config.
@@ -4427,7 +4447,7 @@ def main():
                     "unified": lambda editor: unified_assistant(editor, ws, user),
                     "search_results": lambda editor: search_results_view(editor, ws, user, env),
                     "ai_models": lambda editor: ai_models(editor, ws, user),
-                    "hub": lambda editor: shard_hub(editor, ws, user),
+                    "hub": lambda editor: shard_hub(editor, ws, user, env),
                     "hub_looks": lambda editor: hub_looks(editor, ws, env, user),
                     "brok_agents": lambda editor: brok_agents(editor, ws, user, env),
                     "assistant_agents": lambda editor: assistant_agents(editor, ws, user, env),

@@ -20,7 +20,8 @@ const t = vscode.l10n.t;
 
 /** What happens once a request passed the pre-flight: the consent screen (`src/install-consent.ts`). */
 export interface InstallFlow {
-    run(source: InstallSource, folder: vscode.WorkspaceFolder): Promise<void>;
+    /** Whether the shard was installed. */
+    run(source: InstallSource, folder: vscode.WorkspaceFolder): Promise<boolean>;
 }
 
 /** How a request ended before or at the flow, for tests: `started` means the flow was given the request. */
@@ -66,7 +67,7 @@ export class InstallLinks implements vscode.Disposable {
             );
             return 'invalid';
         }
-        return this.start(sourceOfRequest(parsed.request), parsed.request.type);
+        return (await this.start(sourceOfRequest(parsed.request), parsed.request.type)).outcome;
     }
 
     /** The same request without a link, for editors whose scheme the Hub does not know. */
@@ -85,15 +86,23 @@ export class InstallLinks implements vscode.Disposable {
         if (!parsed?.ok || parsed.source.kind !== 'hub') {
             return 'cancelled';
         }
-        return this.start(parsed.source);
+        return (await this.start(parsed.source)).outcome;
+    }
+
+    /**
+     * Every install of a shard from the extension: a Hub package, a git URL or a folder, the same pre-flight, the same
+     * screen. `true` when it was installed.
+     */
+    async install(source: InstallSource): Promise<boolean> {
+        return (await this.start(source)).installed;
     }
 
     /** Checks what can be checked with no side effects, then hands the request to the flow. */
-    async start(source: InstallSource, type?: InstallLinkType): Promise<LinkOutcome> {
+    async start(source: InstallSource, type?: InstallLinkType): Promise<{ outcome: LinkOutcome; installed: boolean }> {
         const leave = this.gate.enter();
         if (!leave) {
-            void showInformationMessage(t('Another install is waiting for your answer. Finish or cancel it, then open the link again.'));
-            return 'dropped';
+            void showInformationMessage(t('Another install is waiting for your answer. Finish or cancel it, then try again.'));
+            return { outcome: 'dropped', installed: false };
         }
         try {
             const folders = (vscode.workspace.workspaceFolders ?? []).filter((folder) => folder.uri.scheme === 'file');
@@ -114,14 +123,14 @@ export class InstallLinks implements vscode.Disposable {
             });
             if (refusal) {
                 this.explain(refusal, info?.version, 'message' in state ? state.message : undefined);
-                return 'refused';
+                return { outcome: 'refused', installed: false };
             }
             const target = await this.chooseFolder(folders);
             if (!target) {
-                return 'cancelled';
+                return { outcome: 'cancelled', installed: false };
             }
-            await this.flow.run(source, target);
-            return 'started';
+            const installed = await this.flow.run(source, target);
+            return { outcome: 'started', installed };
         } finally {
             leave();
         }
@@ -147,7 +156,7 @@ export class InstallLinks implements vscode.Disposable {
             case 'untrusted':
                 void showWarningMessage(
                     t(
-                        'This folder is not trusted (Restricted Mode), so Brokspace does not install a shard into it. Trust the folder, then open the link again.',
+                        'This folder is not trusted (Restricted Mode), so Brokspace does not install a shard into it. Trust the folder, then try again.',
                     ),
                 );
                 return;
@@ -156,7 +165,7 @@ export class InstallLinks implements vscode.Disposable {
                 return;
             case 'no_brok': {
                 const guide = t('Install Guide');
-                void showWarningMessage(t('brok was not found yet. Install it, then open the link again.'), guide).then(
+                void showWarningMessage(t('brok was not found yet. Install it, then try again.'), guide).then(
                     (choice) => choice === guide && vscode.commands.executeCommand('brokspace.installHelp'),
                 );
                 return;
@@ -166,19 +175,19 @@ export class InstallLinks implements vscode.Disposable {
                 void showWarningMessage(
                     version
                         ? t(
-                              'Installing from a link needs brok {0} or newer, and this is brok {1}. Run "brok upgrade" in a terminal, then open the link again. Nothing was installed.',
+                              'Installing a shard needs brok {0} or newer, and this is brok {1}. Run "brok upgrade" in a terminal, then try again. Nothing was installed.',
                               CONSENT_STDIO_BROK_VERSION,
                               version,
                           )
                         : t(
-                              'Installing from a link needs brok {0} or newer. Run "brok upgrade" in a terminal, then open the link again. Nothing was installed.',
+                              'Installing a shard needs brok {0} or newer. Run "brok upgrade" in a terminal, then try again. Nothing was installed.',
                               CONSENT_STDIO_BROK_VERSION,
                           ),
                 );
                 return;
             case 'not_initialized': {
                 const setUp = t('Set Up Workspace');
-                void showInformationMessage(t('Set up this folder with Brokspace first, then open the link again.'), setUp).then(
+                void showInformationMessage(t('Set up this folder with Brokspace first, then try again.'), setUp).then(
                     (choice) => choice === setUp && vscode.commands.executeCommand('brokspace.setup'),
                 );
                 return;
