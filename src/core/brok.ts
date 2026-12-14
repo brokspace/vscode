@@ -737,6 +737,19 @@ export class Brok {
         return stdout.trim();
     }
 
+    /**
+     * Starts `brok shard install ... --consent-stdio`: the caller speaks its protocol over the pipes (`core/install-protocol.ts`).
+     * The argv is an array, never a shell line. Tracked like answers, so `dispose()` stops an install still waiting.
+     */
+    startInstall(root: string, args: string[]): ChildProcess {
+        const child = spawn(this.executable, args, { cwd: root, env: env(), windowsHide: true });
+        const id = `install:${++this.exports}`;
+        this.answers.set(id, child);
+        child.on('close', () => this.answers.delete(id));
+        child.on('error', () => this.answers.delete(id));
+        return child;
+    }
+
     /** Any other command; never throws, the exit code says how it went. `onLine` follows its output. */
     run(
         root: string,

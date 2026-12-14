@@ -4,7 +4,6 @@ import * as vscode from 'vscode';
 import { registerBrokYml } from './brok-yml';
 import { registerChatParticipant } from './chat';
 import { isAtLeast, message } from './core/brok';
-import { describeSource } from './core/install-source';
 import { assetName, installBrok, lacksAgent, networkCause } from './core/installer';
 import { memoryScopes } from './core/isolation';
 import { containerCommand, hasSecondarySidebar, NO_SECONDARY_SIDEBAR, runFirst, viewId } from './core/layout';
@@ -30,6 +29,7 @@ import { announcement } from './core/whatsnew';
 import { FormsController } from './forms';
 import { importSkill } from './import-skill';
 import { type InstallFlow, InstallLinks, type LinkOutcome } from './install';
+import { ConsentInstall } from './install-consent';
 import { Knowledge } from './knowledge';
 import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
@@ -589,11 +589,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     });
     register('brokspace.importSkill', (arg?: unknown) => requireReady() && importSkill(model, arg));
     // A link from the Hub, and "Install from the Hub...": one typed request, checked, one at a time (ADR 0041).
-    const installFlow: InstallFlow = {
-        run: async (source) => {
-            void showInformationMessage(t('Installing {0} is not available in this version yet.', describeSource(source)));
-        },
-    };
+    const installFlow: InstallFlow = new ConsentInstall(model, output);
     const installLinks = new InstallLinks(model, installFlow);
     context.subscriptions.push(installLinks);
     // From the Shard Hub tab the source comes as the argument (a folder it already showed the permissions of).

@@ -200,7 +200,7 @@ describe('property: any input', () => {
         '@',
         ' ',
         '\n',
-        '‮',
+        String.fromCodePoint(0x202e),
         'é',
         '-',
         '.',
