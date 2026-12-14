@@ -124,7 +124,7 @@ function parseQuery(query: string, decode: (value: string) => string | undefined
         return malformed('package');
     }
     const version = value('version');
-    if (version.length > MAX_VERSION_LENGTH || !SEMVER.test(version)) {
+    if (!isSemver(version)) {
         return malformed('version');
     }
     if (!DIGEST.test(value('digest'))) {
@@ -138,8 +138,13 @@ function parseQuery(query: string, decode: (value: string) => string | undefined
 }
 
 /** One half of `namespace/name`: 2 to 39 characters, lower case words joined by single dashes (brok-shard's `Coordinate`). */
-function isPackagePart(part: string | undefined): part is string {
+export function isPackagePart(part: string | undefined): part is string {
     return part !== undefined && part.length >= 2 && part.length <= 39 && PART.test(part);
+}
+
+/** Exact SemVer 2.0.0 without build metadata, at most 64 characters. */
+export function isSemver(version: string): boolean {
+    return version.length <= MAX_VERSION_LENGTH && SEMVER.test(version);
 }
 
 /**

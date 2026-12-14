@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { registerBrokYml } from './brok-yml';
 import { registerChatParticipant } from './chat';
 import { isAtLeast, message } from './core/brok';
+import { describeSource } from './core/install-source';
 import { assetName, installBrok, lacksAgent, networkCause } from './core/installer';
 import { memoryScopes } from './core/isolation';
 import { containerCommand, hasSecondarySidebar, NO_SECONDARY_SIDEBAR, runFirst, viewId } from './core/layout';
@@ -28,6 +29,7 @@ import { checkDue, latestExtensionRelease, newerRelease } from './core/updates';
 import { announcement } from './core/whatsnew';
 import { FormsController } from './forms';
 import { importSkill } from './import-skill';
+import { type InstallFlow, InstallLinks, type LinkOutcome } from './install';
 import { Knowledge } from './knowledge';
 import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
@@ -51,6 +53,8 @@ const SECTIONS: SettingsSection[] = ['overview', 'model', 'search', 'memory', 'l
 export interface BrokspaceApi {
     /** Where Brokspace stands in this window: `ready`, `not-initialized`, `no-brok`... */
     state(): BrokspaceState['kind'];
+    /** Hands an install link to the handler, as the editor does; for tests. */
+    handleInstallLink(uri: vscode.Uri): Promise<LinkOutcome>;
 }
 
 export function activate(context: vscode.ExtensionContext): BrokspaceApi {
@@ -584,6 +588,14 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         }
     });
     register('brokspace.importSkill', (arg?: unknown) => requireReady() && importSkill(model, arg));
+    // A link from the Hub, and "Install from the Hub...": one typed request, checked, one at a time (ADR 0041).
+    const installFlow: InstallFlow = {
+        run: async (source) => {
+            void showInformationMessage(t('Installing {0} is not available in this version yet.', describeSource(source)));
+        },
+    };
+    const installLinks = new InstallLinks(model, installFlow);
+    context.subscriptions.push(installLinks);
     // From the Shard Hub tab the source comes as the argument (a folder it already showed the permissions of).
     register('brokspace.installShard', async (arg?: unknown): Promise<boolean> => {
         const source =
@@ -880,7 +892,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     });
     void announceUpdate(context);
     void checkForUpdate(context, false);
-    return { state: () => model.state.kind };
+    return { state: () => model.state.kind, handleInstallLink: (uri) => installLinks.handleUri(uri) };
 }
 
 export function deactivate(): void {}
