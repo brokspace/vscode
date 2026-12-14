@@ -141,6 +141,45 @@ A **shard** is an add-on, and some bring Quick Skills. For example, install
 no files. Installed shards are in the **Shard Hub** tab, which can also install
 one from a folder (the online catalog is not open yet).
 
+### Installing a shard: what you see first
+
+Every shard install in Brokspace (**Brokspace: Install Shard…**, **Brokspace: Install
+from the Hub…**, a link, the install button of the Shard Hub tab) stops at one
+screen before anything is installed. It needs a brok that has
+`brok shard install --consent-stdio` (brok 0.29.0 or newer); with an older brok it
+says to run `brok upgrade` and installs nothing. It does not fall back to the old
+`--yes`.
+
+The screen shows the folder it installs into, the publisher, the Hub's verdict and
+evidence, what the shard asks for (files, network, programs, variables, events),
+whether brok enforces those permissions on this system, and the address of the Hub
+when it is not the default one. A link that names a digest also shows that it is
+pinned. Text the publisher wrote is shown as plain text, with control and
+direction characters made visible.
+
+- **Do Not Install** is the default button: Enter, Escape and **Cancel** install nothing.
+- A package the Hub marks **warn** has its own button, **Install unverified**. One
+  the Hub marks **deny** has no install button at all.
+- An update that asks for more than the version you approved lists what is new and
+  needs its own approval.
+- Nothing installs by itself. Installing a version you already have is refused; use
+  `brok` in a terminal if you mean to reinstall it.
+- Integrations are not installed from links; use the Integrations view.
+
+What the screen does not say: **a digest shows that the version is the one the page
+showed, not that the package or the Hub is honest**, and a verdict says which published
+rules the evidence meets, not that a package is safe. On macOS and Windows the
+permissions are shown but not enforced; the screen says so.
+
+A link looks like `vscode://brokspace.brokspace/install?v=1&package=…&version=…&digest=sha256:…`.
+VS Code first asks "Allow 'Brokspace' extension to open this URI?" (it can remember
+the answer), then the Brokspace screen follows. A malformed link (an unknown or repeated
+key, `latest`, an uppercase digest, a fragment, over 512 bytes) is refused with a short
+message. In Restricted Mode the extension is disabled by VS Code, so a link does
+nothing until you trust the folder. The parser also accepts the links of VS Code
+Insiders, VSCodium, Cursor and Windsurf, but Brokspace is only tested in VS Code
+(1.94 and the current release).
+
 ### Integrations
 
 The **Integrations** view (below Quick Skills; **Brokspace: Show Integrations**, or
