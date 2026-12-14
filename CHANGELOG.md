@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The strict parser for the Hub's install link (`src/core/install-link.ts`), the first step of one-click install from the Hub ([ADR 0041](https://github.com/brokspace/brok/blob/staging/docs/adr/0041-one-click-install-deep-link-and-editor-consent.md)). It reads `vscode://brokspace.brokspace/install?...` (and the canonical `brokspace://install?...`) and refuses everything unusual: unknown or repeated keys, `latest`, ranges and build metadata, an upper case digest, a link over 512 bytes, a fragment, a user name, a port, another host or path, a double percent encoding and `+`. Nothing uses it yet, so nothing changes in the editor; the test vectors are one JSON file (`test/fixture/install-links.json`) other parsers can reuse ([#218](https://github.com/brokspace/vscode/issues/218)).
+
 ## [0.16.0] - 2026-12-11
 
 ### Changed
