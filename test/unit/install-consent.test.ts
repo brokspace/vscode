@@ -5,11 +5,14 @@ import { describe, it } from 'node:test';
 import {
     approvalsNeeded,
     buildConsentScreen,
+    buildQuarantineScreen,
     type ConsentScreen,
     type ConsentStep,
     errorAdvice,
     estimateLines,
     packagePageUrl,
+    QUARANTINE_DOCS_URL,
+    quarantineNotice,
     runApprovals,
     safeText,
     type Translate,
@@ -428,5 +431,74 @@ describe('after the run', () => {
         assert.equal(packagePageUrl('acme/license-check'), 'https://hub.brokspace.org/packages/acme/license-check');
         assert.equal(packagePageUrl('acme/../../x'), undefined);
         assert.equal(packagePageUrl('Acme/x'), undefined);
+    });
+});
+
+describe('a quarantined version', () => {
+    const refusal = (what = 'this version', ref = 'acme/demo-shard@1.0.0') =>
+        `${ref} is refused: ${what} is quarantined on the Hub. Its moderators are reviewing it and have not found it safe. Nothing was installed. ` +
+        `If you have read the reasons on the package page and accept the risk, install it in a terminal with --allow-quarantined (brok asks you to confirm). See ${QUARANTINE_DOCS_URL}`;
+
+    it('is told apart from the other refusals by the sentence brok uses', () => {
+        const notice = quarantineNotice('moderated', refusal(), demo);
+        assert.deepEqual(notice, {
+            pkg: 'acme/demo-shard',
+            version: '1.0.0',
+            scope: 'version',
+            command: 'brok shard install acme/demo-shard@1.0.0 --allow-quarantined',
+        });
+        assert.equal(quarantineNotice('moderated', refusal('the package'), demo)?.scope, 'package');
+        for (const word of ['blocked', 'suspended', 'delisted']) {
+            assert.equal(
+                quarantineNotice('moderated', `acme/demo-shard@1.0.0 is refused: this version is ${word} on the Hub`, demo),
+                undefined,
+                word,
+            );
+        }
+        assert.equal(quarantineNotice('deny', refusal(), demo), undefined, 'another code');
+        assert.equal(quarantineNotice('failed', refusal(), demo), undefined);
+    });
+
+    it('takes the version brok resolved when the request had none', () => {
+        const unpinned: InstallSource = { kind: 'hub', namespace: 'acme', name: 'demo-shard' };
+        assert.equal(quarantineNotice('moderated', refusal('this version', 'acme/demo-shard@2.1.0-rc.1'), unpinned)?.version, '2.1.0-rc.1');
+    });
+
+    it('never builds a command from another package or version, or from text that is not a coordinate', () => {
+        assert.equal(quarantineNotice('moderated', refusal('this version', 'acme/other@1.0.0'), demo), undefined);
+        assert.equal(quarantineNotice('moderated', refusal('this version', 'evil/demo-shard@1.0.0'), demo), undefined);
+        assert.equal(quarantineNotice('moderated', refusal('this version', 'acme/demo-shard@1.0.1'), demo), undefined);
+        assert.equal(
+            quarantineNotice('moderated', refusal('this version', 'acme/demo-shard@latest'), { ...demo, version: undefined }),
+            undefined,
+        );
+        assert.equal(quarantineNotice('moderated', refusal('this version', 'Acme/Demo-Shard@1.0.0'), demo), undefined);
+        assert.equal(
+            quarantineNotice('moderated', refusal('this version', 'acme/demo-shard@1.0.0;rm'), { ...demo, version: undefined }),
+            undefined,
+        );
+        assert.equal(quarantineNotice('moderated', `note: ${refusal()}`, demo), undefined, 'the sentence must start the message');
+        assert.equal(quarantineNotice('moderated', refusal(), { kind: 'git', url: 'https://example.com/x.git' }), undefined);
+        assert.equal(quarantineNotice('moderated', refusal(), { kind: 'path', path: './x' }), undefined);
+    });
+
+    it('says why, that the editor cannot do it, and shows the exact terminal command', () => {
+        const notice = quarantineNotice('moderated', refusal(), demo);
+        assert.ok(notice);
+        const screen = buildQuarantineScreen(notice, t);
+        assert.match(screen.title, /acme\/demo-shard 1\.0\.0 is under moderator review/);
+        assert.match(screen.detail, /quarantined this version/);
+        assert.match(screen.detail, /Nothing was installed/);
+        assert.match(screen.detail, /never installs a quarantined version/);
+        assert.match(screen.detail, /in a terminal/);
+        assert.ok(screen.detail.endsWith('brok shard install acme/demo-shard@1.0.0 --allow-quarantined'));
+        assert.equal(screen.command, 'brok shard install acme/demo-shard@1.0.0 --allow-quarantined');
+        assert.equal(screen.copy, 'Copy command');
+        assert.match(QUARANTINE_DOCS_URL, /^https:\/\/github\.com\/brokspace\/brok\/blob\/main\/docs\/shards\.md#quarantined-packages$/);
+        const wholePackage = quarantineNotice('moderated', refusal('the package'), demo);
+        assert.ok(wholePackage);
+        const text = buildQuarantineScreen(wholePackage, t);
+        assert.match(text.title, /^acme\/demo-shard is under moderator review/);
+        assert.match(text.detail, /quarantined this package/);
     });
 });

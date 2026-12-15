@@ -24,12 +24,23 @@ describe('no shard install approves with --yes (#221)', () => {
             for (const match of text.matchAll(list)) {
                 assert.doesNotMatch(
                     match[0],
-                    /'--yes'|'-y'|--yes|--force|--allow-unverified|--allow-build|--accept-permission-changes/,
+                    /'--yes'|'-y'|--yes|--force|--allow-unverified|--allow-quarantined|--allow-build|--accept-permission-changes/,
                     `${file}: ${match[0]}`,
                 );
             }
             assert.doesNotMatch(text, /shard install[^\n`]*(--yes|\s-y\b)/, file);
         }
+    });
+
+    it('only shows `--allow-quarantined` as text for a terminal, and never passes it (ADR 0042)', () => {
+        const mentions = files
+            .filter(({ text }) => text.includes('allow-quarantined'))
+            .map(({ file }) => file.replaceAll(path.sep, '/'))
+            .sort();
+        // The forbidden list, and the command the notice shows (a string for the person to copy, never an argument).
+        assert.deepEqual(mentions, ['src/core/install-consent.ts', 'src/core/install-protocol.ts']);
+        const consent = files.find(({ file }) => file.replaceAll(path.sep, '/') === 'src/core/install-consent.ts')?.text ?? '';
+        assert.doesNotMatch(consent, /'--allow-quarantined'|"--allow-quarantined"/);
     });
 
     it('starts a shard install in one place only: the consented flow', () => {

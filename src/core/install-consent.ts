@@ -8,6 +8,7 @@
  * (control and bidirectional characters, length), and publisher text is labelled as the publisher's.
  */
 
+import { isPackagePart, isSemver } from './install-link';
 import type { ConsentEvent, Decision } from './install-protocol';
 import type { InstallSource } from './install-source';
 
@@ -503,4 +504,86 @@ export function errorAdvice(code: string): ErrorAdvice {
 /** The package page on the default Hub, for a `namespace/name` that is a valid coordinate; `undefined` otherwise. */
 export function packagePageUrl(pkg: string): string | undefined {
     return /^[a-z0-9]+(-[a-z0-9]+)*\/[a-z0-9]+(-[a-z0-9]+)*$/.test(pkg) ? `https://hub.brokspace.org/packages/${pkg}` : undefined;
+}
+
+/** Where brok explains quarantine and its one opt-in (docs/shards.md of brokspace/brok, ADR 0042). */
+export const QUARANTINE_DOCS_URL = 'https://github.com/brokspace/brok/blob/main/docs/shards.md#quarantined-packages';
+
+/** A version the Hub's moderators are reviewing, which brok refuses in this flow and the editor cannot open. */
+export interface QuarantineNotice {
+    /** `namespace/name`. */
+    pkg: string;
+    version: string;
+    /** What is under review: the whole package or this version. */
+    scope: 'package' | 'version';
+    /** The command for a terminal, built from the validated parts only. */
+    command: string;
+}
+
+const REFUSED_QUARANTINED = /^([^\s/@]+)\/([^\s/@]+)@(\S+) is refused: (the package|this version) is quarantined on the Hub\./;
+
+/**
+ * Whether a `moderated` error is a quarantine, and of what. brok has one code for every moderation state (quarantined,
+ * blocked, suspended, delisted) and says which in the message of the refusal (`gate` in brok-shard: `<ns>/<name>@<version> is
+ * refused: this version is quarantined on the Hub.`). Only that exact sentence counts, and only for the package that was asked
+ * for (a version too, when one was asked for), so the command shown is never built from text brok was not asked about.
+ * A moderation word this does not recognise stays a plain refusal.
+ */
+export function quarantineNotice(code: string, message: string, source: InstallSource): QuarantineNotice | undefined {
+    if (code !== 'moderated' || source.kind !== 'hub') {
+        return undefined;
+    }
+    const match = REFUSED_QUARANTINED.exec(message);
+    if (!match) {
+        return undefined;
+    }
+    const [, namespace, name, version, what] = match;
+    if (!isPackagePart(namespace) || !isPackagePart(name) || !isSemver(version)) {
+        return undefined;
+    }
+    if (namespace !== source.namespace || name !== source.name || (source.version !== undefined && version !== source.version)) {
+        return undefined;
+    }
+    const pkg = `${namespace}/${name}`;
+    return {
+        pkg,
+        version,
+        scope: what === 'the package' ? 'package' : 'version',
+        command: `brok shard install ${pkg}@${version} --allow-quarantined`,
+    };
+}
+
+/** The words of the quarantine notice: no acknowledgement happens here, only an explanation and the command to copy. */
+export interface QuarantineScreen {
+    title: string;
+    detail: string;
+    command: string;
+    copy: string;
+    docs: string;
+}
+
+export function buildQuarantineScreen(notice: QuarantineNotice, t: Translate): QuarantineScreen {
+    const identity = `${notice.pkg} ${notice.version}`;
+    return {
+        title:
+            notice.scope === 'package'
+                ? t('{0} is under moderator review, so the editor cannot install it', notice.pkg)
+                : t('{0} is under moderator review, so the editor cannot install it', identity),
+        detail: [
+            notice.scope === 'package'
+                ? t('The Hub quarantined this package while its moderators review it. They have not found it safe. Nothing was installed.')
+                : t('The Hub quarantined this version while its moderators review it. They have not found it safe. Nothing was installed.'),
+            '',
+            t(
+                'Brokspace never installs a quarantined version, and you cannot accept the risk here. That choice is made in a terminal, where brok asks you to type the package name.',
+            ),
+            '',
+            t('If you have read the reasons on the package page and accept the risk, run this command in a terminal:'),
+            '',
+            `    ${notice.command}`,
+        ].join('\n'),
+        command: notice.command,
+        copy: t('Copy command'),
+        docs: t('Open the Docs'),
+    };
 }
