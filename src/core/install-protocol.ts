@@ -22,6 +22,7 @@ export const FORBIDDEN_FLAGS = [
     '-y',
     '--force',
     '--allow-unverified',
+    '--allow-quarantined',
     '--allow-build',
     '--accept-permission-changes',
     '--hub',

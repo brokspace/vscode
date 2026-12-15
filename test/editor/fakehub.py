@@ -13,6 +13,9 @@ Packages (all in the namespace `acme`):
   deny-shard   1.0.0 deny
   wide-shard   1.0.0 reads src/;  1.1.0 reads src/ and secrets/, writes out/, network
   evil-shard   1.0.0 allow, a description with bidirectional and control characters
+  quarantined-shard 1.0.0 the version is quarantined (the Hub says deny, reason `quarantined`);
+  held-shard   1.0.0 the whole package is quarantined;
+  blocked-shard 1.0.0 the version is blocked by the moderators (a plain refusal, not a quarantine)
 """
 import gzip
 import hashlib
@@ -45,6 +48,13 @@ PACKAGES = {
         "1.1.0": dict(decision="allow", manifest=manifest("wide-shard", "1.1.0", read=("src/", "secrets/"), write=("out/",), network=True)),
     },
     "evil-shard": {"1.0.0": dict(decision="allow", manifest=manifest("evil-shard", "1.0.0", description=TEXT))},
+    # What the Hub answers for quarantine (brok ADR 0042): `deny` with the one reason `quarantined`, and the moderation state.
+    "quarantined-shard": {"1.0.0": dict(decision="deny", reason="quarantined", version_moderation="quarantined",
+                                        manifest=manifest("quarantined-shard", "1.0.0"))},
+    "held-shard": {"1.0.0": dict(decision="deny", reason="quarantined", package_moderation="quarantined",
+                                 manifest=manifest("held-shard", "1.0.0"))},
+    "blocked-shard": {"1.0.0": dict(decision="deny", reason="blocked", version_moderation="blocked",
+                                    manifest=manifest("blocked-shard", "1.0.0"))},
 }
 
 
@@ -100,14 +110,15 @@ class Hub(BaseHTTPRequestHandler):
                 return self.reply(200, {
                     "namespace": ns, "name": name, "version": version, "digest": d,
                     "commitSha": "0123456789abcdef0123456789abcdef01234567", "official": False,
-                    "packageModeration": "active", "versionModeration": "active",
+                    "packageModeration": info.get("package_moderation", "active"),
+                    "versionModeration": info.get("version_moderation", "active"),
                     "sources": [{"provider": "github_releases", "externalId": f"acme/{name}",
                                  "ref": f"{Hub.origin}/artifact/acme/{name}/{version}", "digest": d, "platform": None}],
                     "evidence": {"verdict": "passed", "analyzedDigest": d, "checkerVersion": "0.1.0", "rulesetVersion": "1.0.0",
                                  "signatureVerified": False, "provenanceVerified": False, "policyPassed": not deny},
                     "policy": {"ruleset": {"id": "hub-policy", "version": "1.0.0"}, "decision": info["decision"], "tier": "community",
                                "reasons": [] if info["decision"] == "allow" else
-                               [{"code": "no_analysis" if not deny else "blocked_rule", "severity": info["decision"],
+                               [{"code": info.get("reason") or ("no_analysis" if not deny else "blocked_rule"), "severity": info["decision"],
                                  "message": "No analysis." if not deny else "A rule of the Hub refuses this package."}]},
                     "installCommand": f"brok shard install {ns}/{name}",
                     "publisher": {"verified": ns == "acme", "trusted": False},

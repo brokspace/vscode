@@ -4443,6 +4443,51 @@ def one_click(editor, ws, user, env, extensions):
     check("one click: deny has no install button", toast("refuse") or toast("deny") or toast("policy"), toasts())
     check("one click: deny opens no screen", not dialog.count())
     clear()
+    # ------------------------------------------------------------ quarantine: explained, never installed, never accepted here
+    command = "brok shard install acme/quarantined-shard@1.0.0 --allow-quarantined"
+    open_link(query("quarantined-shard"))
+    body = screen("under moderator review")
+    check("one click: a quarantined version is explained, not shown as a generic failure",
+          body and "acme/quarantined-shard 1.0.0 is under moderator review, so the editor cannot install it" in body
+          and "quarantined this version" in body and "Nothing was installed" in body, body)
+    check("one click: the quarantine notice shows the exact terminal command and says only a terminal can accept it",
+          body and command in body and "never installs a quarantined version" in body and "in a terminal" in body, body)
+    check("one click: the quarantine notice offers Copy command and the docs, and nothing that installs",
+          sorted(buttons()) == ["Cancel", "Copy command", "Open the Docs"]
+          and page.evaluate("document.activeElement && document.activeElement.innerText") == "Copy command", buttons())
+    time.sleep(1.5)  # the "Checking..." notification goes away
+    shot(page, "one-click-quarantined")
+    dialog.locator(".dialog-buttons .monaco-button", has_text="Copy command").click()
+    check("one click: Copy command says it copied", toast("Command copied"), toasts())
+    editor.command("Brokspace: Install from the Hub")
+    pasted = page.locator(".quick-input-widget input.input")
+    pasted.wait_for(state="visible")
+    page.keyboard.press("Control+V")
+    check("one click: the clipboard holds exactly the command", pasted.input_value() == command, pasted.input_value())
+    page.keyboard.press("Escape")
+    check("one click: a quarantined version is not installed", "quarantined-shard" not in installed(), installed())
+    clear()
+    open_link(query("quarantined-shard"))
+    screen("under moderator review")
+    page.keyboard.press("Escape")
+    time.sleep(1)
+    check("one click: Escape on the quarantine notice closes it and installs nothing",
+          not dialog.count() and "quarantined-shard" not in installed(), installed())
+    clear()
+    open_link(query("held-shard"))
+    body = screen("under moderator review")
+    check("one click: a quarantined package says so and shows the command for its version",
+          body and "acme/held-shard is under moderator review" in body and "quarantined this package" in body
+          and "brok shard install acme/held-shard@1.0.0 --allow-quarantined" in body, body)
+    time.sleep(1.5)
+    shot(page, "one-click-quarantined-package")
+    page.keyboard.press("Escape")
+    time.sleep(1)
+    clear()
+    open_link(query("blocked-shard"))
+    check("one click: a blocked version stays a plain refusal with no quarantine notice",
+          toast("blocked") and not dialog.count(), (toasts(), buttons() if dialog.count() else None))
+    clear()
     open_link(query("warn-shard"))
     body = screen("Install acme/warn-shard 1.0.0")
     check("one click: warn says WARN and offers Install unverified, never a plain Install",

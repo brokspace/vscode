@@ -1518,5 +1518,12 @@
   "Pinned to {0}: the Hub still lists what the page showed. That does not prove the package or the Hub is honest.": "Fixado em {0}: o Hub ainda lista o que a página mostrou. Isso não prova que o pacote ou o Hub é honesto.",
   "Not pinned: installs what the Hub lists now ({0}).": "Não fixado: instala o que o Hub lista agora ({0}).",
   "Text from the publisher, not checked: {0}": "Texto do publicador, não verificado: {0}",
-  "Nothing installs until you choose. Full details: Brokspace output.": "Nada é instalado até você escolher. Detalhes completos: saída do Brokspace."
+  "Nothing installs until you choose. Full details: Brokspace output.": "Nada é instalado até você escolher. Detalhes completos: saída do Brokspace.",
+  "Command copied. Paste it in a terminal.": "Comando copiado. Cole em um terminal.",
+  "{0} is under moderator review, so the editor cannot install it": "{0} está em revisão pelos moderadores, então o editor não pode instalá-lo",
+  "The Hub quarantined this package while its moderators review it. They have not found it safe. Nothing was installed.": "O Hub colocou este pacote em quarentena enquanto os moderadores o revisam. Eles não o consideraram seguro. Nada foi instalado.",
+  "The Hub quarantined this version while its moderators review it. They have not found it safe. Nothing was installed.": "O Hub colocou esta versão em quarentena enquanto os moderadores a revisam. Eles não a consideraram segura. Nada foi instalado.",
+  "Brokspace never installs a quarantined version, and you cannot accept the risk here. That choice is made in a terminal, where brok asks you to type the package name.": "O Brokspace nunca instala uma versão em quarentena, e você não pode aceitar o risco aqui. Essa escolha é feita em um terminal, onde o brok pede que você digite o nome do pacote.",
+  "If you have read the reasons on the package page and accept the risk, run this command in a terminal:": "Se você leu os motivos na página do pacote e aceita o risco, rode este comando em um terminal:",
+  "Open the Docs": "Abrir a documentação"
 }

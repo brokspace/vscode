@@ -73,6 +73,7 @@ describe('the argv', () => {
         assert.deepEqual([...FORBIDDEN_FLAGS].sort(), [
             '--accept-permission-changes',
             '--allow-build',
+            '--allow-quarantined',
             '--allow-unverified',
             '--force',
             '--hub',

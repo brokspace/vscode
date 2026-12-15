@@ -160,6 +160,13 @@ direction characters made visible.
 - **Do Not Install** is the default button: Enter, Escape and **Cancel** install nothing.
 - A package the Hub marks **warn** has its own button, **Install unverified**. One
   the Hub marks **deny** has no install button at all.
+- A version the Hub's moderators have **quarantined** (under review) is not installed
+  and cannot be accepted here: Brokspace explains it and shows the terminal command,
+  `brok shard install namespace/name@X.Y.Z --allow-quarantined`, with a **Copy command**
+  button and a link to the [documentation](https://github.com/brokspace/brok/blob/main/docs/shards.md#quarantined-packages).
+  There brok shows the warning and asks you to type the package name. The extension
+  never passes that flag, and a link cannot carry it. A version the moderators
+  **blocked**, or a package they suspended or delisted, is refused with no command.
 - An update that asks for more than the version you approved lists what is new and
   needs its own approval.
 - Nothing installs by itself. Installing a version you already have is refused; use

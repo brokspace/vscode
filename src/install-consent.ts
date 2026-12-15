@@ -1,7 +1,18 @@
 // Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 import * as vscode from 'vscode';
-import { buildConsentScreen, type ConsentScreen, errorAdvice, packagePageUrl, runApprovals, safeText } from './core/install-consent';
+import {
+    buildConsentScreen,
+    buildQuarantineScreen,
+    type ConsentScreen,
+    errorAdvice,
+    packagePageUrl,
+    QUARANTINE_DOCS_URL,
+    type QuarantineNotice,
+    quarantineNotice,
+    runApprovals,
+    safeText,
+} from './core/install-consent';
 import { drive, FORBIDDEN_FLAGS, type InstallOutcome, installArgs } from './core/install-protocol';
 import { describeSource, type InstallSource } from './core/install-source';
 import { noLinks } from './core/text';
@@ -91,6 +102,25 @@ export class ConsentInstall implements InstallFlow {
         });
     }
 
+    /**
+     * A quarantined version: why the editor cannot install it, and the command for a terminal. Nothing here acknowledges the
+     * quarantine or runs the command: brok only accepts that in a terminal (ADR 0042), and the extension never passes the flag
+     * for it.
+     */
+    private async explainQuarantine(notice: QuarantineNotice): Promise<void> {
+        const screen = buildQuarantineScreen(notice, t);
+        this.output.appendLine(`\n${screen.title}\n${screen.detail}\n  ${QUARANTINE_DOCS_URL}`);
+        const copy: vscode.MessageItem = { title: screen.copy };
+        const docs: vscode.MessageItem = { title: screen.docs };
+        const choice = await showWarningMessage(screen.title, { modal: true, detail: screen.detail }, copy, docs);
+        if (choice === copy) {
+            await vscode.env.clipboard.writeText(screen.command);
+            void showInformationMessage(t('Command copied. Paste it in a terminal.'));
+        } else if (choice === docs) {
+            void vscode.env.openExternal(vscode.Uri.parse(QUARANTINE_DOCS_URL));
+        }
+    }
+
     private show(outcome: InstallOutcome, source: InstallSource, approved: boolean): void {
         switch (outcome.kind) {
             case 'installed': {
@@ -112,6 +142,11 @@ export class ConsentInstall implements InstallFlow {
                 this.output.appendLine(`  ${outcome.code}: ${safeText(outcome.message, 600)}`);
                 if (outcome.code === 'declined') {
                     void showInformationMessage(t('Nothing was installed.'));
+                    return;
+                }
+                const quarantine = quarantineNotice(outcome.code, outcome.message, source);
+                if (quarantine) {
+                    void this.explainQuarantine(quarantine);
                     return;
                 }
                 const advice = errorAdvice(outcome.code);
