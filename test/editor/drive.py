@@ -29,7 +29,7 @@ again, with a new profile, up to `STARTS` times (only the start is repeated, nev
 a check). BROKSPACE_ONLY=unified (a name of `PHASES` in
 `main`, comma separated) runs just those, to iterate on one change. BROKSPACE_ONLY=one_click drives installing from a
 link of the Hub against a stand-in Hub (test/editor/fakehub.py); it needs a brok with `--consent-stdio` and says so when
-it has none.
+it has none (a failure instead when BROKSPACE_REQUIRE_CONSENT_STDIO is set, as in CI).
 """
 import contextlib
 import json
@@ -4349,13 +4349,21 @@ def one_click(editor, ws, user, env, extensions):
     """
     page = editor.page
     if not has_consent_stdio(ws, env):
-        print("skip one_click: this brok has no `brok shard install --consent-stdio`", flush=True)
+        if os.environ.get("BROKSPACE_REQUIRE_CONSENT_STDIO"):
+            # CI downloads brok 0.29.0 or newer: a brok without the flag there is a wrong pin, not something to skip.
+            check("one click: this brok has `brok shard install --consent-stdio`", False)
+        else:
+            print("skip one_click: this brok has no `brok shard install --consent-stdio`", flush=True)
         return
     dialog = page.locator(".monaco-dialog-box")
 
     def open_link(query, path="/install"):
-        subprocess.run([str(CODE / "bin/code"), f"--user-data-dir={user}", extensions, "--open-url",
-                        f"vscode://brokspace.brokspace{path}?{query}"], env=env, capture_output=True, timeout=60)
+        # --no-sandbox as for the editor itself: on a CI runner the Chromium sandbox helper is not set up, and without it
+        # this second process never reaches the running editor, so the link is lost without a word.
+        done = subprocess.run([str(CODE / "bin/code"), "--no-sandbox", f"--user-data-dir={user}", extensions, "--open-url",
+                               f"vscode://brokspace.brokspace{path}?{query}"], env=env, capture_output=True, text=True, timeout=60)
+        if done.returncode:
+            print(f"warning: code --open-url exited {done.returncode}: {done.stderr.strip()[-300:]}", flush=True)
 
     def query(name="demo-shard", version="1.0.0", **more):
         digest = fakehub.digest(name, version) if version in fakehub.PACKAGES[name] else "sha256:" + "0" * 64

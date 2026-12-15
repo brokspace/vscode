@@ -10,6 +10,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 - **Quarantined versions are explained, not a generic failure** ([#233](https://github.com/brokspace/vscode/issues/233)): when brok refuses a Hub install because the package or the version is quarantined (the `moderated` error of `--consent-stdio`, [ADR 0042](https://github.com/brokspace/brok/blob/main/docs/adr/0042-quarantined-packages-need-an-explicit-acknowledgement.md)), the editor shows a short dialog: the version is under moderator review, nothing was installed, Brokspace cannot install it and the risk cannot be accepted in the editor, and the exact command for a terminal, `brok shard install namespace/name@X.Y.Z --allow-quarantined`, with **Copy command** and **Open the Docs** buttons. The extension never passes `--allow-quarantined` (a unit test fails if it does; brok treats it with `--consent-stdio` as a usage error), and shows the command only for the package that was asked for, with the name and version checked as a coordinate. A blocked version, a suspended or delisted package and any other `moderated` refusal stay a plain error with no command. English and Brazilian Portuguese. The stand-in Hub of `test/editor` has quarantined, quarantined-package and blocked packages, and the `one_click` phase of `drive.py` checks the dialog, the copied text, Escape and that nothing is installed.
 
+### Changed
+
+- **CI drives installing from a Hub link against brok 0.29.0** ([#232](https://github.com/brokspace/vscode/issues/232)): the editor job pinned brok v0.24.0, which has no `--consent-stdio`, so the `one_click` phase of `test/editor/drive.py` only skipped there. The job now downloads brok v0.29.0 (the pin carries the SHA-256 of the release's `brok-linux-x86_64.sha256`) and runs a second pass, `BROKSPACE_ONLY=one_click`, on the oldest and the current VS Code. With `BROKSPACE_REQUIRE_CONSENT_STDIO=1` (set in CI) a brok without the flag fails the phase instead of skipping it. The phase passes against brok 0.29.0 with no change to the checks.
+
 ## [0.17.0] - 2026-12-14
 
 ### Added
