@@ -103,8 +103,8 @@ jobs:
       - run: npm run package
       - name: Download brok, brok-agent and VS Code
         env:
-          BROK: https://github.com/brokspace/brok/releases/download/v0.24.0/brok-linux-x86_64
-          BROK_SHA256: 91441f597cfccae0182db0d607019f1126e1e9eee96c9d644cd7fe2fba58cd67
+          BROK: https://github.com/brokspace/brok/releases/download/v0.29.0/brok-linux-x86_64
+          BROK_SHA256: 75d0baf236c40fce5451320e4eb096862e72073b2c00c9daba42dfc1cfa77219
           AGENT: https://github.com/brokspace/brok-agent/releases/download/v0.10.0/brok-agent-linux-x86_64
           AGENT_SHA256: 99ddc9b972d962c5a38cb19525d276469ec97f5ccc331e2b7d2e9b09c3f8eabd
           VSCODE: ${{ matrix.vscode }}
@@ -118,6 +118,11 @@ jobs:
         run: |
           python3 -m pip install --quiet playwright==1.59.0
           xvfb-run -a -s "-screen 0 1400x900x24" python3 test/editor/drive.py ./*.vsix "$VSCODE_DIR" "$RUNNER_TEMP/brok" "$RUNNER_TEMP/brok-agent"
+      # Installing from a Hub link against a stand-in Hub (test/editor/fakehub.py). A phase of its own: it sets BROK_HUB_URL
+      # for the whole editor. It needs brok 0.29.0 (--consent-stdio), and without it the run fails instead of skipping.
+      - name: Drive installing from a Hub link
+        run: |
+          BROKSPACE_ONLY=one_click BROKSPACE_REQUIRE_CONSENT_STDIO=1 xvfb-run -a -s "-screen 0 1400x900x24" python3 test/editor/drive.py ./*.vsix "$VSCODE_DIR" "$RUNNER_TEMP/brok" "$RUNNER_TEMP/brok-agent"
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

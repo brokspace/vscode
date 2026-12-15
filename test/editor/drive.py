@@ -29,7 +29,7 @@ again, with a new profile, up to `STARTS` times (only the start is repeated, nev
 a check). BROKSPACE_ONLY=unified (a name of `PHASES` in
 `main`, comma separated) runs just those, to iterate on one change. BROKSPACE_ONLY=one_click drives installing from a
 link of the Hub against a stand-in Hub (test/editor/fakehub.py); it needs a brok with `--consent-stdio` and says so when
-it has none.
+it has none (a failure instead when BROKSPACE_REQUIRE_CONSENT_STDIO is set, as in CI).
 """
 import contextlib
 import json
@@ -4349,7 +4349,11 @@ def one_click(editor, ws, user, env, extensions):
     """
     page = editor.page
     if not has_consent_stdio(ws, env):
-        print("skip one_click: this brok has no `brok shard install --consent-stdio`", flush=True)
+        if os.environ.get("BROKSPACE_REQUIRE_CONSENT_STDIO"):
+            # CI downloads brok 0.29.0 or newer: a brok without the flag there is a wrong pin, not something to skip.
+            check("one click: this brok has `brok shard install --consent-stdio`", False)
+        else:
+            print("skip one_click: this brok has no `brok shard install --consent-stdio`", flush=True)
         return
     dialog = page.locator(".monaco-dialog-box")
 
