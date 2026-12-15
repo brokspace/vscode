@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-15
+
 ### Added
 
 - **Quarantined versions are explained, not a generic failure** ([#233](https://github.com/brokspace/vscode/issues/233)): when brok refuses a Hub install because the package or the version is quarantined (the `moderated` error of `--consent-stdio`, [ADR 0042](https://github.com/brokspace/brok/blob/main/docs/adr/0042-quarantined-packages-need-an-explicit-acknowledgement.md)), the editor shows a short dialog: the version is under moderator review, nothing was installed, Brokspace cannot install it and the risk cannot be accepted in the editor, and the exact command for a terminal, `brok shard install namespace/name@X.Y.Z --allow-quarantined`, with **Copy command** and **Open the Docs** buttons. The extension never passes `--allow-quarantined` (a unit test fails if it does; brok treats it with `--consent-stdio` as a usage error), and shows the command only for the package that was asked for, with the name and version checked as a coordinate. A blocked version, a suspended or delisted package and any other `moderated` refusal stay a plain error with no command. English and Brazilian Portuguese. The stand-in Hub of `test/editor` has quarantined, quarantined-package and blocked packages, and the `one_click` phase of `drive.py` checks the dialog, the copied text, Escape and that nothing is installed.
