@@ -27,7 +27,9 @@ open external links are never pressed. On failure, screenshots and the editor's
 log are left in out/editor. An editor that does not show its window is launched
 again, with a new profile, up to `STARTS` times (only the start is repeated, never
 a check). BROKSPACE_ONLY=unified (a name of `PHASES` in
-`main`, comma separated) runs just those, to iterate on one change.
+`main`, comma separated) runs just those, to iterate on one change. BROKSPACE_ONLY=one_click drives installing from a
+link of the Hub against a stand-in Hub (test/editor/fakehub.py); it needs a brok with `--consent-stdio` and says so when
+it has none.
 """
 import contextlib
 import json
@@ -42,12 +44,15 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import sync_playwright
+
+import fakehub  # next to this file: the stand-in Hub of the one_click phase
 
 VSIX, CODE, BROK, AGENT = (pathlib.Path(arg).resolve() for arg in sys.argv[1:5])
 OUT = pathlib.Path(__file__).resolve().parents[2] / "out" / "editor"
@@ -1261,7 +1266,13 @@ def malformed_shard(ws):
     return folder
 
 
-def shard_hub(editor, ws, user):
+def has_consent_stdio(ws, env):
+    """Whether this brok can show the consent screen of a shard install (brok 0.29.0)."""
+    done = subprocess.run(["brok", "shard", "install", "--help"], cwd=ws, env=env, capture_output=True, text=True)
+    return "--consent-stdio" in done.stdout
+
+
+def shard_hub(editor, ws, user, env):
     """The Shard Hub tab: installed shards, install from a folder, enable, remove, and the catalog coming soon (#162)."""
     page = editor.page
     code_editor(page)
@@ -1333,21 +1344,35 @@ def shard_hub(editor, ws, user):
           panel.inner_text()[-200:])
     field.fill(str(folder))
     check("the preview comes back for the path that is shown", until(lambda: preview.count(), 10))
+    consented = has_consent_stdio(ws, env)
     preview.get_by_role("button", name="Install").click()
-    check("Install asks first", until(lambda: dialog.is_visible() and "hub-demo" in dialog.inner_text(), 20),
-          dialog.inner_text() if dialog.count() else "")
-    dialog.get_by_role("button", name="Cancel").click()
-    time.sleep(1)
-    check("Cancel installs nothing", not panel.locator('[data-shard="hub-demo"]').count())
-    preview.get_by_role("button", name="Install").click()
-    until(lambda: dialog.is_visible(), 20)
-    dialog.get_by_role("button", name="Install").click()
+    if consented:
+        # Every install shows the consent screen of brok's own event (#220, #221); Do Not Install is its default.
+        check("Install asks first", until(lambda: dialog.is_visible() and "Install hub-demo 0.3.1" in dialog.inner_text(), 30),
+              dialog.inner_text() if dialog.count() else "")
+        dialog.get_by_role("button", name="Cancel", exact=True).click()
+        time.sleep(1)
+        check("Cancel installs nothing", not panel.locator('[data-shard="hub-demo"]').count())
+        preview.get_by_role("button", name="Install").click()
+        until(lambda: dialog.is_visible() and "Install hub-demo 0.3.1" in dialog.inner_text(), 30)
+        dialog.get_by_role("button", name="Install", exact=True).click()
+    else:
+        # An older brok cannot show the consent screen: the extension says so and never falls back to --yes (#221).
+        notice = page.locator(".notification-toast", has_text="needs brok")
+        check("an older brok is told to upgrade, and nothing is installed",
+              until(lambda: notice.count(), 30) and not dialog.count() and not panel.locator('[data-shard="hub-demo"]').count(),
+              page.locator(".notification-toast").all_inner_texts())
+        # The rest of the phase needs the shard: installed here the way a person with an older brok would.
+        subprocess.run(["brok", "shard", "install", "--yes", str(folder)], cwd=ws, env=env, check=True, capture_output=True)
+        editor.command("Brokspace: Refresh Status")
     row = panel.locator('[data-shard="hub-demo"]')
     check("the installed shard is listed", until(lambda: row.count(), 90), panel.inner_text()[-300:])
-    check("the field is empty again", field.input_value() == "", field.input_value())
+    if consented:  # what a finished install in the tab leaves; an install made outside it does not
+        check("the field is empty again", field.input_value() == "", field.input_value())
     check("a skill shard says it only has Quick Skills", "Quick Skills only" in row.inner_text(), row.inner_text())
     check("it shows its version and description", "0.3.1" in row.inner_text() and "A demo shard" in row.inner_text(), row.inner_text())
-    check("the tab offers to restart", "Restart Brokspace" in panel.inner_text(), panel.inner_text()[:300])
+    if consented:
+        check("the tab offers to restart", "Restart Brokspace" in panel.inner_text(), panel.inner_text()[:300])
     shot(page, "hub-installed-demo")
 
     # Enable state goes through brok config.
@@ -4316,6 +4341,165 @@ def knowledge_in_window(editor, ws, user, env):
     editor.resize(320)
 
 
+def one_click(editor, ws, user, env, extensions):
+    """Installing from a link of the Hub: the editor's own question, the consent screen and what each answer does (#222).
+
+    Runs against a stand-in Hub (`BROK_HUB_URL`) and only with a brok that has `--consent-stdio`; with an older one it
+    says so and checks nothing. Not part of the default run: BROKSPACE_ONLY=one_click.
+    """
+    page = editor.page
+    if not has_consent_stdio(ws, env):
+        print("skip one_click: this brok has no `brok shard install --consent-stdio`", flush=True)
+        return
+    dialog = page.locator(".monaco-dialog-box")
+
+    def open_link(query, path="/install"):
+        subprocess.run([str(CODE / "bin/code"), f"--user-data-dir={user}", extensions, "--open-url",
+                        f"vscode://brokspace.brokspace{path}?{query}"], env=env, capture_output=True, timeout=60)
+
+    def query(name="demo-shard", version="1.0.0", **more):
+        digest = fakehub.digest(name, version) if version in fakehub.PACKAGES[name] else "sha256:" + "0" * 64
+        pairs = {"v": "1", "package": f"acme/{name}", "version": version, "digest": digest, "type": "shard", **more}
+        return urllib.parse.urlencode(pairs)
+
+    def screen(text):
+        """The dialog that holds `text`, waited for; the editor's own question about the link is answered when it comes first."""
+        def look():
+            if not dialog.count():
+                return None
+            body = dialog.first.inner_text()
+            if "to open this URI" in body:
+                if not look.remembered:
+                    dialog.locator(".monaco-custom-toggle").first.click()  # "Do not ask me again for this extension"
+                    look.remembered = True
+                dialog.locator(".dialog-buttons .monaco-button", has_text="Open").first.click()
+                return None
+            return body if text in body else None
+        look.remembered = False
+        return until(look, 40)
+
+    def buttons():
+        return [b.inner_text().strip() for b in dialog.locator(".dialog-buttons .monaco-button").all()]
+
+    def toasts():
+        return page.locator(".notification-toast").all_inner_texts()
+
+    def toast(text, seconds=20):
+        return until(lambda: next((t for t in toasts() if text in t), None), seconds)
+
+    def clear():
+        page.evaluate("document.querySelectorAll('.notification-toast .codicon-notifications-clear').forEach((e) => e.click())")
+        time.sleep(0.3)
+
+    def installed():
+        return subprocess.run(["brok", "shard", "list"], cwd=ws, env=env, capture_output=True, text=True).stdout
+
+    def forget(name):
+        subprocess.run(["brok", "shard", "remove", name], cwd=ws, env=env, capture_output=True)
+
+    # ------------------------------------------------------------ an allowed package
+    open_link(query())
+    body = screen("Install acme/demo-shard 1.0.0")
+    check("one click: the link opens the consent screen", body, toasts())
+    shot(page, "one-click-consent")
+    check("one click: it names the folder, the publisher, the verdict, the permissions and the sandbox",
+          body and all(part in body for part in (str(ws), "Publisher: acme", "Verdict: allow", "read files: src/", "Sandbox:")), body)
+    check("one click: the Hub address is shown because it is not the default", body and "Hub address: http://127.0.0.1" in body, body)
+    check("one click: the choices are Install, Cancel and Do Not Install, and Do Not Install is the default",
+          buttons() == ["Install", "Cancel", "Do Not Install"]
+          and page.evaluate("document.activeElement && document.activeElement.innerText") == "Do Not Install", buttons())
+    page.keyboard.press("Enter")
+    check("one click: Enter installs nothing", toast("Nothing was installed") and "demo-shard" not in installed(), installed())
+    clear()
+    open_link(query())
+    screen("Install acme/demo-shard 1.0.0")
+    page.keyboard.press("Escape")
+    time.sleep(1.5)
+    check("one click: Escape installs nothing", "demo-shard" not in installed() and not dialog.count(), installed())
+    clear()
+
+    # ------------------------------------------------------------ a second link while one waits
+    open_link(query())
+    screen("Install acme/demo-shard 1.0.0")
+    open_link(query("warn-shard"))
+    check("one click: a second link is dropped while one waits", toast("Another install is waiting"), toasts())
+    dialog.locator(".dialog-buttons .monaco-button", has_text="Do Not Install").click()
+    time.sleep(1)
+    clear()
+
+    # ------------------------------------------------------------ links that are not valid
+    for what, bad in (("latest", query(version="latest")), ("an extra key", query() + "&yes=1"),
+                      ("a digest in capitals", query(digest=fakehub.digest("demo-shard", "1.0.0").upper()))):
+        open_link(bad)
+        check(f"one click: a link with {what} says it is not valid and opens no screen",
+              toast("not valid") and not dialog.count(), toasts())
+        clear()
+    open_link(query(), path="/other")
+    check("one click: another path is not handled", toast("does not handle this link"), toasts())
+    clear()
+
+    # ------------------------------------------------------------ deny, warn, a wider update, hostile text
+    open_link(query("deny-shard"))
+    check("one click: deny has no install button", toast("refuse") or toast("deny") or toast("policy"), toasts())
+    check("one click: deny opens no screen", not dialog.count())
+    clear()
+    open_link(query("warn-shard"))
+    body = screen("Install acme/warn-shard 1.0.0")
+    check("one click: warn says WARN and offers Install unverified, never a plain Install",
+          body and "WARN" in body and buttons() == ["Install unverified", "Cancel", "Do Not Install"], buttons())
+    shot(page, "one-click-warn")
+    dialog.locator(".dialog-buttons .monaco-button", has_text="Install unverified").click()
+    check("one click: warn installs after Install unverified", toast("installed", 40) and "warn-shard" in installed(), installed())
+    forget("warn-shard")
+    clear()
+    open_link(query("wide-shard", "1.0.0"))
+    screen("Install acme/wide-shard 1.0.0")
+    dialog.locator(".dialog-buttons .monaco-button", has_text="Install").first.click()
+    toast("installed", 40)
+    clear()
+    open_link(query("wide-shard", "1.1.0"))
+    body = screen("Install acme/wide-shard 1.1.0")
+    check("one click: an update that asks for more has its own button and lists what is new",
+          body and "More than the version you approved" in body and buttons()[0] == "Accept more permissions and install", buttons())
+    shot(page, "one-click-widened")
+    dialog.locator(".dialog-buttons .monaco-button", has_text="Do Not Install").click()
+    time.sleep(1)
+    clear()
+    forget("wide-shard")
+    open_link(query("evil-shard"))
+    body = screen("Install acme/evil-shard 1.0.0")
+    hostile = [c for c in (body or "") if c in "\u202e\u2069\u2066\x07"]
+    check("one click: text from the publisher shows no control or bidirectional character", body and not hostile and "Checks things" in body, repr(body))
+    dialog.locator(".dialog-buttons .monaco-button", has_text="Do Not Install").click()
+    time.sleep(1)
+    clear()
+
+    # ------------------------------------------------------------ approve
+    open_link(query())
+    screen("Install acme/demo-shard 1.0.0")
+    dialog.locator(".dialog-buttons .monaco-button", has_text="Install").first.click()
+    check("one click: Install installs the shard and offers a restart",
+          toast("demo-shard 1.0.0 installed", 40) and "demo-shard" in installed(), (toasts(), installed()))
+    shot(page, "one-click-installed")
+    clear()
+    open_link(query())
+    check("one click: the same version again is refused, never replaced", toast("already") and not dialog.count(), toasts())
+    clear()
+    forget("demo-shard")
+
+    # ------------------------------------------------------------ the command with no link
+    editor.command("Brokspace: Install from the Hub")
+    asked = page.locator(".quick-input-widget input.input")
+    asked.wait_for(state="visible")
+    asked.fill("acme/demo-shard@1.0.0")
+    page.keyboard.press("Enter")
+    body = screen("Install acme/demo-shard 1.0.0")
+    check("one click: the command opens the same screen and says it is not pinned", body and "Not pinned" in body, body)
+    dialog.locator(".dialog-buttons .monaco-button", has_text="Do Not Install").click()
+    time.sleep(1)
+    clear()
+
+
 def main():
     print(f"VS Code {VERSION} ({'Secondary Side Bar' if SECONDARY else 'Activity Bar'})", flush=True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
@@ -4353,6 +4537,12 @@ def main():
     env.update(HOME=str(root / "home"), BROKSPACE_HOME=str(root / "state"),
                PATH=os.pathsep.join([str(root / "bin"), *clean]))
     (root / "home").mkdir()
+    only = [name for name in os.environ.get("BROKSPACE_ONLY", "").split(",") if name]
+    hub = None
+    if "one_click" in only:
+        # brok asks this stand-in for the packages of the links; it is not started for a default run.
+        hub, hub_url = fakehub.serve()
+        env["BROK_HUB_URL"] = hub_url
     editor_process = None
     ws = None
     try:
@@ -4427,7 +4617,7 @@ def main():
                     "unified": lambda editor: unified_assistant(editor, ws, user),
                     "search_results": lambda editor: search_results_view(editor, ws, user, env),
                     "ai_models": lambda editor: ai_models(editor, ws, user),
-                    "hub": lambda editor: shard_hub(editor, ws, user),
+                    "hub": lambda editor: shard_hub(editor, ws, user, env),
                     "hub_looks": lambda editor: hub_looks(editor, ws, env, user),
                     "brok_agents": lambda editor: brok_agents(editor, ws, user, env),
                     "assistant_agents": lambda editor: assistant_agents(editor, ws, user, env),
@@ -4436,11 +4626,12 @@ def main():
                     "integrations": lambda editor: in_real_size(editor, integrations, ws, user, env),
                     "search_store": lambda editor: in_real_size(editor, search_store, ws, user, env),
                     "pt_br": lambda editor: pt_br(editor, ws, user),
+                    "one_click": lambda editor: one_click(editor, ws, user, env, extensions),
                 }
-                only = [name for name in os.environ.get("BROKSPACE_ONLY", "").split(",") if name]
                 for name, phase in phases.items():
-                    # The Portuguese pass checks the same places by their Portuguese names: it only runs when asked for.
-                    if name in only or (not only and name != "pt_br"):
+                    # The Portuguese pass checks the same places by their Portuguese names, and the one-click pass needs a
+                    # stand-in Hub and a brok that has `--consent-stdio`: they only run when asked for.
+                    if name in only or (not only and name not in ("pt_br", "one_click")):
                         phase(Editor(page))
             except Exception as error:
                 check("the run finished", False, error)
@@ -4452,6 +4643,8 @@ def main():
         if ws:
             subprocess.run(["brok", "stop"], cwd=ws, env=env, capture_output=True)
         server.shutdown()
+        if hub:
+            hub.shutdown()
         shutil.rmtree(root, ignore_errors=True)
     if failures:
         sys.exit(f"{len(failures)} failed: {', '.join(failures)}")

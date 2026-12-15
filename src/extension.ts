@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { registerBrokYml } from './brok-yml';
 import { registerChatParticipant } from './chat';
 import { isAtLeast, message } from './core/brok';
+import { parseInstallInput } from './core/install-source';
 import { assetName, installBrok, lacksAgent, networkCause } from './core/installer';
 import { memoryScopes } from './core/isolation';
 import { containerCommand, hasSecondarySidebar, NO_SECONDARY_SIDEBAR, runFirst, viewId } from './core/layout';
@@ -28,6 +29,8 @@ import { checkDue, latestExtensionRelease, newerRelease } from './core/updates';
 import { announcement } from './core/whatsnew';
 import { FormsController } from './forms';
 import { importSkill } from './import-skill';
+import { type InstallFlow, InstallLinks, type LinkOutcome } from './install';
+import { ConsentInstall } from './install-consent';
 import { Knowledge } from './knowledge';
 import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
@@ -51,6 +54,8 @@ const SECTIONS: SettingsSection[] = ['overview', 'model', 'search', 'memory', 'l
 export interface BrokspaceApi {
     /** Where Brokspace stands in this window: `ready`, `not-initialized`, `no-brok`... */
     state(): BrokspaceState['kind'];
+    /** Hands an install link to the handler, as the editor does; for tests. */
+    handleInstallLink(uri: vscode.Uri): Promise<LinkOutcome>;
 }
 
 export function activate(context: vscode.ExtensionContext): BrokspaceApi {
@@ -584,31 +589,32 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
         }
     });
     register('brokspace.importSkill', (arg?: unknown) => requireReady() && importSkill(model, arg));
+    // A link from the Hub, and "Install from the Hub...": one typed request, checked, one at a time (ADR 0041).
+    const installFlow: InstallFlow = new ConsentInstall(model, output);
+    const installLinks = new InstallLinks(model, installFlow);
+    context.subscriptions.push(installLinks);
     // From the Shard Hub tab the source comes as the argument (a folder it already showed the permissions of).
     register('brokspace.installShard', async (arg?: unknown): Promise<boolean> => {
-        const source =
+        const typed =
             typeof arg === 'string' && arg.trim()
                 ? arg.trim()
                 : await vscode.window.showInputBox({
-                      prompt: t('Install a shard: a git URL or a local folder. Its permissions are listed in the output.'),
+                      prompt: t(
+                          'Install a shard: namespace/name, a git URL or a local folder. The next screen shows what it asks for, and nothing is installed without your click.',
+                      ),
                       placeHolder: 'https://github.com/someone/some-shard',
                   });
-        const install = t('Install');
-        if (
-            source &&
-            (await showWarningMessage(
-                t('Install {0}? A shard runs on your machine with the permissions its shard.json declares.', source),
-                { modal: true },
-                install,
-            )) === install
-        ) {
-            return runInOutput(
-                t('Installing {0}', source),
-                ['shard', 'install', '--yes', source],
-                t('Shard installed. Restart Brokspace to start it.'),
-            );
+        if (!typed) {
+            return false;
         }
-        return false;
+        const parsed = parseInstallInput(typed);
+        if (!parsed.ok) {
+            void showWarningMessage(
+                t('That is not something Brokspace can install: use namespace/name, a git URL or the path of a folder.'),
+            );
+            return false;
+        }
+        return installLinks.install(parsed.source);
     });
     register('brokspace.removeShard', async (arg?: unknown): Promise<boolean> => {
         let name = typeof arg === 'string' ? arg : (arg as Item | undefined)?.shard?.name;
@@ -673,13 +679,9 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
             index: () => runInOutput(stepLabel(step), ['index'], undefined, true),
             restart: () => vscode.commands.executeCommand('brokspace.restart'),
             start: () => vscode.commands.executeCommand('brokspace.start'),
+            // The same screen as any shard: what brok-agent asks for is shown, and nothing is installed without a click.
             installAgent: async () => {
-                const install = t('Install');
-                const source = 'https://github.com/brokspace/brok-agent';
-                const question = t('Install {0}? A shard runs on your machine with the permissions its shard.json declares.', source);
-                if ((await showWarningMessage(question, { modal: true }, install)) === install) {
-                    await runInOutput(stepLabel(step), ['shard', 'install', '--yes', source]);
-                }
+                await installLinks.install({ kind: 'git', url: 'https://github.com/brokspace/brok-agent' });
             },
             setup: () => vscode.commands.executeCommand('brokspace.setup'),
             upgrade: () => showInformationMessage(t('Run "brok upgrade" in a terminal, then refresh.')),
@@ -880,7 +882,7 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     });
     void announceUpdate(context);
     void checkForUpdate(context, false);
-    return { state: () => model.state.kind };
+    return { state: () => model.state.kind, handleInstallLink: (uri) => installLinks.handleUri(uri) };
 }
 
 export function deactivate(): void {}

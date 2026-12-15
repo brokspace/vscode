@@ -51,6 +51,7 @@
   "cmd.exportHandover": "Export Handover Document",
   "cmd.chooseLevel": "Choose Level…",
   "cmd.installShard": "Install Shard…",
+  "cmd.installFromHub": "Install from the Hub…",
   "cmd.removeShard": "Remove Shard…",
   "cmd.addProvider": "Add Model Provider…",
   "cmd.refresh": "Refresh Status",

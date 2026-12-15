@@ -1,0 +1,606 @@
+{
+  "about": "Test vectors of ADR 0041 (brokspace/brok) section 3, expanded. `link` is the whole text, `result` is valid, malformed or unsupported_version; a valid one has the parsed `request`. Shared with the Hub's link builder and any other parser of the format.",
+  "vectors": [
+    {
+      "name": "editor: valid with type",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "valid",
+      "request": {
+        "namespace": "acme",
+        "name": "license-check",
+        "version": "1.2.0",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "type": "shard"
+      }
+    },
+    {
+      "name": "editor: valid prerelease, no type, %3A for colon",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0-rc.1&digest=sha256%3A0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "result": "valid",
+      "request": {
+        "namespace": "acme",
+        "name": "license-check",
+        "version": "1.2.0-rc.1",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      }
+    },
+    {
+      "name": "editor: lower case percent escapes",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "valid",
+      "request": {
+        "namespace": "acme",
+        "name": "license-check",
+        "version": "1.2.0",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "type": "shard"
+      }
+    },
+    {
+      "name": "editor: version latest",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=latest&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: build metadata",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.3%2Bbuild&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: plus sign",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.3+build&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: range",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=%5E1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: v prefix",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=v1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: leading zero in version",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=01.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: leading at sign",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=%40acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: double encoded slash",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%252Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: slash not encoded is still one decode",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme/license-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "valid",
+      "request": {
+        "namespace": "acme",
+        "name": "license-check",
+        "version": "1.2.0",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "type": "shard"
+      }
+    },
+    {
+      "name": "editor: upper case digest",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: digest twice",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: hub key",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard&hub=https%3A%2F%2Fevil.example",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: yes key",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard&yes=1",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: missing digest",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: short digest",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: unknown type",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=plugin",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: type integration parses",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=integration",
+      "result": "valid",
+      "request": {
+        "namespace": "acme",
+        "name": "license-check",
+        "version": "1.2.0",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "type": "integration"
+      }
+    },
+    {
+      "name": "editor: future version",
+      "link": "vscode://brokspace.brokspace/install?v=2&anything=1",
+      "result": "unsupported_version"
+    },
+    {
+      "name": "editor: future version with valid keys",
+      "link": "vscode://brokspace.brokspace/install?v=2&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "unsupported_version"
+    },
+    {
+      "name": "editor: v with leading zero",
+      "link": "vscode://brokspace.brokspace/install?v=01&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: v zero",
+      "link": "vscode://brokspace.brokspace/install?v=0&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: v missing",
+      "link": "vscode://brokspace.brokspace/install?package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: fragment",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard#x",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: longer than 512 bytes",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: empty value",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard&x=",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: pair without equals",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard&x",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: two equals",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard&x=1=2",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: invalid escape",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Glicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: encoded control character",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%0Alicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: encoded non-ASCII",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%C3%A9license-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: raw non-ASCII",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acmé%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: space",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=ac me%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: short namespace",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=a%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: upper case namespace",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=Acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: double dash",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=ac--me%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: leading dash",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=-acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: two slashes in package",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense%2Fcheck&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: package of 40 characters",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: valid with type",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "valid",
+      "request": {
+        "namespace": "acme",
+        "name": "license-check",
+        "version": "1.2.0",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "type": "shard"
+      }
+    },
+    {
+      "name": "canonical: valid prerelease, no type, %3A for colon",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.0-rc.1&digest=sha256%3A0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "result": "valid",
+      "request": {
+        "namespace": "acme",
+        "name": "license-check",
+        "version": "1.2.0-rc.1",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      }
+    },
+    {
+      "name": "canonical: lower case percent escapes",
+      "link": "brokspace://install?v=1&package=acme%2flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "valid",
+      "request": {
+        "namespace": "acme",
+        "name": "license-check",
+        "version": "1.2.0",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "type": "shard"
+      }
+    },
+    {
+      "name": "canonical: version latest",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=latest&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: build metadata",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.3%2Bbuild&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: plus sign",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.3+build&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: range",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=%5E1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: v prefix",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=v1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: leading zero in version",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=01.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: leading at sign",
+      "link": "brokspace://install?v=1&package=%40acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: double encoded slash",
+      "link": "brokspace://install?v=1&package=acme%252Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: slash not encoded is still one decode",
+      "link": "brokspace://install?v=1&package=acme/license-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "valid",
+      "request": {
+        "namespace": "acme",
+        "name": "license-check",
+        "version": "1.2.0",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "type": "shard"
+      }
+    },
+    {
+      "name": "canonical: upper case digest",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: digest twice",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: hub key",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard&hub=https%3A%2F%2Fevil.example",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: yes key",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard&yes=1",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: missing digest",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.0&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: short digest",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: unknown type",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=plugin",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: type integration parses",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=integration",
+      "result": "valid",
+      "request": {
+        "namespace": "acme",
+        "name": "license-check",
+        "version": "1.2.0",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "type": "integration"
+      }
+    },
+    {
+      "name": "canonical: future version",
+      "link": "brokspace://install?v=2&anything=1",
+      "result": "unsupported_version"
+    },
+    {
+      "name": "canonical: future version with valid keys",
+      "link": "brokspace://install?v=2&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "unsupported_version"
+    },
+    {
+      "name": "canonical: v with leading zero",
+      "link": "brokspace://install?v=01&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: v zero",
+      "link": "brokspace://install?v=0&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: v missing",
+      "link": "brokspace://install?package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: fragment",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard#x",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: longer than 512 bytes",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: empty value",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard&x=",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: pair without equals",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard&x",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: two equals",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard&x=1=2",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: invalid escape",
+      "link": "brokspace://install?v=1&package=acme%2Glicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: encoded control character",
+      "link": "brokspace://install?v=1&package=acme%0Alicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: encoded non-ASCII",
+      "link": "brokspace://install?v=1&package=acme%C3%A9license-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: raw non-ASCII",
+      "link": "brokspace://install?v=1&package=acmé%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: space",
+      "link": "brokspace://install?v=1&package=ac me%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: short namespace",
+      "link": "brokspace://install?v=1&package=a%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: upper case namespace",
+      "link": "brokspace://install?v=1&package=Acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: double dash",
+      "link": "brokspace://install?v=1&package=ac--me%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: leading dash",
+      "link": "brokspace://install?v=1&package=-acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: two slashes in package",
+      "link": "brokspace://install?v=1&package=acme%2Flicense%2Fcheck&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: package of 40 characters",
+      "link": "brokspace://install?v=1&package=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: trailing slash on the host path",
+      "link": "vscode://brokspace.brokspace/install/?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: other path",
+      "link": "vscode://brokspace.brokspace/other?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: upper case path",
+      "link": "vscode://brokspace.brokspace/Install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: other extension",
+      "link": "vscode://other.extension/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: case-insensitive scheme and host",
+      "link": "VSCODE://Brokspace.Brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "valid",
+      "request": {
+        "namespace": "acme",
+        "name": "license-check",
+        "version": "1.2.0",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "type": "shard"
+      }
+    },
+    {
+      "name": "editor: userinfo",
+      "link": "vscode://user@brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: port",
+      "link": "vscode://brokspace.brokspace:8080/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "editor: VS Code Insiders scheme",
+      "link": "vscode-insiders://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "valid",
+      "request": {
+        "namespace": "acme",
+        "name": "license-check",
+        "version": "1.2.0",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "type": "shard"
+      }
+    },
+    {
+      "name": "editor: Cursor scheme",
+      "link": "cursor://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "valid",
+      "request": {
+        "namespace": "acme",
+        "name": "license-check",
+        "version": "1.2.0",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "type": "shard"
+      }
+    },
+    {
+      "name": "editor: https is not an editor scheme",
+      "link": "https://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: with trailing slash",
+      "link": "brokspace://install/?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "valid",
+      "request": {
+        "namespace": "acme",
+        "name": "license-check",
+        "version": "1.2.0",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "type": "shard"
+      }
+    },
+    {
+      "name": "canonical: other host",
+      "link": "brokspace://remove?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: path after the host",
+      "link": "brokspace://install/x?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: v1 path form is not accepted",
+      "link": "brokspace://v1/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: userinfo",
+      "link": "brokspace://u@install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "canonical: port",
+      "link": "brokspace://install:1?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=shard",
+      "result": "malformed"
+    },
+    {
+      "name": "not a link",
+      "link": "hello",
+      "result": "malformed"
+    },
+    {
+      "name": "empty",
+      "link": "",
+      "result": "malformed"
+    },
+    {
+      "name": "no query",
+      "link": "vscode://brokspace.brokspace/install",
+      "result": "malformed"
+    }
+  ]
+}
