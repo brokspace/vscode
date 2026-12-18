@@ -25,7 +25,7 @@ For VS Code 1.94 or newer and editors built on it. English and Brazilian Portugu
 
 - **VS Code:** in the Extensions view, search **Brokspace** and select **Install**,
   or run `code --install-extension brokspace.brokspace`.
-- **Cursor, Windsurf, VSCodium:** in the Extensions view, search **Brokspace**.
+- **Cursor, Devin Desktop (formerly Windsurf), VSCodium:** in the Extensions view, search **Brokspace**.
   These editors take extensions from
   [Open VSX](https://open-vsx.org/extension/brokspace/brokspace).
 - **If your editor does not list it:** download the `.vsix` from
@@ -201,7 +201,7 @@ the answer), then the Brokspace screen follows. A malformed link (an unknown or 
 key, `latest`, an uppercase digest, a fragment, over 512 bytes) is refused with a short
 message. In Restricted Mode the extension is disabled by VS Code, so a link does
 nothing until you trust the folder. The parser also accepts the links of VS Code
-Insiders, VSCodium, Cursor and Windsurf, but Brokspace is only tested in VS Code
+Insiders, VSCodium, Cursor and Devin Desktop (formerly Windsurf), but Brokspace is only tested in VS Code
 (1.94 and the current release).
 
 ### Integrations
