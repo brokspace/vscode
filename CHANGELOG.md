@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-18
+
 ### Added
 
 - **Vote on a shard after installing it** ([brokspace/brok#600](https://github.com/brokspace/brok/issues/600)): when brok's `installed` event says `canVote: true` (it reported the install to the Hub and kept a voting receipt), the "installed" notification offers **Vote Up** and **Vote Down**, which run `brok shard vote namespace/name@X.Y.Z up|down --json`; the result shows the version's counts and offers **Take Vote Back** (`none`). Nothing is sent without a click, the receipt never passes through the extension, and an older brok (no `canVote`) shows no vote buttons.
