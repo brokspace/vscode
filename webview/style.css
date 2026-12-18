@@ -1025,13 +1025,23 @@ body.vscode-high-contrast-light .bk-hub-card {
     text-decoration: line-through;
 }
 
+/* Chips wrap inside the item: a long reason never scrolls the pack sideways, even at 170px. */
 .bk-pack-why {
-    margin-left: var(--bk-space-1);
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px var(--bk-space-1);
+    max-width: 100%;
+    padding-left: var(--bk-space-1);
+    box-sizing: border-box;
+    vertical-align: top;
 }
 
 .bk-pack-chip {
     display: inline-block;
-    margin: 0 var(--bk-space-1) 0 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+    margin: 0;
     padding: 0 var(--bk-space-1);
     border-radius: 3px;
     background: var(--vscode-badge-background);
@@ -1040,8 +1050,8 @@ body.vscode-high-contrast-light .bk-hub-card {
 }
 
 .bk-pack-buttons {
+    display: inline-block;
     margin-left: var(--bk-space-1);
-    white-space: nowrap;
 }
 
 .bk-pack-compare {
