@@ -21,6 +21,8 @@ import {
     installArgs,
     LineFramer,
     parseEventLine,
+    parseVoteResult,
+    voteArgs,
 } from '../../src/core/install-protocol';
 import { golden, ID } from './consent-fixtures';
 
@@ -663,5 +665,55 @@ describe('the driver over a real process', () => {
         } finally {
             fake.clean();
         }
+    });
+});
+
+describe('votes after an install (brokspace/brok#600)', () => {
+    it('reads canVote, false when brok does not send it', () => {
+        const golden = parseEventLine(JSON.stringify(INSTALLED));
+        assert.ok(golden.kind === 'event' && golden.event.event === 'installed' && golden.event.canVote === false);
+        const yes = parseEventLine(JSON.stringify({ ...INSTALLED, canVote: true }));
+        assert.ok(yes.kind === 'event' && yes.event.event === 'installed' && yes.event.canVote === true);
+        const { canVote: _, ...older } = INSTALLED as Record<string, unknown>;
+        const old = parseEventLine(JSON.stringify(older));
+        assert.ok(old.kind === 'event' && old.event.event === 'installed' && old.event.canVote === false);
+        const odd = parseEventLine(JSON.stringify({ ...INSTALLED, canVote: 'yes' }));
+        assert.ok(odd.kind === 'event' && odd.event.event === 'installed' && odd.event.canVote === false);
+    });
+
+    it('builds the vote argv for a Hub package and an exact version only', () => {
+        assert.deepEqual(voteArgs('acme/demo-shard', '1.0.0', 'up'), ['shard', 'vote', 'acme/demo-shard@1.0.0', 'up', '--json']);
+        assert.deepEqual(voteArgs('acme/demo-shard', '1.0.0-rc.1', 'none'), [
+            'shard',
+            'vote',
+            'acme/demo-shard@1.0.0-rc.1',
+            'none',
+            '--json',
+        ]);
+        for (const [pkg, version] of [
+            ['-x/y', '1.0.0'],
+            ['acme/demo', 'latest'],
+            ['https://github.com/a/b', '1.0.0'],
+            ['/home/me/shard', '1.0.0'],
+            ['acme/demo', '--yes'],
+            ['acme', '1.0.0'],
+        ]) {
+            assert.equal(voteArgs(pkg, version, 'up'), undefined, `${pkg}@${version}`);
+        }
+        assert.equal(voteArgs('acme/demo', '1.0.0', 'sideways' as 'up'), undefined);
+    });
+
+    it('reads the answer of brok shard vote --json', () => {
+        assert.deepEqual(parseVoteResult({ schema: 1, vote: 'up', stats: { installs: 3, upvotes: 1, downvotes: 0 } }), {
+            vote: 'up',
+            stats: { installs: 3, upvotes: 1, downvotes: 0 },
+        });
+        assert.deepEqual(parseVoteResult({ vote: 'none', stats: { installs: -1, upvotes: 'x' } }), {
+            vote: 'none',
+            stats: { installs: 0, upvotes: 0, downvotes: 0 },
+        });
+        assert.equal(parseVoteResult({ vote: 'maybe', stats: {} }), undefined);
+        assert.equal(parseVoteResult({ vote: 'up' }), undefined);
+        assert.equal(parseVoteResult(null), undefined);
     });
 });

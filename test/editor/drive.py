@@ -4632,6 +4632,25 @@ def one_click(editor, ws, user, env, extensions):
     check("one click: Install installs the shard and offers a restart",
           toast("demo-shard 1.0.0 installed", 40) and "demo-shard" in installed(), (toasts(), installed()))
     shot(page, "one-click-installed")
+    if fakehub.Hub.reports:
+        # brok reported the install as `editor` and kept a receipt (canVote): the notification offers a vote (brokspace/brok#600).
+        check("one click: the install was reported with the client kind only", fakehub.Hub.reports[-1] == {"client": "editor"},
+              fakehub.Hub.reports)
+        installed_toast = page.locator(".notification-toast", has_text="demo-shard 1.0.0 installed").first
+        check("one click: the installed notification offers Vote Up and Vote Down",
+              installed_toast.locator(".monaco-button", has_text="Vote Up").count()
+              and installed_toast.locator(".monaco-button", has_text="Vote Down").count(), installed_toast.inner_text())
+        installed_toast.locator(".monaco-button", has_text="Vote Up").click()
+        check("one click: Vote Up records a positive vote with brok shard vote",
+              toast("positive vote on acme/demo-shard@1.0.0 was recorded", 30)
+              and fakehub.Hub.votes.get("demo-shard@1.0.0") == "up", (toasts(), fakehub.Hub.votes))
+        shot(page, "one-click-voted")
+        voted = page.locator(".notification-toast", has_text="positive vote").first
+        voted.locator(".monaco-button", has_text="Take Vote Back").click()
+        check("one click: Take Vote Back sends none", toast("was taken back", 30)
+              and fakehub.Hub.votes.get("demo-shard@1.0.0") == "none", (toasts(), fakehub.Hub.votes))
+    else:
+        print("skip one click votes: this brok does not report installs (brokspace/brok#600)", flush=True)
     clear()
     open_link(query())
     check("one click: the same version again is refused, never replaced", toast("already") and not dialog.count(), toasts())
@@ -4694,6 +4713,8 @@ def main():
         # brok asks this stand-in for the packages of the links; it is not started for a default run.
         hub, hub_url = fakehub.serve()
         env["BROK_HUB_URL"] = hub_url
+        # The voting receipt goes to brok's secret store: the encrypted file, since this run has no keyring.
+        env["BROK_SECRET_STORE"] = "file"
     editor_process = None
     ws = None
     try:
