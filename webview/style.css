@@ -3194,3 +3194,116 @@ body.page-integrations #root {
         border: 1px solid CanvasText;
     }
 }
+
+/* `/pr`: the review step by step (issue 248). */
+.bk-review {
+    margin-top: 8px;
+    border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border));
+    border-radius: 4px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.bk-review-counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+}
+.bk-review-count[data-severity="error"] .codicon {
+    color: var(--vscode-editorError-foreground);
+}
+.bk-review-count[data-severity="warning"] .codicon {
+    color: var(--vscode-editorWarning-foreground);
+}
+.bk-review-count[data-severity="note"] .codicon {
+    color: var(--vscode-editorInfo-foreground);
+}
+.bk-review-progress {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.9em;
+}
+.bk-review-progress progress {
+    flex: 1;
+    height: 4px;
+}
+.bk-review-current {
+    border-left: 3px solid var(--vscode-editorInfo-foreground);
+    padding: 4px 8px;
+    background: var(--vscode-editor-inactiveSelectionBackground);
+}
+.bk-review-current[data-severity="error"] {
+    border-left-color: var(--vscode-editorError-foreground);
+}
+.bk-review-current[data-severity="warning"] {
+    border-left-color: var(--vscode-editorWarning-foreground);
+}
+.bk-review-current p {
+    margin: 4px 0;
+}
+.bk-review-step {
+    font-size: 0.85em;
+    opacity: 0.8;
+    display: flex;
+    gap: 8px;
+}
+.bk-review-title {
+    font-weight: 600;
+    margin: 2px 0;
+}
+.bk-review-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+}
+.bk-review-actions button {
+    background: var(--vscode-button-secondaryBackground);
+    color: var(--vscode-button-secondaryForeground);
+    border: none;
+    border-radius: 2px;
+    padding: 3px 8px;
+    cursor: pointer;
+}
+.bk-review-actions button:hover {
+    background: var(--vscode-button-secondaryHoverBackground);
+}
+.bk-review-actions button:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+}
+.bk-review-nav {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 6px;
+}
+.bk-review-state {
+    font-size: 0.8em;
+    padding: 0 4px;
+    border-radius: 2px;
+    background: var(--vscode-badge-background);
+    color: var(--vscode-badge-foreground);
+    margin-left: 4px;
+}
+.bk-review-files ul {
+    list-style: none;
+    margin: 2px 0 6px 0;
+    padding-left: 16px;
+}
+.bk-review-files li[data-state="dismissed"] button {
+    text-decoration: line-through;
+    opacity: 0.7;
+}
+.bk-review-files button[aria-current="step"] {
+    font-weight: 600;
+}
+.bk-review-file-name {
+    font-family: var(--vscode-editor-font-family);
+    font-size: 0.9em;
+}
+.bk-review-footer {
+    text-align: right;
+    font-size: 0.9em;
+}

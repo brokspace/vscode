@@ -385,6 +385,61 @@
         "category": "Brokspace"
       },
       {
+        "command": "brokspace.review.showFindings",
+        "title": "%cmd.reviewFindings%",
+        "category": "Brokspace"
+      },
+      {
+        "command": "brokspace.reviewPullRequest",
+        "title": "%cmd.reviewPullRequest%",
+        "category": "Brokspace"
+      },
+      {
+        "command": "brokspace.review.next",
+        "title": "%cmd.reviewNext%",
+        "category": "Brokspace"
+      },
+      {
+        "command": "brokspace.review.previous",
+        "title": "%cmd.reviewPrevious%",
+        "category": "Brokspace"
+      },
+      {
+        "command": "brokspace.review.clear",
+        "title": "%cmd.reviewClear%",
+        "category": "Brokspace"
+      },
+      {
+        "command": "brokspace.review.compare",
+        "title": "%cmd.reviewCompare%",
+        "category": "Brokspace"
+      },
+      {
+        "command": "brokspace.review.open",
+        "title": "%cmd.reviewOpen%",
+        "category": "Brokspace"
+      },
+      {
+        "command": "brokspace.review.dismiss",
+        "title": "%cmd.reviewDismiss%",
+        "category": "Brokspace"
+      },
+      {
+        "command": "brokspace.review.restore",
+        "title": "%cmd.reviewRestore%",
+        "category": "Brokspace"
+      },
+      {
+        "command": "brokspace.review.comment",
+        "title": "%cmd.reviewComment%",
+        "category": "Brokspace"
+      },
+      {
+        "command": "brokspace.review.askFix",
+        "title": "%cmd.reviewAskFix%",
+        "category": "Brokspace"
+      },
+      {
         "command": "brokspace.commitMessage",
         "title": "%cmd.commitMessage%",
         "category": "Brokspace",
@@ -734,6 +789,50 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "brokspace.review.compare",
+          "when": "false"
+        },
+        {
+          "command": "brokspace.review.open",
+          "when": "false"
+        },
+        {
+          "command": "brokspace.review.dismiss",
+          "when": "false"
+        },
+        {
+          "command": "brokspace.review.restore",
+          "when": "false"
+        },
+        {
+          "command": "brokspace.review.comment",
+          "when": "false"
+        },
+        {
+          "command": "brokspace.review.askFix",
+          "when": "false"
+        },
+        {
+          "command": "brokspace.review.showFindings",
+          "when": "brokspace.state == 'ready'"
+        },
+        {
+          "command": "brokspace.reviewPullRequest",
+          "when": "brokspace.state == 'ready'"
+        },
+        {
+          "command": "brokspace.review.next",
+          "when": "brokspace.state == 'ready'"
+        },
+        {
+          "command": "brokspace.review.previous",
+          "when": "brokspace.state == 'ready'"
+        },
+        {
+          "command": "brokspace.review.clear",
+          "when": "brokspace.state == 'ready'"
+        },
         {
           "command": "brokspace.chooseLevel",
           "when": "brokspace.state == 'ready'"

@@ -4,6 +4,7 @@
 
 import { parseAgentCommand } from './assistant-agents';
 import { parseLevelCommand } from './levels';
+import { parsePrCommand } from './review';
 import { parseRequest } from './text';
 
 export interface SlashEntry {
@@ -173,12 +174,13 @@ export function chooseRoute(text: string, llm: boolean): 'ask' | 'search' {
     return ASKING.test(clean) || words.length > 4 ? 'ask' : 'search';
 }
 
-/** Whether a message is one of the slash commands (`/review`, `/skill`, `/search`, `/remember`, `/level`, `/agent`, `/agents`), which no route changes. */
+/** Whether a message is one of the slash commands (`/review`, `/pr`, `/skill`, `/search`, `/remember`, `/level`, `/agent`, `/agents`), which no route changes. */
 export function isCommand(text: string): boolean {
     return (
         parseLocalCommand(text) !== undefined ||
         parseLevelCommand(text) !== undefined ||
         parseAgentCommand(text) !== undefined ||
+        parsePrCommand(text) !== undefined ||
         parseRequest(text).kind !== 'ask'
     );
 }

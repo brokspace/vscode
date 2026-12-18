@@ -41,6 +41,7 @@ import { declaredInWorkspace, mcpStatus } from './core/mcp';
 import { cliNameTaken, isAgentCli, knownCliPath, llmName, loginCommand } from './core/models';
 import { emptyProgress, type Progress, readProgress } from './core/onboarding';
 import type { AnswerRequest, BugInput, ContextPack, InstalledPocket, LinkInput } from './core/protocol';
+import { parsePrCommand, type ReviewView } from './core/review';
 import { isActive, suggestName as suggestAgentName } from './core/runs';
 import { markInterrupted, readHistory, remove, rename, type StoredSession, titleFrom, upsert, writeHistory } from './core/sessions';
 import {
@@ -55,12 +56,13 @@ import {
 import { previewShard } from './core/shard-folder';
 import type { ShardModelPick } from './core/shard-models';
 import { enabledKey, isBuiltin } from './core/shards';
-import { cite, parseRequest, type SessionTurn } from './core/text';
+import { cite, noLinks, parseRequest, type SessionTurn } from './core/text';
 import type { FormsController } from './forms';
 import { chooseLevel, currentLevel, levelSupport, upgradeHint } from './levels';
 import type { MemoryStore } from './memory';
 import type { BrokspaceModel } from './model';
 import { showErrorMessage, showInformationMessage, showWarningMessage } from './notify';
+import type { ReviewFindings } from './review';
 import type { AgentRuns } from './runs';
 import { openHit } from './search';
 import type {
@@ -98,6 +100,13 @@ let forms: FormsController | undefined;
 
 export function setFormsController(controller: FormsController): void {
     forms = controller;
+}
+
+let reviewFindings: ReviewFindings | undefined;
+
+/** The review findings the Assistant steps through with `/pr` (#248). */
+export function setReviewFindings(findings: ReviewFindings): void {
+    reviewFindings = findings;
 }
 
 /** Shared by both webviews: RPC with brok, commands, opening files and links. */
@@ -698,6 +707,7 @@ export class ChatPanel extends BrokspaceWebview {
             vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration('brokspace.mcp') && this.postOnboarding()),
             // A new brok, a folder set up, or `brok level set` in a terminal: the level menu follows.
             model.onDidChange(() => void this.postLevel()),
+            ...(reviewFindings ? [reviewFindings.onDidChange((view) => this.followReview(view))] : []),
             this.watchLevel(),
             // The named runs, from the table Brok Agents keeps: the strip and the runs in the conversation follow them.
             runs.onDidChange(() => this.postAgents()),
@@ -1579,6 +1589,52 @@ export class ChatPanel extends BrokspaceWebview {
     }
 
     /**
+     * `/pr`: finds the pull request of this branch, reviews it with brok's deterministic report and draws the
+     * findings step by step in the turn (#248). The turn follows the review until another one starts.
+     */
+    protected async runPullRequestReview(number: number | undefined, turn: ChatTurn, sink: AnswerSink): Promise<Answered> {
+        const findings = reviewFindings;
+        if (!findings) {
+            throw new Error(t('Reviews in the editor are not available here.'));
+        }
+        sink.progress(number ? t('Looking for pull request #{0}…', number) : t('Looking for the pull request of this branch…'));
+        const view = await findings.reviewPullRequest(number);
+        if (!view?.pr) {
+            throw new Error(t('No pull request was found for this branch. Push it and open one, or name it: `/pr 123`.'));
+        }
+        turn.review = view;
+        this.reviewTurn = turn.id;
+        // The first finding opens in the editor, highlighted, as the review starts there.
+        const first = view.findings[view.current];
+        if (first) {
+            void findings.reveal(first.fingerprint);
+        }
+        const text = view.findings.length
+            ? t(
+                  'Reviewed pull request #{0}, {1}: {2} findings in {3} files.',
+                  view.pr.number,
+                  view.pr.title,
+                  view.findings.length,
+                  view.files,
+              )
+            : t('Reviewed pull request #{0}, {1}: brok found nothing to flag.', view.pr.number, view.pr.title);
+        sink.markdown(noLinks(text));
+        return { text: noLinks(text), local: true };
+    }
+
+    /** The turn that draws the current review, updated as findings are opened, dismissed or commented. */
+    protected reviewTurn?: string;
+
+    protected followReview(view: ReviewView | undefined): void {
+        const turn = this.turns.find((item) => item.id === this.reviewTurn);
+        if (!turn) {
+            return;
+        }
+        turn.review = view;
+        this.post({ type: 'chat/review', id: turn.id, review: view });
+    }
+
+    /**
      * `/agents` shows the named runs, `/agent` starts one. Answered here, without the LLM:
      * the runs come from the table Brok Agents keeps, and the turn draws them live.
      */
@@ -1701,6 +1757,7 @@ export class ChatPanel extends BrokspaceWebview {
             parseLocalCommand(text) ?? (routed === 'search' ? { command: 'search', argument: text.trim() } : undefined);
         const level = parseLevelCommand(text);
         const agentCommand = parseAgentCommand(text);
+        const prCommand = parsePrCommand(text);
         if ((request.kind === 'ask' || request.kind === 'skill') && this.levelOverride) {
             request.collaboration = this.levelOverride;
         }
@@ -1710,13 +1767,15 @@ export class ChatPanel extends BrokspaceWebview {
             question: text.trim(),
             kind: aShard
                 ? 'skill'
-                : level
-                  ? 'level'
-                  : agentCommand
-                    ? agentCommand.kind === 'start'
-                        ? 'agent'
-                        : 'agents'
-                    : (local?.command ?? request.kind),
+                : prCommand
+                  ? 'review'
+                  : level
+                    ? 'level'
+                    : agentCommand
+                      ? agentCommand.kind === 'start'
+                          ? 'agent'
+                          : 'agents'
+                      : (local?.command ?? request.kind),
             shard: shard?.kind === 'run' ? { agent: shardRun?.agent } : undefined,
             answer: '',
             sources: [],
@@ -1724,7 +1783,7 @@ export class ChatPanel extends BrokspaceWebview {
             // The Assistant chose, and the other choice would have worked: the turn offers it.
             auto: routed !== undefined && route === 'auto' && llm ? true : undefined,
         };
-        const question = request.kind === 'ask' && !local && !level && !agentCommand && !aShard;
+        const question = request.kind === 'ask' && !local && !level && !agentCommand && !aShard && !prCommand;
         if (question && this.attached.length) {
             // Questions only: a review or a skill works from the repository, so the chips stay for the next question.
             const { included } = withinBudget(this.attached);
@@ -1763,13 +1822,15 @@ export class ChatPanel extends BrokspaceWebview {
             const result =
                 shard && shard.kind !== 'run'
                     ? whichSkill(shard, sink)
-                    : level
-                      ? await this.runLevel(text, sink)
-                      : agentCommand
-                        ? await this.runAgents(agentCommand, turn, sink, activity)
-                        : local
-                          ? await this.runLocal(local, sink, activity, running.token)
-                          : await answer(this.model, request, sink, running.token);
+                    : prCommand
+                      ? await this.runPullRequestReview(prCommand.number, turn, sink)
+                      : level
+                        ? await this.runLevel(text, sink)
+                        : agentCommand
+                          ? await this.runAgents(agentCommand, turn, sink, activity)
+                          : local
+                            ? await this.runLocal(local, sink, activity, running.token)
+                            : await answer(this.model, request, sink, running.token);
             activity.finish(running.token.isCancellationRequested ? 'cancelled' : 'done', {
                 resources: (result.done?.sources ?? []).map(cite),
             });

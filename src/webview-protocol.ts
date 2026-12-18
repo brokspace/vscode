@@ -14,6 +14,7 @@ import type { LevelState } from './core/levels';
 import type { Progress, StepId } from './core/onboarding';
 import type { TaskDetail } from './core/progress';
 import type { BrokInfo, BrokStatus, BugInput, ExportEvent, Memory, ReviewReport, SourceRef } from './core/protocol';
+import type { ReviewView } from './core/review';
 import type { RunRecord } from './core/runs';
 import type { UsageView } from './core/usage';
 
@@ -172,6 +173,8 @@ export interface ChatTurn {
     shard?: { agent?: string };
     /** Brok Agents runs this turn follows (`/agent`, `/agents`): drawn live while the run is known, `answer` otherwise. */
     agents?: { ids: string[] };
+    /** `/pr`: the review drawn step by step, while it is the current one. */
+    review?: ReviewView;
 }
 
 /** What the Brok Agents page draws: the runs and what limits them. */
@@ -230,6 +233,8 @@ export type HostMessage =
     | { type: 'chat/chunk'; id: string; text: string }
     | { type: 'chat/steps'; id: string; steps: ActivityStep[] }
     | { type: 'chat/done'; turn: ChatTurn }
+    /** The review of a `/pr` turn changed: a finding opened, dismissed or commented. */
+    | { type: 'chat/review'; id: string; review?: ReviewView }
     /** Levels: what brok supports, the stored level and this conversation's `/level`. */
     | { type: 'level/state'; level: LevelState }
     | { type: 'onboarding/state'; progress: Progress; mcpEnabled: boolean; busy?: Busy; task?: TaskDetail };

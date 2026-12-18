@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Review findings in the editor and a step-by-step pull request review** ([#248](https://github.com/brokspace/vscode/issues/248)): `/pr` (or `/pr 123`, or **Brokspace: Review the Pull Request of This Branch**) finds the pull request of the checked-out branch with `gh pr view --json` (GitHub's API for a public repository when `gh` is missing), runs `brok review --report --base=origin/<base>` (deterministic: no model, no network) and draws the review in the Assistant: a summary with counts and progress, the finding in focus with **Go to Code**, **Compare with Diff**, **Ask for a Fix**, **Dismiss**/**Restore**, **Comment on PR** and Previous/Next, and all findings by file to jump to. Findings are highlighted on their lines (by severity, with an overview ruler mark), and their hover explains them and offers the same actions. **Compare with Diff** opens the file against the merge base of the review. **Comment on PR** asks first, then posts an inline comment on the head commit (`gh api .../pulls/N/comments`), or a pull request comment for a finding without a line; it is offered only when `gh` is signed in. **Brokspace: Show Review Findings in the Editor** reviews your uncommitted changes the same way, with **Next/Previous Review Finding** and **Clear Review Findings**. A pull request on another branch than the checked-out one is refused with the `gh pr checkout` command. English and Brazilian Portuguese. The `pr_review` phase of `test/editor/drive.py` checks it in a real editor with a stand-in `gh`.
+
 ## [0.20.0] - 2026-12-18
 
 ### Added

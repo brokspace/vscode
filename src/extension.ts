@@ -35,13 +35,14 @@ import { Knowledge } from './knowledge';
 import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
 import { showErrorMessage, showInformationMessage, showWarningMessage } from './notify';
+import { ReviewFindings, registerReviewCommands } from './review';
 import { AgentRuns } from './runs';
 import { selectedQuery } from './search';
 import { readinessLines, stepLabel } from './status';
 import { UsageMonitor, UsageViewProvider, usageStatusBar } from './usage';
 import { AgentsTree, type Item, kindIcon, LinksTree, MembersTree, SkillsTree } from './views';
 import type { SettingsSection, ShowOptions } from './webview-protocol';
-import { AgentsPanel, ChatPanel, IntegrationsPanel, SettingsPanel, setFormsController } from './webviews';
+import { AgentsPanel, ChatPanel, IntegrationsPanel, SettingsPanel, setFormsController, setReviewFindings } from './webviews';
 
 const t = vscode.l10n.t;
 const INSTALL_URL = 'https://brokspace.org/docs/getting-started#1-install-brok';
@@ -64,10 +65,12 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     const memory = new MemoryStore(model, knowledge);
     const settings = new SettingsPanel(context, model, memory);
     const runs = new AgentRuns(model);
+    const findings = new ReviewFindings(model);
+    setReviewFindings(findings); // before the Assistant, which follows its reviews
     const chat = new ChatPanel(context, model, memory, runs);
     const agents = new AgentsPanel(context, model, memory, runs);
     const output = vscode.window.createOutputChannel('Brokspace');
-    context.subscriptions.push(model, knowledge, memory, runs, settings, chat, agents, output);
+    context.subscriptions.push(model, knowledge, memory, runs, settings, findings, chat, agents, output);
     context.subscriptions.push(...registerBrokYml(context, model));
 
     // Older editors have no Secondary Side Bar: the views contributed to the
@@ -317,6 +320,9 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     register('brokspace.chooseLevel', () => chat.chooseLevel());
     register('brokspace.review', () => requireReady() && chat.show('/review'));
     register('brokspace.reviewStaged', () => requireReady() && chat.show('/review staged'));
+    registerReviewCommands(findings, (id, run) => register(id, run as (...args: never[]) => unknown), {
+        show: (prompt, route) => requireReady() && chat.show(prompt, route),
+    });
     register('brokspace.runSkill', async (arg?: unknown) => {
         const root = model.root;
         if (!root || !requireReady()) {
