@@ -6,8 +6,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Brok } from '../../src/core/brok';
-import { arrangedText, arrangePack, canArrange, chipOf, contextTurns, packItem } from '../../src/core/context';
-import { engineUnsupported, packArgs } from '../../src/core/knowledge';
+import { arrangedText, arrangePack, canArrange, chipOf, contextTurns, packItem, pocketRows } from '../../src/core/context';
+import { engineUnsupported, packArgs, readShardPockets } from '../../src/core/knowledge';
 import type { ContextPack, PackItem } from '../../src/core/protocol';
 
 const PACK: ContextPack = {
@@ -79,7 +79,7 @@ describe('the Context panel of a pack', () => {
         assert.equal(chip.pack?.items[2]?.pocket, 'acme/payments@1.0.0');
         assert.equal(chip.pack?.items[1]?.stale, true);
         assert.deepEqual(chip.pack?.items[2]?.why, ['relates to src/orders/create.ts']);
-        assert.deepEqual(chip.pack?.pockets, [{ name: 'acme/payments@1.0.0', used: 1, leftOut: 2 }]);
+        assert.deepEqual(chip.pack?.pockets, [{ name: 'acme/payments@1.0.0', active: true, reasons: [], used: 1, leftOut: 2, sources: 0 }]);
         assert.equal(chip.pack?.engine, 'lexical');
     });
 
@@ -137,5 +137,62 @@ describe('a brok without pack engines', { skip: process.platform === 'win32' && 
         const brok = new Brok(file);
         assert.equal((await brok.contextPack(dir, 'x', 1000)).task, 'retry checkout');
         await assert.rejects(brok.contextPack(dir, 'x', 1000, undefined, 'graph'), (error) => engineUnsupported(error));
+    });
+});
+
+describe('installed pockets in the Context panel', () => {
+    const listed = JSON.stringify({
+        schema: 1,
+        shards: [
+            {
+                name: 'team',
+                pockets: [
+                    { name: 'web', active: false, reasons: ['no file in TypeScript'], sources: ['/s/web/POCKET.md'] },
+                    {
+                        name: 'api',
+                        active: true,
+                        reasons: ['applies_to is empty: always applies'],
+                        sources: ['/s/api/POCKET.md', '/s/api/items/a.md'],
+                    },
+                ],
+            },
+            { name: 'code-only' },
+        ],
+    });
+
+    it('reads every installed pocket, active or not, with why and its sources', () => {
+        const pockets = readShardPockets(listed);
+        assert.deepEqual(
+            pockets.map((p) => [p.name, p.active, p.sources.length]),
+            [
+                ['team/web', false, 1],
+                ['team/api', true, 2],
+            ],
+        );
+        assert.throws(() => readShardPockets('{"schema":2,"shards":[]}'));
+    });
+
+    it('shows inactive pockets with their reason after the active ones, and what the pack took', () => {
+        const pack = {
+            schema: 1,
+            task: 't',
+            text: 'x',
+            pockets: [{ shard: 'team', pocket: 'api', version: '1.0.0', items_used: 2, items_left_out: 1 }],
+        } as ContextPack;
+        const rows = pocketRows(pack, readShardPockets(listed));
+        assert.deepEqual(
+            rows.map((r) => [r.name, r.active, r.used, r.index, r.sources]),
+            [
+                ['team/api@1.0.0', true, 2, 1, 2],
+                ['team/web', false, 0, 0, 1],
+            ],
+        );
+        assert.deepEqual(rows[1]?.reasons, ['no file in TypeScript']);
+        // An older brok lists nothing: the pockets the pack used, without sources.
+        assert.deepEqual(
+            pocketRows(pack).map((r) => [r.name, r.index, r.sources]),
+            [['team/api@1.0.0', undefined, 0]],
+        );
+        assert.equal(chipOf(packItem('p', 'Pack', pack), false).pack?.installedKnown, false);
     });
 });

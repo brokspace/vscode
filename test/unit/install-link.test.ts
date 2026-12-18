@@ -241,7 +241,7 @@ describe('property: any input', () => {
         assert.match(request.version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$/);
         assert.ok(!request.version.startsWith('-') && !request.version.includes('+') && request.version !== 'latest');
         assert.match(request.digest, /^sha256:[0-9a-f]{64}$/);
-        assert.ok(request.type === undefined || ['shard', 'skill', 'agent', 'integration'].includes(request.type));
+        assert.ok(request.type === undefined || ['shard', 'skill', 'agent', 'context', 'integration'].includes(request.type));
         assert.deepEqual(
             Object.keys(request).filter((key) => !['namespace', 'name', 'version', 'digest', 'type'].includes(key)),
             [],

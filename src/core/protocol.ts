@@ -213,6 +213,18 @@ export interface ContextPack {
     engine?: { name?: string };
 }
 
+/** One installed pocket as `brok shard list --json` gives it (brok with `--json` on shard list only). */
+export interface InstalledPocket {
+    /** `<shard>/<pocket>`. */
+    name: string;
+    /** Whether `applies_to` matches this workspace and the pocket is not turned off. */
+    active: boolean;
+    /** Why it is active or not, in brok's words. */
+    reasons: string[];
+    /** Absolute paths of `POCKET.md` and the item files, as brok gave them. */
+    sources: string[];
+}
+
 /** One installed pocket as a pack used it. */
 export interface PocketUse {
     shard: string;

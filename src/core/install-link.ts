@@ -12,7 +12,7 @@
 export const MAX_LINK_BYTES = 512;
 const MAX_VERSION_LENGTH = 64;
 
-export type InstallLinkType = 'shard' | 'skill' | 'agent' | 'integration';
+export type InstallLinkType = 'shard' | 'skill' | 'agent' | 'context' | 'integration';
 
 /** What a valid link asks for: one published version, pinned by the Hub's version digest. */
 export interface InstallRequest {
@@ -39,7 +39,7 @@ export type InstallLinkResult = { ok: true; request: InstallRequest } | { ok: fa
 
 const KEYS = ['v', 'package', 'version', 'digest', 'type'] as const;
 const REQUIRED = ['package', 'version', 'digest'] as const;
-const TYPES: readonly string[] = ['shard', 'skill', 'agent', 'integration'];
+const TYPES: readonly string[] = ['shard', 'skill', 'agent', 'context', 'integration'];
 /** The schemes of the editors that route by extension id. The Hub adds one only after it was checked in that editor. */
 const EDITOR_SCHEMES = ['vscode', 'vscode-insiders', 'vscodium', 'cursor', 'windsurf'];
 export const EXTENSION_ID = 'brokspace.brokspace';

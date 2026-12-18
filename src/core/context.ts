@@ -8,7 +8,7 @@
  */
 
 import type { ContextChip, PackSummary } from '../webview-protocol';
-import type { ContextPack, ConversationTurn, PackItem } from './protocol';
+import type { ContextPack, ConversationTurn, InstalledPocket, PackItem } from './protocol';
 
 export const MAX_ITEM_CHARS = 12_000;
 export const MAX_TOTAL_CHARS = 40_000;
@@ -37,6 +37,8 @@ export interface ContextItem {
     compare?: ContextPack;
     /** Why there is no side-by-side view although it was asked for (an older brok). */
     compareNote?: string;
+    /** Every installed pocket of the workspace, active or not; absent with a brok without `shard list --json`. */
+    installed?: InstalledPocket[];
 }
 
 export interface PackArrangement {
@@ -117,11 +119,44 @@ export function arrangePack(item: ContextItem, index: number, action: PackAction
         arrangement,
         compare: item.compare,
         compareNote: item.compareNote,
+        installed: item.installed,
     };
 }
 
 /** A path brok gave that is safe to open: no full path of this machine, nothing outside the workspace. */
 const openable = (path?: string): boolean => !!path && !/^([A-Za-z]:|[\\/]|\.\.)/.test(path);
+
+/**
+ * The pockets of the panel: every installed one with whether it applies and why (when brok can list them), and what
+ * the pack took of each that applies. `index` is the pocket's place in `installed`, for opening its sources.
+ */
+export function pocketRows(pack: ContextPack, installed?: InstalledPocket[]): PackSummary['pockets'] {
+    const used = new Map((pack.pockets ?? []).map((pocket) => [`${pocket.shard}/${pocket.pocket}`, pocket]));
+    if (!installed) {
+        return [...used.values()].map((pocket) => ({
+            name: `${pocket.shard}/${pocket.pocket}@${pocket.version}`,
+            active: true,
+            reasons: [],
+            used: pocket.items_used,
+            leftOut: pocket.items_left_out,
+            sources: 0,
+        }));
+    }
+    return installed
+        .map((pocket, index) => {
+            const inPack = used.get(pocket.name);
+            return {
+                index,
+                name: inPack ? `${pocket.name}@${inPack.version}` : pocket.name,
+                active: pocket.active,
+                reasons: pocket.reasons,
+                used: inPack?.items_used ?? 0,
+                leftOut: inPack?.items_left_out ?? 0,
+                sources: pocket.sources.length,
+            };
+        })
+        .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
+}
 
 function packSummary(item: ContextItem, pack: ContextPack): PackSummary {
     const items = pack.items ?? [];
@@ -152,11 +187,8 @@ function packSummary(item: ContextItem, pack: ContextPack): PackSummary {
                 dropped: !!arrangement?.dropped.includes(index),
             };
         }),
-        pockets: (pack.pockets ?? []).map((pocket) => ({
-            name: `${pocket.shard}/${pocket.pocket}@${pocket.version}`,
-            used: pocket.items_used,
-            leftOut: pocket.items_left_out,
-        })),
+        pockets: pocketRows(pack, item.installed),
+        installedKnown: !!item.installed,
         ...(item.compare
             ? {
                   compare: {
