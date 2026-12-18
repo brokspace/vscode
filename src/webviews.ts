@@ -22,16 +22,25 @@ import {
 } from './core/assistant-agents';
 import { CancelledError, isAtLeast, message } from './core/brok';
 import { chooseRoute, isCommand, isRoute, type LocalCommand, parseLocalCommand, type Route } from './core/composer';
-import { type ContextItem, chipOf, contextTurns, MAX_ITEM_CHARS, MAX_TOTAL_CHARS, packItem, withinBudget } from './core/context';
+import {
+    arrangePack,
+    type ContextItem,
+    chipOf,
+    contextTurns,
+    MAX_ITEM_CHARS,
+    MAX_TOTAL_CHARS,
+    packItem,
+    withinBudget,
+} from './core/context';
 import { entryText, groupHistory, isHistoryKind } from './core/history';
-import { notificationText } from './core/knowledge';
+import { engineUnsupported, notificationText } from './core/knowledge';
 import { Latest } from './core/latest';
 import { hasSecondarySidebar, localCommand, openChatCommands, runFirst } from './core/layout';
 import { type Collaboration, type Flavor, levelLabel, parseLevelCommand } from './core/levels';
 import { declaredInWorkspace, mcpStatus } from './core/mcp';
 import { cliNameTaken, isAgentCli, knownCliPath, llmName, loginCommand } from './core/models';
 import { emptyProgress, type Progress, readProgress } from './core/onboarding';
-import type { AnswerRequest, BugInput, LinkInput } from './core/protocol';
+import type { AnswerRequest, BugInput, ContextPack, InstalledPocket, LinkInput } from './core/protocol';
 import { isActive, suggestName as suggestAgentName } from './core/runs';
 import { markInterrupted, readHistory, remove, rename, type StoredSession, titleFrom, upsert, writeHistory } from './core/sessions';
 import {
@@ -1277,7 +1286,7 @@ export class ChatPanel extends BrokspaceWebview {
                 (_progress, token) => {
                     const abort = new AbortController();
                     token.onCancellationRequested(() => abort.abort());
-                    return this.model.brok.contextPack(root, about, MAX_ITEM_CHARS, abort.signal);
+                    return this.packs(root, about, abort.signal);
                 },
             );
             // A new chat started meanwhile: the pack was for the old one.
@@ -1287,7 +1296,13 @@ export class ChatPanel extends BrokspaceWebview {
             const short = about.replace(/\s+/g, ' ');
             const label = t('Context Pack: {0}', short.length > 60 ? `${short.slice(0, 59)}…` : short);
             // One pack at a time: the new one is for the task at hand.
-            this.attached = [...this.attached.filter((item) => item.kind !== 'pack'), packItem(crypto.randomUUID(), label, pack)];
+            const item = {
+                ...packItem(crypto.randomUUID(), label, pack.pack),
+                compare: pack.compare,
+                compareNote: pack.compareNote,
+                installed: pack.installed,
+            };
+            this.attached = [...this.attached.filter((existing) => existing.kind !== 'pack'), item];
             this.postContext();
             // Only now: opening the chat first would take the keyboard from the question about the task.
             this.show();
@@ -1296,6 +1311,72 @@ export class ChatPanel extends BrokspaceWebview {
                 void showErrorMessage(t('Brokspace could not build the Context Pack: {0}', notificationText(message(error))));
             }
         }
+    }
+
+    /**
+     * The pack of the task and, with `brokspace.pack.compareEngines`, the graph
+     * engine's pack beside it. A brok without `--engine` gives the default pack
+     * only, and the view says so.
+     */
+    /** Opens `POCKET.md` of a pocket, or the source the user picks among it and its items. */
+    private async openPocketSources(sources: string[]): Promise<void> {
+        const files = sources.filter((source) => path.isAbsolute(source) && /\.(md|ya?ml|json)$/i.test(source));
+        if (!files.length) {
+            return;
+        }
+        const picked =
+            files.length === 1
+                ? files[0]
+                : (
+                      await vscode.window.showQuickPick(
+                          files.map((file) => ({ label: path.basename(file), description: path.basename(path.dirname(file)), file })),
+                          { placeHolder: t('Pocket sources: open one') },
+                      )
+                  )?.file;
+        if (picked) {
+            await vscode.window.showTextDocument(vscode.Uri.file(picked), { preview: true });
+        }
+    }
+
+    private async packs(
+        root: string,
+        task: string,
+        signal: AbortSignal,
+    ): Promise<{ pack: ContextPack; compare?: ContextPack; compareNote?: string; installed?: InstalledPocket[] }> {
+        // A brok without `shard list --json` lists no pockets: the panel shows those the pack used.
+        const [packs, installed] = await Promise.all([
+            this.enginePacks(root, task, signal),
+            this.model.brok.shardPockets(root, signal).catch(() => undefined),
+        ]);
+        return { ...packs, installed };
+    }
+
+    private async enginePacks(
+        root: string,
+        task: string,
+        signal: AbortSignal,
+    ): Promise<{ pack: ContextPack; compare?: ContextPack; compareNote?: string }> {
+        const brok = this.model.brok;
+        if (!vscode.workspace.getConfiguration('brokspace').get<boolean>('pack.compareEngines', false)) {
+            return { pack: await brok.contextPack(root, task, MAX_ITEM_CHARS, signal) };
+        }
+        const [lexical, graph] = await Promise.allSettled([
+            brok.contextPack(root, task, MAX_ITEM_CHARS, signal, 'lexical'),
+            brok.contextPack(root, task, MAX_ITEM_CHARS, signal, 'graph'),
+        ]);
+        if (lexical.status === 'rejected') {
+            if (!engineUnsupported(lexical.reason)) {
+                throw lexical.reason;
+            }
+            return {
+                pack: await brok.contextPack(root, task, MAX_ITEM_CHARS, signal),
+                compareNote: t('This brok has no pack engines (brok pack --engine): showing its only pack. Try "brok upgrade".'),
+            };
+        }
+        if (graph.status === 'rejected') {
+            return { pack: lexical.value, compareNote: t('The graph engine could not build a pack: {0}', message(graph.reason)) };
+        }
+        return { pack: lexical.value, compare: graph.value };
     }
 
     protected async addContext(source: ContextSource, task?: string): Promise<void> {
@@ -1359,6 +1440,25 @@ export class ChatPanel extends BrokspaceWebview {
                 const item = this.attached.find((attached) => attached.id === msg.id)?.pack?.items?.[msg.index];
                 if (item) {
                     void this.memory.knowledge.actions.openEvidence(item.path, item.start_line, item.end_line);
+                }
+                return;
+            }
+            case 'context/packItem':
+                if (['pin', 'unpin', 'drop', 'restore'].includes(msg.action) && Number.isInteger(msg.index)) {
+                    this.attached = this.attached.map((item) => (item.id === msg.id ? arrangePack(item, msg.index, msg.action) : item));
+                    this.postContext();
+                }
+                return;
+            case 'context/openPocket': {
+                // The page names the pocket by its place; the paths are those brok listed, opened read as files.
+                const sources = this.attached.find((attached) => attached.id === msg.id)?.installed?.[msg.index]?.sources ?? [];
+                void this.openPocketSources(sources);
+                return;
+            }
+            case 'context/copyPack': {
+                const item = this.attached.find((attached) => attached.id === msg.id && attached.kind === 'pack');
+                if (item) {
+                    void vscode.env.clipboard.writeText(item.text).then(() => showInformationMessage(t('Context Pack copied.')));
                 }
                 return;
             }

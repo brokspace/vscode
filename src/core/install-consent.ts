@@ -124,6 +124,27 @@ const label = (map: Record<string, string>, key: string): string => map[key] ?? 
  * The screen for one `consent` event of one request. `folder` is where the install goes (the working directory of
  * brok), `request` what was asked for. Pure: the result is the same for the same input.
  */
+/** The Pocket Contexts an install brings, one line each with what it applies to: workspace only, read into packs. */
+function pocketLines(consent: ConsentEvent, t: Translate): string[] {
+    if (!consent.pockets.length) {
+        return [];
+    }
+    const lines = [t('Pocket contexts (this workspace only, read into Context Packs, no process):')];
+    for (const pocket of consent.pockets.slice(0, MAX_ITEMS)) {
+        const at = pocket.appliesTo;
+        const applies = [...at.languages, ...at.files, ...at.paths].slice(0, MAX_ITEMS).map((item) => safeText(item, 60));
+        lines.push(
+            `- ${safeText(pocket.name, 60)}: ${t('{0} items, ~{1} tokens, budget {2}', pocket.items, pocket.tokens, pocket.budgetTokens)}; ${
+                applies.length ? t('applies to {0}', applies.join(', ')) : t('applies to every workspace')
+            }${pocket.description ? ` - ${safeText(pocket.description, 120)}` : ''}`,
+        );
+    }
+    if (consent.pockets.length > MAX_ITEMS) {
+        lines.push(t('  ... and {0} more', consent.pockets.length - MAX_ITEMS));
+    }
+    return lines;
+}
+
 export function buildConsentScreen(consent: ConsentEvent, request: InstallSource, folder: string, t: Translate): ConsentScreen {
     const hub = consent.source.kind === 'hub';
     const identity = hub ? safeText(consent.source.kind === 'hub' ? consent.source.package : '') : safeText(consent.shard.name);
@@ -281,6 +302,7 @@ export function buildConsentScreen(consent: ConsentEvent, request: InstallSource
         },
         sandbox.status,
     );
+    add(...pocketLines(consent, t));
     // brok's own words say the status too ("not enforced (off: ...)"): they are shown as they are.
     add(t('Sandbox: {0}', sandbox.detail ? safeText(sandbox.detail, 200) : status));
     if (sandbox.system === 'macos' || sandbox.system === 'windows') {
@@ -404,6 +426,7 @@ export function buildConsentScreen(consent: ConsentEvent, request: InstallSource
                 : [t('It asks for more than the version you approved: the next screen lists it.')]),
         );
     }
+    put(...pocketLines(consent, t));
     put(t('Sandbox: {0}', sandbox.detail ? safeText(sandbox.detail, 200) : status));
     if (sandbox.system === 'macos' || sandbox.system === 'windows') {
         put(t('On this system the permissions are shown for your consent and are not enforced.'));

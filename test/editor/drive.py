@@ -4010,6 +4010,104 @@ def palette_has(editor, name):
     return found > 0
 
 
+def context_panel(editor, ws, user, env):
+    """The Context Pack before it is sent (brokspace/vscode#238): why each item is there, pin and drop from the
+    keyboard, the order that reaches the prompt, and the graph engine beside it, or a note with a brok without engines."""
+    page = editor.page
+    settings = user / "User/settings.json"
+    base = json.loads(settings.read_text())
+    (ws / "src/tokens.py").write_text("def verify_token(token):\n    return check_session(token)\n")
+    (ws / "src/session_store.py").write_text("SESSIONS = {}\n\ndef check_session_store(token):\n    return token in SESSIONS\n")
+    subprocess.run(["brok", "index"], cwd=ws, env=env, capture_output=True)
+    # A contexts shard with a pocket for TypeScript only: inactive in this Python workspace (brokspace/vscode#238).
+    shard = ws.parent / "panel-pockets"
+    made = subprocess.run(["brok", "shard", "new", "panel-pockets", "--contexts-only", "--description", "Panel",
+                           "--dir", str(shard)], cwd=ws, env=env, capture_output=True)
+    pockets = made.returncode == 0
+    if pockets:
+        web = shard / "contexts" / "web"
+        (web / "items").mkdir(parents=True, exist_ok=True)
+        (web / "POCKET.md").write_text("---\nname: web\ndescription: Browser rules.\ntopics: [web]\napplies_to:\n"
+                                       "  languages: [TypeScript]\nbudget_tokens: 400\n---\n\nBrowser rules.\n")
+        (web / "items" / "tokens.md").write_text("---\ntitle: Tokens in the browser\nkind: fact\n---\n\nKeep tokens in memory.\n")
+        for args in (["pocket", "build", str(shard)], ["shard", "install", str(shard), "--yes"]):
+            done = subprocess.run(["brok", *args], cwd=ws, env=env, capture_output=True, text=True)
+            pockets = pockets and done.returncode == 0
+    editor.resize(520)
+    frame = editor.open_chat()
+    editor.action("New session").click()
+    editor.box().fill("change check_session and verify_token @pack")
+    until(lambda: frame.locator(".bk-slash-item", has_text="@pack").count() == 1, 10)
+    editor.box().press("Enter")
+    pack = frame.locator(".bk-pack")
+    check("context panel: the pack is attached", until(lambda: pack.count() == 1, 30), editor.text()[-300:])
+    pack.locator("summary").click()
+    items = pack.locator("li:has(.bk-pack-chip)")
+    check("context panel: items show why they are there", until(lambda: items.count() >= 2, 10), pack.inner_text())
+    arrangeable = pack.get_by_role("button", name=re.compile("^Pin ")).count() > 0
+    if not arrangeable:
+        check("context panel: an older brok says pin and drop need a newer one", "pin and drop need a newer brok" in pack.inner_text())
+        shot(page, "context-panel-older")
+        return
+    last = pack.get_by_role("button", name=re.compile("^Pin ")).last
+    last_name = last.get_attribute("aria-label")[len("Pin "):-len(" to the top")]
+    last.focus()
+    page.keyboard.press("Enter")
+    check("context panel: Enter on Pin moves the item to the top",
+          until(lambda: pack.get_by_role("button", name=f"Unpin {last_name}").count() == 1, 10), pack.inner_text())
+    check("context panel: a Pinned group comes first", pack.locator(".bk-pack-section").first.inner_text().strip() == "Pinned"
+          or "Pinned" in pack.locator(".bk-pack-section").all_inner_texts()[:2], pack.locator(".bk-pack-section").all_inner_texts())
+    drop = pack.get_by_role("button", name=re.compile("^Drop ")).nth(1)  # the first is the pinned item
+    drop_name = drop.get_attribute("aria-label")[len("Drop "):-len(" from the pack")]
+    drop.focus()
+    page.keyboard.press("Space")
+    check("context panel: Space on Drop leaves the item out",
+          until(lambda: pack.get_by_role("button", name=f"Put {drop_name} back in the pack").count() == 1, 10))
+    unnamed = pack.locator("button").evaluate_all("(els) => els.filter((e) => !(e.getAttribute('aria-label') || e.innerText).trim()).length")
+    check("context panel: every control has a name", unnamed == 0, unnamed)
+    shot(page, "context-panel-arranged")
+    listed = pack.get_by_role("list", name="Pocket contexts in this workspace")
+    if pockets and listed.count():
+        web = listed.locator("li", has_text="panel-pockets/web")
+        check("context panel: an inactive pocket is listed with why", web.count() == 1 and "inactive" in web.inner_text()
+              and "no file in TypeScript" in web.inner_text(), listed.inner_text())
+        sources = web.get_by_role("button", name="Open the sources of panel-pockets/web")
+        check("context panel: its sources can be opened", sources.count() == 1, web.inner_text())
+        shot(page, "context-panel-pockets")
+        sources.focus()
+        page.keyboard.press("Enter")
+        time.sleep(1.5)
+        page.keyboard.press("Enter")  # the first source of the quick pick: POCKET.md
+        check("context panel: Sources opens POCKET.md in the editor",
+              until(lambda: page.locator(".tab", has_text="POCKET.md").count() >= 1, 10), editor.text()[-300:])
+        shot(page, "context-panel-pocket-source")
+        page.keyboard.press("Control+W")
+    else:
+        print("context panel: this brok lists no installed pockets, the pocket checks are skipped")
+    count = len(requests)
+    frame.get_by_role("radio", name="Ask", exact=True).click()
+    say(editor, "how should it change?")
+    sent = " ".join(requests[count:])
+    check("context panel: the pinned item reaches the prompt first", f"{last_name} (pinned)" in sent, last_name)
+    check("context panel: and the prompt says one item was dropped", "1 item(s) were dropped by the user" in sent, sent[:600])
+    frame.get_by_role("radio", name="Auto", exact=True).click()
+
+    settings.write_text(json.dumps({**base, "brokspace.pack.compareEngines": True}))
+    time.sleep(2)
+    editor.action("New session").click()
+    editor.box().fill("change check_session and verify_token @pack")
+    until(lambda: frame.locator(".bk-slash-item", has_text="@pack").count() == 1, 10)
+    editor.box().press("Enter")
+    check("context panel: with compareEngines, a pack is attached", until(lambda: pack.count() == 1, 30))
+    pack.locator("summary").click()
+    side = "for comparison" in pack.inner_text()
+    note = "has no pack engines" in pack.inner_text()
+    check("context panel: the graph pack is beside it, or the panel says why not", side or note, pack.inner_text()[:400])
+    shot(page, "context-panel-compare")
+    settings.write_text(json.dumps(base))
+    time.sleep(1)
+
+
 def knowledge(editor, ws, user, env):
     """The Engineering Knowledge phase, drawn for the editor window's real size (see brok_agents)."""
     page = editor.page
@@ -4675,6 +4773,7 @@ def main():
                     "brok_agents": lambda editor: brok_agents(editor, ws, user, env),
                     "assistant_agents": lambda editor: assistant_agents(editor, ws, user, env),
                     "knowledge": lambda editor: knowledge(editor, ws, user, env),
+                    "context_panel": lambda editor: context_panel(editor, ws, user, env),
                     "token_usage": lambda editor: token_usage(editor, ws, user, env),
                     "integrations": lambda editor: in_real_size(editor, integrations, ws, user, env),
                     "search_store": lambda editor: in_real_size(editor, search_store, ws, user, env),

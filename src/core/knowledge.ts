@@ -8,7 +8,7 @@
  * it is only ever written out as plain text.
  */
 
-import type { ContextPack, Memory, Signal } from './protocol';
+import type { ContextPack, InstalledPocket, Memory, Signal } from './protocol';
 
 type Translate = (text: string, ...args: (string | number)[]) => string;
 
@@ -71,8 +71,49 @@ export function decisionShowArgs(ref: string): string[] {
     return ['memory', 'decisions', 'show', '--json', '--', safeRef(ref)];
 }
 
-export function packArgs(task: string, maxBytes: number): string[] {
-    return ['pack', '--json', `--max-bytes=${maxBytes}`, '--', task.trim().slice(0, MAX_TASK_CHARS)];
+export function packArgs(task: string, maxBytes: number, engine?: PackEngine): string[] {
+    return [
+        'pack',
+        '--json',
+        `--max-bytes=${maxBytes}`,
+        ...(engine ? [`--engine=${engine}`] : []),
+        '--',
+        task.trim().slice(0, MAX_TASK_CHARS),
+    ];
+}
+
+/** How `brok pack` picks code: `lexical` (words and names) or `graph` (also imports, tests, co-changes). */
+export type PackEngine = 'lexical' | 'graph';
+
+/** A brok older than `brok pack --engine` refuses the option: the caller then falls back to the default pack. */
+export function engineUnsupported(error: unknown): boolean {
+    const text = error instanceof Error ? error.message : String(error);
+    return /unexpected argument '--engine|unrecognized option.*--engine|invalid value .* for '--engine/.test(text);
+}
+
+/** The pockets of `brok shard list --json` (schema 1): every installed pocket, active or not, with why and its sources. */
+export function readShardPockets(stdout: string): InstalledPocket[] {
+    const list = JSON.parse(stdout) as { schema?: number; shards?: { name?: string; pockets?: unknown[] }[] };
+    if (list?.schema !== 1 || !Array.isArray(list.shards)) {
+        throw new Error('brok shard list printed a list this version of the extension cannot read');
+    }
+    const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : []);
+    return list.shards.flatMap((shard) =>
+        (shard.pockets ?? []).flatMap((raw) => {
+            const pocket = raw as { name?: unknown; active?: unknown; reasons?: unknown; sources?: unknown };
+            if (typeof shard.name !== 'string' || typeof pocket.name !== 'string') {
+                return [];
+            }
+            return [
+                {
+                    name: `${shard.name}/${pocket.name}`,
+                    active: pocket.active === true,
+                    reasons: strings(pocket.reasons),
+                    sources: strings(pocket.sources),
+                },
+            ];
+        }),
+    );
 }
 
 /** A pack this extension understands: `schema` changes when a field is removed or changes meaning. */

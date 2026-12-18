@@ -68,6 +68,16 @@ export interface Permission {
     kind: string;
     items: string[];
 }
+/** One Pocket Context the shard ships (ADR 0045): workspace only, no process. */
+export interface ConsentPocket {
+    name: string;
+    description: string;
+    topics: string[];
+    appliesTo: { languages: string[]; files: string[]; paths: string[] };
+    items: number;
+    tokens: number;
+    budgetTokens: number;
+}
 export interface ConsentEvent {
     event: 'consent';
     id: string;
@@ -92,6 +102,8 @@ export interface ConsentEvent {
     sandbox: { status: string; system: string; detail: string | null };
     needs: string[];
     display: string[];
+    /** The Pocket Contexts it installs; empty from a brok that does not send them. */
+    pockets: ConsentPocket[];
 }
 export interface InstalledEvent {
     event: 'installed';
@@ -316,7 +328,34 @@ export function guardConsent(raw: Json): ConsentEvent | undefined {
         sandbox: { status: sandbox.status, system: sandbox.system, detail: sandbox.detail as string | null },
         needs: raw.needs,
         display: raw.display,
+        pockets: readPockets(raw.pockets),
     };
+}
+
+/** `pockets` of a consent event: additive, so a missing field or a malformed entry is left out, never an error. */
+function readPockets(value: unknown): ConsentPocket[] {
+    if (!Array.isArray(value)) {
+        return [];
+    }
+    const strings = (list: unknown): string[] => (isStringArray(list) ? list : []);
+    const count = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : 0);
+    return value.flatMap((entry) => {
+        if (!isObject(entry) || !isString(entry.name)) {
+            return [];
+        }
+        const at = isObject(entry.appliesTo) ? entry.appliesTo : {};
+        return [
+            {
+                name: entry.name,
+                description: isString(entry.description) ? entry.description : '',
+                topics: strings(entry.topics),
+                appliesTo: { languages: strings(at.languages), files: strings(at.files), paths: strings(at.paths) },
+                items: count(entry.items),
+                tokens: count(entry.tokens),
+                budgetTokens: count(entry.budgetTokens),
+            },
+        ];
+    });
 }
 
 /** One line of stdout: an event, `ignore` (an event or a kind this client does not know: additive), or `invalid`. */

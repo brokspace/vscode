@@ -2,7 +2,7 @@
   "name": "brokspace",
   "displayName": "Brokspace: Local AI Code Search & Memory",
   "description": "%description%",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "publisher": "brokspace",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -942,6 +942,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "%config.engineeringKnowledge%"
+        },
+        "brokspace.pack.compareEngines": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%config.packCompareEngines%"
         },
         "brokspace.usage.statusBar": {
           "type": "boolean",

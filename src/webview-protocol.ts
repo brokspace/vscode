@@ -110,7 +110,36 @@ export interface PackSummary {
     staleFiles: string[];
     notes: string[];
     omitted: number;
-    items: { section: string; ref: string; title: string; standing?: string; status?: string; why: string[]; open: boolean }[];
+    /** brok gave each item's text, so items can be pinned and dropped. */
+    arrangeable: boolean;
+    /** The engine that picked the code. */
+    engine: 'lexical' | 'graph';
+    /** In the order shown and sent; `index` is the item's place in brok's pack. */
+    items: {
+        index: number;
+        section: string;
+        ref: string;
+        title: string;
+        standing?: string;
+        status?: string;
+        why: string[];
+        open: boolean;
+        pocket?: string;
+        stale: boolean;
+        pinned: boolean;
+        dropped: boolean;
+    }[];
+    /**
+     * Installed Pocket Contexts: all of them, active or not, with why, when brok can list them (`installedKnown`);
+     * else those the pack used. `index` names the pocket for `context/openPocket`.
+     */
+    pockets: { index?: number; name: string; active: boolean; reasons: string[]; used: number; leftOut: number; sources: number }[];
+    /** brok listed every installed pocket (`brok shard list --json`). */
+    installedKnown: boolean;
+    /** The other engine's pack of the same task, shown beside it (setting `brokspace.pack.compareEngines`). */
+    compare?: { engine: 'lexical' | 'graph'; items: { section: string; ref: string; why: string[]; pocket?: string; shared: boolean }[] };
+    /** Why the side-by-side view is missing. */
+    compareNote?: string;
 }
 
 export type ContextSource = 'file' | 'selection' | 'pick' | 'diagnostics' | 'tabs' | 'folder' | 'diff' | 'agents' | 'pack';
@@ -224,6 +253,12 @@ export type WebviewMessage =
     | { type: 'context/add'; source: ContextSource; task?: string }
     /** Opens the file of the `index`th item of the attached Context Pack. */
     | { type: 'context/openPackItem'; id: string; index: number }
+    /** Pins, unpins, drops or restores the `index`th item of the attached Context Pack. */
+    | { type: 'context/packItem'; id: string; index: number; action: 'pin' | 'unpin' | 'drop' | 'restore' }
+    /** Opens the sources (`POCKET.md`, items) of the `index`th installed pocket shown with the attached Context Pack. */
+    | { type: 'context/openPocket'; id: string; index: number }
+    /** Copies the attached Context Pack, as it would be sent, to the clipboard. */
+    | { type: 'context/copyPack'; id: string }
     | { type: 'context/remove'; id: string }
     | { type: 'context/pin'; id: string }
     | { type: 'chat/cancel' }
