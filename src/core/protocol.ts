@@ -207,6 +207,19 @@ export interface ContextPack {
     notes?: string[];
     items?: PackItem[];
     omitted?: { total: number };
+    /** The installed Pocket Contexts that apply to the workspace (brok with pockets only). */
+    pockets?: PocketUse[];
+    /** The graph engine, when it picked the code. */
+    engine?: { name?: string };
+}
+
+/** One installed pocket as a pack used it. */
+export interface PocketUse {
+    shard: string;
+    pocket: string;
+    version: string;
+    items_used: number;
+    items_left_out: number;
 }
 
 export interface PackItem {
@@ -221,6 +234,12 @@ export interface PackItem {
     path?: string;
     start_line?: number;
     end_line?: number;
+    /** The quoted text of the item (untrusted); absent in packs of an older brok. */
+    content?: string;
+    /** Its file changed since it was indexed. */
+    index_stale?: boolean;
+    /** `<shard>/<pocket>@<version>`, for an item of a Pocket Context. */
+    pocket?: string;
 }
 
 /** What to remember (`brok memory add`). */

@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Context panel: what a Context Pack holds and why, before it is sent** ([#238](https://github.com/brokspace/vscode/issues/238)): the pack attached to the Assistant lists each item with its reason chips (`why`), and marks `pocket shard/name@version`, `stale` and `dropped`; the installed Pocket Contexts that apply to the workspace show what the pack took of each. Pin an item to the top or drop it (buttons with accessible names, Enter or Space); the prompt then carries the kept items in the order shown, quoted as data, and brok's own text is sent unchanged while nothing is pinned or dropped. **Copy the pack** puts that text on the clipboard. The new setting `brokspace.pack.compareEngines` (off by default; the graph engine stays opt-in) builds the graph engine's pack beside the lexical one that is sent, marking what only it found. A brok without `brok pack --engine` gets its only pack and a note saying so; one whose pack has no item text shows the items without pin and drop and says why. Only `brok pack --json [--engine]` is used; no network. The `context_panel` phase of `test/editor/drive.py` checks it in a real editor.
+
 ## [0.18.0] - 2026-12-15
 
 ### Added

@@ -87,6 +87,7 @@
   "cmd.showDecisions": "Mostrar decisões",
   "cmd.reviewMemories": "Revisar memórias",
   "cmd.buildContextPack": "Montar contexto para uma tarefa…",
+  "config.packCompareEngines": "Gera cada Context Pack com os dois motores e mostra o pack do motor de grafo ao lado do que é enviado (léxico). O motor de grafo é opcional; precisa de um brok com `brok pack --engine`.",
   "config.engineeringKnowledge": "Mostrar a evidência e o estado das memórias, as decisões, a revisão de memórias e os Context Packs. Precisa do brok 0.24.0 ou mais novo.",
   "view.usage": "Uso de tokens",
   "cmd.openUsage": "Mostrar uso de tokens",

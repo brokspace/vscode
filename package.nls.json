@@ -87,6 +87,7 @@
   "cmd.showDecisions": "Show Decisions",
   "cmd.reviewMemories": "Review Memories",
   "cmd.buildContextPack": "Build Context for a Task…",
+  "config.packCompareEngines": "Build each Context Pack with both engines and show the graph engine's pack beside the one sent (lexical). The graph engine is opt-in; needs a brok with `brok pack --engine`.",
   "config.engineeringKnowledge": "Show the evidence and status of memories, decisions, the memory review and Context Packs. Needs brok 0.24.0 or newer.",
   "view.usage": "Token Usage",
   "cmd.openUsage": "Show Token Usage",

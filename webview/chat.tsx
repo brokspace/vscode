@@ -1058,14 +1058,26 @@ function sectionLabel(section: string): string {
             return t('Code and documentation');
         case 'changes':
             return t('Recent changes');
+        case 'pockets':
+            return t('Pocket contexts');
         default:
             return section;
     }
 }
 
-/** What a Context Pack holds, before it is sent: every item, how fresh the index was, and brok's notes. Text only. */
+/** What a Context Pack holds, before it is sent: every item with why it is there, pins and drops, pockets, and brok's notes. Text only. */
 function PackContents({ id, pack, host }: { id: string; pack: PackSummary; host: Host }): React.ReactElement {
-    const sections = [...new Set(pack.items.map((item) => item.section))];
+    const pinned = pack.items.filter((item) => item.pinned);
+    const rest = pack.items.filter((item) => !item.pinned);
+    const sections = [...new Set(rest.map((item) => item.section))];
+    const kept = pack.items.filter((item) => !item.dropped).length;
+    const list = (items: PackSummary['items']) => (
+        <ul>
+            {items.map((item) => (
+                <PackEntry key={item.index} id={id} item={item} arrangeable={pack.arrangeable} host={host} />
+            ))}
+        </ul>
+    );
     return (
         <div className="bk-pack">
             <div className={`bk-pack-index ${pack.indexStatus === 'current' ? '' : 'bk-pack-warn'}`}>
@@ -1077,47 +1089,145 @@ function PackContents({ id, pack, host }: { id: string; pack: PackSummary; host:
                     {note}
                 </div>
             ))}
+            {pack.compareNote && <div className="bk-pack-note">{pack.compareNote}</div>}
+            {!pack.arrangeable && pack.items.length > 0 && (
+                <div className="bk-pack-note">{t('This brok does not give the text of each item: pin and drop need a newer brok.')}</div>
+            )}
             <details>
                 <summary>
                     {pack.items.length === 1 ? t('1 item in the pack') : t('{0} items in the pack', pack.items.length)}
+                    {kept < pack.items.length && `, ${t('{0} dropped', pack.items.length - kept)}`}
                     {pack.omitted > 0 && `, ${t('{0} left out', pack.omitted)}`}
                 </summary>
-                {sections.map((section) => (
-                    <div key={section}>
-                        <div className="bk-pack-section">{sectionLabel(section)}</div>
-                        <ul>
-                            {pack.items.map(
-                                (item, index) =>
-                                    item.section === section && (
-                                        // biome-ignore lint/suspicious/noArrayIndexKey: the index is what the extension opens.
-                                        <li key={index} title={item.why.join('; ')}>
-                                            {item.open ? (
-                                                <button
-                                                    type="button"
-                                                    className="bk-link-button"
-                                                    onClick={() => host.post({ type: 'context/openPackItem', id, index })}
-                                                >
-                                                    {item.ref}
-                                                </button>
-                                            ) : (
-                                                <span>{item.ref}</span>
-                                            )}
-                                            {item.title && !item.ref.startsWith(item.title) && (
-                                                <span className="bk-pack-title"> {item.title}</span>
-                                            )}
-                                            <KnowledgeBadges
-                                                status={item.status}
-                                                // All code and history comes from the repository: no need to say so on each.
-                                                standing={section === 'code' || section === 'changes' ? undefined : item.standing}
-                                            />
-                                        </li>
-                                    ),
-                            )}
+                <div className="bk-pack-actions">
+                    <button type="button" className="bk-link-button" onClick={() => host.post({ type: 'context/copyPack', id })}>
+                        {t('Copy the pack')}
+                    </button>
+                </div>
+                {pack.pockets.length > 0 && (
+                    <div>
+                        <div className="bk-pack-section">{t('Pocket contexts in this workspace')}</div>
+                        <ul aria-label={t('Pocket contexts in this workspace')}>
+                            {pack.pockets.map((pocket) => (
+                                <li key={pocket.name}>
+                                    <code>{pocket.name}</code>{' '}
+                                    <span className="bk-pack-title">{t('{0} used, {1} left out', pocket.used, pocket.leftOut)}</span>
+                                </li>
+                            ))}
                         </ul>
                     </div>
-                ))}
+                )}
+                <div className={pack.compare ? 'bk-pack-compare' : undefined}>
+                    <section aria-label={pack.compare ? t('Pack sent ({0} engine)', pack.engine) : t('Items in the pack')}>
+                        {pack.compare && <div className="bk-pack-section">{t('Sent: {0} engine', pack.engine)}</div>}
+                        {pinned.length > 0 && (
+                            <div>
+                                <div className="bk-pack-section">{t('Pinned')}</div>
+                                {list(pinned)}
+                            </div>
+                        )}
+                        {sections.map((section) => (
+                            <div key={section}>
+                                <div className="bk-pack-section">{sectionLabel(section)}</div>
+                                {list(rest.filter((item) => item.section === section))}
+                            </div>
+                        ))}
+                    </section>
+                    {pack.compare && (
+                        <section aria-label={t('{0} engine, for comparison', pack.compare.engine)}>
+                            <div className="bk-pack-section">{t('{0} engine, for comparison (not sent)', pack.compare.engine)}</div>
+                            <ul>
+                                {pack.compare.items.map((item) => (
+                                    <li key={`${item.section}:${item.ref}`} title={item.why.join('; ')}>
+                                        <span>{item.ref}</span>
+                                        {!item.shared && <span className="bk-badge">{t('only here')}</span>}
+                                        {item.pocket && <span className="bk-badge">{t('pocket {0}', item.pocket)}</span>}
+                                        <WhyChips why={item.why} />
+                                    </li>
+                                ))}
+                            </ul>
+                        </section>
+                    )}
+                </div>
             </details>
         </div>
+    );
+}
+
+function WhyChips({ why }: { why: string[] }): React.ReactElement | null {
+    return why.length ? (
+        <span className="bk-pack-why">
+            <span className="bk-sr-only">{t('Why:')} </span>
+            {why.map((reason) => (
+                <span key={reason} className="bk-pack-chip">
+                    {reason}
+                </span>
+            ))}
+        </span>
+    ) : null;
+}
+
+/** One item of the pack: what it is, why it is there, and the pin and drop buttons. */
+function PackEntry({
+    id,
+    item,
+    arrangeable,
+    host,
+}: {
+    id: string;
+    item: PackSummary['items'][number];
+    arrangeable: boolean;
+    host: Host;
+}): React.ReactElement {
+    const act = (action: 'pin' | 'unpin' | 'drop' | 'restore') => host.post({ type: 'context/packItem', id, index: item.index, action });
+    return (
+        <li className={item.dropped ? 'bk-pack-dropped' : undefined} title={item.why.join('; ')}>
+            {item.open ? (
+                <button
+                    type="button"
+                    className="bk-link-button"
+                    onClick={() => host.post({ type: 'context/openPackItem', id, index: item.index })}
+                >
+                    {item.ref}
+                </button>
+            ) : (
+                <span>{item.ref}</span>
+            )}
+            {item.title && !item.ref.startsWith(item.title) && <span className="bk-pack-title"> {item.title}</span>}
+            <KnowledgeBadges
+                status={item.status}
+                // All code and history comes from the repository: no need to say so on each.
+                standing={item.section === 'code' || item.section === 'changes' ? undefined : item.standing}
+            />
+            {item.pocket && <span className="bk-badge">{t('pocket {0}', item.pocket)}</span>}
+            {item.stale && <span className="bk-badge">{t('stale')}</span>}
+            {item.dropped && <span className="bk-badge">{t('dropped')}</span>}
+            <WhyChips why={item.why} />
+            {arrangeable && (
+                <span className="bk-pack-buttons">
+                    <button
+                        type="button"
+                        className="bk-icon-button"
+                        aria-pressed={item.pinned}
+                        aria-label={item.pinned ? t('Unpin {0}', item.ref) : t('Pin {0} to the top', item.ref)}
+                        title={item.pinned ? t('Unpin') : t('Pin to the top')}
+                        disabled={item.dropped}
+                        onClick={() => act(item.pinned ? 'unpin' : 'pin')}
+                    >
+                        <span className={codicon(item.pinned ? 'pinned' : 'pin')} aria-hidden="true" />
+                    </button>
+                    <button
+                        type="button"
+                        className="bk-icon-button"
+                        aria-label={item.dropped ? t('Put {0} back in the pack', item.ref) : t('Drop {0} from the pack', item.ref)}
+                        title={item.dropped ? t('Put back') : t('Drop')}
+                        onClick={() => act(item.dropped ? 'restore' : 'drop')}
+                    >
+                        <span className={codicon(item.dropped ? 'discard' : 'close')} aria-hidden="true" />
+                    </button>
+                </span>
+            )}
+        </li>
     );
 }
 
