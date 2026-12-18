@@ -1562,5 +1562,13 @@
   "Pocket contexts (this workspace only, read into Context Packs, no process):": "Pocket contexts (só este workspace, lidos nos Context Packs, sem processo):",
   "{0} items, ~{1} tokens, budget {2}": "{0} itens, ~{1} tokens, orçamento {2}",
   "applies to {0}": "aplica-se a {0}",
-  "applies to every workspace": "aplica-se a todo workspace"
+  "applies to every workspace": "aplica-se a todo workspace",
+  "Your vote on {0} was not recorded: {1}": "Seu voto em {0} não foi registrado: {1}",
+  "Your vote on {0} was taken back ({1}).": "Seu voto em {0} foi retirado ({1}).",
+  "Take Vote Back": "Retirar Voto",
+  "Your positive vote on {0} was recorded ({1}).": "Seu voto positivo em {0} foi registrado ({1}).",
+  "Your negative vote on {0} was recorded ({1}).": "Seu voto negativo em {0} foi registrado ({1}).",
+  "Vote Up": "Votar a Favor",
+  "Vote Down": "Votar Contra",
+  "installs: {0}, up: {1}, down: {2}": "instalações: {0}, positivos: {1}, negativos: {2}"
 }

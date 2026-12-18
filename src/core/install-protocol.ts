@@ -111,6 +111,11 @@ export interface InstalledEvent {
     name: string;
     version: string;
     restartRequired: boolean;
+    /**
+     * brok reported the install to the Hub and kept the receipt that allows one vote on this version
+     * (brokspace/brok#600). `false` from a brok that does not send it.
+     */
+    canVote: boolean;
 }
 export interface ErrorEvent {
     event: 'error';
@@ -206,6 +211,39 @@ export class LineFramer {
 // ----------------------------------------------------------------------------------------------- guards
 
 type Json = Record<string, unknown>;
+/** A vote on a version installed from the Hub: `none` takes it back. */
+export type Vote = 'up' | 'down' | 'none';
+
+/** The counts of a version, as `brok shard vote --json` gives them. */
+export interface VoteResult {
+    vote: Vote;
+    stats: { installs: number; upvotes: number; downvotes: number };
+}
+
+const PACKAGE = /^[a-z0-9][a-z0-9._-]{0,99}\/[a-z0-9][a-z0-9._-]{0,99}$/i;
+const VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]{1,100})?$/;
+
+/**
+ * The argv of `brok shard vote ns/name@X.Y.Z up|down|none --json`, or `undefined` when the `installed` event does not name a
+ * Hub package and an exact version (a git or folder install has nothing to vote on). Nothing can start with `-`.
+ */
+export function voteArgs(pkg: string, version: string, vote: Vote): string[] | undefined {
+    if (!PACKAGE.test(pkg) || !VERSION.test(version) || !['up', 'down', 'none'].includes(vote)) {
+        return undefined;
+    }
+    return ['shard', 'vote', `${pkg}@${version}`, vote, '--json'];
+}
+
+/** The answer of `brok shard vote --json`, or `undefined` for any other shape. */
+export function parseVoteResult(raw: unknown): VoteResult | undefined {
+    if (!isObject(raw) || !isObject(raw.stats) || !['up', 'down', 'none'].includes(raw.vote as string)) {
+        return undefined;
+    }
+    const count = (value: unknown) => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0);
+    const { installs, upvotes, downvotes } = raw.stats;
+    return { vote: raw.vote as Vote, stats: { installs: count(installs), upvotes: count(upvotes), downvotes: count(downvotes) } };
+}
+
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isString = (value: unknown): value is string => typeof value === 'string';
 const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
@@ -394,6 +432,7 @@ export function parseEventLine(line: string): Parsed {
                           name: raw.name,
                           version: raw.version,
                           restartRequired: raw.restartRequired,
+                          canVote: raw.canVote === true,
                       },
                   }
                 : { kind: 'invalid', reason: 'shape' };

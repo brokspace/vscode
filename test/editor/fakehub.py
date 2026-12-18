@@ -6,6 +6,8 @@ It serves what brok's `shard install` asks of a Hub, in Python, so that no real 
 
 GET /api/v1/packages/<ns>/<name>/versions/<version>/install  -> the install answer (JSON)
 GET /artifact/<ns>/<name>/<version>                          -> the .tar.gz of the version
+POST /api/v1/packages/<ns>/<name>/versions/<version>/installs -> an install report: counted, with a voting receipt
+PUT /api/v1/packages/<ns>/<name>/versions/<version>/vote      -> a vote with that receipt (brokspace/brok#600)
 
 Packages (all in the namespace `acme`):
   demo-shard   1.0.0 allow
@@ -124,6 +126,50 @@ class Hub(BaseHTTPRequestHandler):
                     "publisher": {"verified": ns == "acme", "trusted": False},
                 })
         return self.reply(404, {"error": {"code": "not_found", "message": "no such version", "requestId": "r1"}})
+
+
+    def body(self):
+        length = int(self.headers.get("content-length") or 0)
+        try:
+            return json.loads(self.rfile.read(length) or b"{}")
+        except ValueError:
+            return {}
+
+    def engagement(self, method):
+        """The install report and the vote of Hub ADR 0025: one receipt per version, counts kept in memory."""
+        Hub.requests.append(f"{method} {self.path}")
+        parts = self.path.split("?")[0].strip("/").split("/")
+        if parts[:3] != ["api", "v1", "packages"] or len(parts) != 8 or parts[5] != "versions":
+            return self.reply(404, {"error": {"code": "not_found", "message": "no such route", "requestId": "r1"}})
+        ns, name, version, what = parts[3], parts[4], parts[6], parts[7]
+        if ns != "acme" or version not in PACKAGES.get(name, {}):
+            return self.reply(404, {"error": {"code": "not_found", "message": "no such version", "requestId": "r1"}})
+        key = f"{name}@{version}"
+        stats = Hub.stats.setdefault(key, {"installs": 0, "upvotes": 0, "downvotes": 0})
+        receipt = "bhr1." + hashlib.sha256(key.encode()).hexdigest()[:43]
+        body = self.body()
+        if method == "POST" and what == "installs":
+            Hub.reports.append(body)
+            stats["installs"] += 1
+            return self.reply(200, {"counted": True, "receipt": receipt, "receiptExpiresAt": "2027-06-01T00:00:00Z", "stats": stats})
+        if method == "PUT" and what == "vote":
+            if body.get("receipt") != receipt or body.get("vote") not in ("up", "down", "none"):
+                return self.reply(401, {"error": {"code": "unauthorized", "message": "bad receipt", "requestId": "r1"}})
+            old, new = Hub.votes.get(key), body["vote"]
+            for vote, field in (("up", "upvotes"), ("down", "downvotes")):
+                stats[field] += (new == vote) - (old == vote)
+            Hub.votes[key] = new
+            return self.reply(200, {"vote": new, "stats": stats})
+        return self.reply(404, {"error": {"code": "not_found", "message": "no such route", "requestId": "r1"}})
+
+    def do_POST(self):
+        self.engagement("POST")
+
+    def do_PUT(self):
+        self.engagement("PUT")
+
+
+Hub.stats, Hub.votes, Hub.reports = {}, {}, []
 
 
 def serve(port=0):

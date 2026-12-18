@@ -6,6 +6,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
 import { parseExportLine, schemaTakesShardRoles, shardRoleKey } from './agents';
+import { parseVoteResult, type Vote, type VoteResult, voteArgs } from './install-protocol';
 import {
     confirmArgs,
     decisionListArgs,
@@ -232,6 +233,19 @@ export class Brok {
         }
         const focus = collaboration.focus ? [`--focus=${collaboration.focus}`] : [];
         await this.exec(root, [command, 'set', ...focus, ...scope, '--', collaboration.level]);
+    }
+
+    /** `brok shard vote ns/name@X.Y.Z up|down|none --json` with the receipt brok kept at the install (brokspace/brok#600). */
+    async shardVote(root: string, pkg: string, version: string, vote: Vote): Promise<VoteResult> {
+        const args = voteArgs(pkg, version, vote);
+        if (!args) {
+            throw new Error('only a Hub package with an exact version can be voted on');
+        }
+        const result = parseVoteResult(await this.json<unknown>(root, args));
+        if (!result) {
+            throw new Error('unsupported brok shard vote format');
+        }
+        return result;
     }
 
     async shardInfo(root: string, name: string): Promise<ShardDetails> {
