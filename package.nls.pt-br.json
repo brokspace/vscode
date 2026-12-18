@@ -101,5 +101,16 @@
   "config.usageCostLimit": "Avisa uma vez por dia quando o custo estimado de hoje chega a este valor (precisa de preços). 0 (o padrão) nunca avisa. O limite de tokens vale primeiro quando os dois estão definidos.",
   "view.integrations": "Integrações",
   "cmd.openIntegrations": "Mostrar Integrações",
-  "cmd.openIntegrationsInEditor": "Abrir Integrações em uma aba do editor"
+  "cmd.openIntegrationsInEditor": "Abrir Integrações em uma aba do editor",
+  "cmd.reviewFindings": "Mostrar Achados da Revisão no Editor",
+  "cmd.reviewPullRequest": "Revisar o Pull Request deste Branch",
+  "cmd.reviewNext": "Próximo Achado da Revisão",
+  "cmd.reviewPrevious": "Achado Anterior da Revisão",
+  "cmd.reviewClear": "Limpar Achados da Revisão",
+  "cmd.reviewCompare": "Comparar Achado da Revisão com o Diff",
+  "cmd.reviewOpen": "Abrir Achado da Revisão",
+  "cmd.reviewDismiss": "Descartar Achado da Revisão",
+  "cmd.reviewRestore": "Restaurar Achado da Revisão",
+  "cmd.reviewComment": "Comentar Achado da Revisão no Pull Request",
+  "cmd.reviewAskFix": "Pedir uma Correção para o Achado da Revisão"
 }

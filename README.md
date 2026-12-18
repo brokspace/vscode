@@ -95,6 +95,14 @@ Stage your change and type `/review staged` in the chat (or `/review` for all
 uncommitted changes, `/review base main` for a branch). Then select **Write
 Commit Message** at the top of **Source Control**.
 
+Type `/pr` to review the pull request of the checked-out branch step by step (`/pr 123` names one). Brokspace
+finds it with the GitHub CLI (`gh pr view`, or GitHub's API for a public repository), runs brok's deterministic
+review (`brok review --report --base=origin/<base>`: no model, nothing leaves the machine) and walks you through
+the findings: a summary, then one finding at a time with **Go to Code**, **Compare with Diff**, **Ask for a Fix**,
+**Dismiss** and, when `gh` is signed in, **Comment on PR** (asked first, then posted with `gh`). The findings
+are highlighted on their lines in the editor, and the hover of a line offers the same actions.
+**Brokspace: Show Review Findings in the Editor** does the same for your uncommitted changes.
+
 ### Memory
 
 Select a few lines, press `Ctrl+Alt+M` (macOS `Cmd+Alt+M`) and write the decision:

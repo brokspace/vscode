@@ -29,6 +29,7 @@ import { LevelPill } from './levelpill';
 import { PopMenu } from './menu';
 import { ModelPill } from './modelpill';
 import { Onboarding, title as stepTitle } from './onboarding';
+import { ReviewSteps } from './review';
 import { ShardRun } from './shardrun';
 
 // No raw HTML from the model; links open outside (see `onClick`).
@@ -127,6 +128,9 @@ export function ChatApp({
                         setAnnouncement(msg.turn.kind === 'search' ? t('Searching the index') : t('Brokspace is answering'));
                         setTurns((all) => [...all.filter((turn) => turn.id !== msg.turn.id), msg.turn]);
                         break;
+                    case 'chat/review':
+                        setTurns((all) => all.map((turn) => (turn.id === msg.id ? { ...turn, review: msg.review } : turn)));
+                        break;
                     case 'chat/progress':
                         setProgress((all) => ({ ...all, [msg.id]: msg.text }));
                         break;
@@ -214,6 +218,7 @@ export function ChatApp({
     const prompts = turns.map((turn) => turn.question);
     const commands: (SlashEntry & { label: string; description: string })[] = [
         { insert: '/review', args: false, label: '/review', description: t('Review your uncommitted changes') },
+        { insert: '/pr', args: false, label: '/pr', description: t('Review the pull request of this branch, step by step') },
         { insert: '/review staged', args: false, label: '/review staged', description: t('Review only the staged changes') },
         { insert: '/review base ', args: true, label: '/review base <ref>', description: t('Review the changes since a branch or commit') },
         { insert: '/search ', args: true, label: '/search <words>', description: t('Find code in the index, without a model') },
@@ -820,6 +825,7 @@ function Turn({
                     />
                 )}
                 {turn.agents && <AgentCards ids={turn.agents.ids} agents={agents} host={host} />}
+                {turn.review && <ReviewSteps review={turn.review} host={host} />}
                 {turn.kind === 'agent' && turn.done && !turn.error && !followed && (
                     <div className="bk-muted">
                         {t('Brok Agents no longer follows this agent. Open Brok Agents to see the runs of this session.')}

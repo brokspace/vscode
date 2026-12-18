@@ -526,6 +526,85 @@ def brok_yml(editor, ws):
     check("brok.yml was not saved", config.read_text() == original)
 
 
+def pr_review(editor, ws, env):
+    """`/pr`: the pull request of the branch, its findings in the editor and step by step in the Assistant (#248).
+
+    `origin` is a bare repository next to the workspace and `gh` a stand-in that knows pull request 7 and
+    logs what it is asked to post: nothing reaches GitHub.
+    """
+    page = editor.page
+    root = ws.parent
+    git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid"]
+    subprocess.run(["git", "init", "-q", "--bare", str(root / "origin.git")], check=True)
+    subprocess.run(git + ["remote", "add", "origin", str(root / "origin.git")], cwd=ws, env=env, check=True)
+    subprocess.run(git + ["push", "-q", "origin", "HEAD:refs/heads/staging"], cwd=ws, env=env, check=True)
+    subprocess.run(git + ["switch", "-q", "-c", "fix/sessions"], cwd=ws, env=env, check=True)
+    (ws / "src/auth.py").write_text("def check_session(request):\n    if not request:\n        return False\n    return True\n")
+    (ws / "src/keys.py").write_text('API = "x"\naws_secret_access_key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"\n')
+    subprocess.run(git + ["add", "src"], cwd=ws, env=env, check=True)
+    subprocess.run(git + ["commit", "-qm", "check sessions"], cwd=ws, env=env, check=True)
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ws, env=env, capture_output=True, text=True).stdout.strip()
+    log = root / "gh.log"
+    pr = json.dumps({"number": 7, "title": "Check sessions", "url": "https://github.com/acme/app/pull/7",
+                     "baseRefName": "staging", "headRefName": "fix/sessions", "headRefOid": head, "state": "OPEN"})
+    (root / "bin/gh").write_text(
+        f"#!/bin/sh\necho \"$@\" >> '{log}'\n"
+        f"[ \"$1\" = pr ] && [ \"$2\" = view ] && {{ cat <<'EOF'\n{pr}\nEOF\nexit 0; }}\nexit 0\n")
+    (root / "bin/gh").chmod(0o755)
+
+    editor.open_chat()
+    frame = editor.chat()
+    turn = say(editor, "/pr")
+    review = turn.locator(".bk-review")
+    check("/pr reviews the pull request of the branch", until(lambda: review.count(), 60), turn.inner_text()[-400:])
+    check("the summary names the pull request", "#7 Check sessions" in review.inner_text(), review.inner_text()[:300])
+    check("a finding is in focus", until(lambda: review.locator(".bk-review-current").count(), 10))
+    shot(page, "pr-review-summary")
+
+    # The first finding opened in the editor, highlighted, with a hover that offers the diff.
+    check("the first finding opens in the editor", until(lambda: page.locator(".tab.active", has_text="auth.py").count(), 15))
+    check("the finding is highlighted in the editor",
+          until(lambda: page.locator(".editor-instance .monaco-editor .view-overlays div[class*='ced-']").count(), 10))
+    editor.command("View: Focus Active Editor Group")
+    page.keyboard.press("Control+k")
+    page.keyboard.press("Control+i")
+    hover = page.locator(".monaco-hover:visible")
+    check("the hover of a finding offers Compare with diff", until(lambda: hover.count()
+          and "Compare with diff" in hover.first.inner_text(), 10), hover.first.inner_text() if hover.count() else "")
+    shot(page, "pr-review-hover")
+    page.keyboard.press("Escape")
+
+    review.get_by_role("button", name="Compare with Diff").click()
+    check("Compare with Diff opens a diff", until(lambda: page.locator(".monaco-diff-editor").count(), 15))
+    shot(page, "pr-review-diff")
+
+    where = ".bk-review-current .bk-muted code"
+    before = review.locator(where).first.inner_text()
+    review.get_by_role("button", name="Dismiss").click()
+    check("Dismiss moves to the next finding", until(
+        lambda: review.locator(where).first.inner_text() != before
+        or not review.locator(".bk-review-current").count(), 10))
+    check("the progress counts the dismissed finding", until(lambda: "1 of" in review.inner_text(), 5), review.inner_text()[:300])
+
+    if review.get_by_role("button", name="Comment on PR").count():
+        review.get_by_role("button", name="Comment on PR").click()
+        dialog = page.locator(".monaco-dialog-box")
+        check("posting asks first", until(lambda: dialog.count(), 10))
+        shot(page, "pr-review-post")
+        dialog.get_by_role("button", name="Post Comment").click()
+        check("the comment goes to gh, on the head commit", until(
+            lambda: log.exists() and any(line.startswith(("api ", "pr comment")) for line in log.read_text().splitlines()), 10),
+            log.read_text() if log.exists() else "")
+    else:
+        check("gh signed in lets the review comment", False, review.inner_text()[:300])
+    shot(page, "pr-review-after")
+    editor.command("Brokspace: Clear Review Findings")
+    page.keyboard.press("Control+k")
+    page.keyboard.press("w")
+    # The phases after this one see the workspace as it was.
+    subprocess.run(["git", "switch", "-q", "-"], cwd=ws, env=env, check=True)
+
+
 def checks(editor):
     page = editor.page
     shard_schema(editor)
@@ -4774,6 +4853,7 @@ def main():
                       until(lambda: page.locator(".statusbar", has_text="Brokspace ·").count(), 60))
                 phases = {
                     "checks": lambda editor: checks(editor),
+                    "pr_review": lambda editor: pr_review(editor, ws, env),
                     "brok_yml": lambda editor: brok_yml(editor, ws),
                     "levels": lambda editor: in_real_size(editor, levels, ws, env),
                     "shard_commands": lambda editor: in_real_size(editor, shard_commands, ws, env),
