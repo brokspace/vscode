@@ -71,8 +71,24 @@ export function decisionShowArgs(ref: string): string[] {
     return ['memory', 'decisions', 'show', '--json', '--', safeRef(ref)];
 }
 
-export function packArgs(task: string, maxBytes: number): string[] {
-    return ['pack', '--json', `--max-bytes=${maxBytes}`, '--', task.trim().slice(0, MAX_TASK_CHARS)];
+export function packArgs(task: string, maxBytes: number, engine?: PackEngine): string[] {
+    return [
+        'pack',
+        '--json',
+        `--max-bytes=${maxBytes}`,
+        ...(engine ? [`--engine=${engine}`] : []),
+        '--',
+        task.trim().slice(0, MAX_TASK_CHARS),
+    ];
+}
+
+/** How `brok pack` picks code: `lexical` (words and names) or `graph` (also imports, tests, co-changes). */
+export type PackEngine = 'lexical' | 'graph';
+
+/** A brok older than `brok pack --engine` refuses the option: the caller then falls back to the default pack. */
+export function engineUnsupported(error: unknown): boolean {
+    const text = error instanceof Error ? error.message : String(error);
+    return /unexpected argument '--engine|unrecognized option.*--engine|invalid value .* for '--engine/.test(text);
 }
 
 /** A pack this extension understands: `schema` changes when a field is removed or changes meaning. */

@@ -6,7 +6,17 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
 import { parseExportLine, schemaTakesShardRoles, shardRoleKey } from './agents';
-import { confirmArgs, decisionListArgs, decisionShowArgs, dismissArgs, type Features, packArgs, readPack, showArgs } from './knowledge';
+import {
+    confirmArgs,
+    decisionListArgs,
+    decisionShowArgs,
+    dismissArgs,
+    type Features,
+    type PackEngine,
+    packArgs,
+    readPack,
+    showArgs,
+} from './knowledge';
 import { type Collaboration, type Flavor, type LevelCurrent, type LevelList, levelArgs, parseLevelCurrent, parseLevelList } from './levels';
 import { cliNameTaken, isAgentCli } from './models';
 import type {
@@ -292,8 +302,8 @@ export class Brok {
     }
 
     /** A Context Pack for `task` of at most `maxBytes`. */
-    async contextPack(root: string, task: string, maxBytes: number, signal?: AbortSignal): Promise<ContextPack> {
-        const { stdout } = await this.exec(root, packArgs(task, maxBytes), undefined, signal);
+    async contextPack(root: string, task: string, maxBytes: number, signal?: AbortSignal, engine?: PackEngine): Promise<ContextPack> {
+        const { stdout } = await this.exec(root, packArgs(task, maxBytes, engine), undefined, signal);
         return readPack(stdout);
     }
 

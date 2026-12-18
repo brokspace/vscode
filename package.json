@@ -943,6 +943,11 @@
           "default": true,
           "markdownDescription": "%config.engineeringKnowledge%"
         },
+        "brokspace.pack.compareEngines": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%config.packCompareEngines%"
+        },
         "brokspace.usage.statusBar": {
           "type": "boolean",
           "default": true,
