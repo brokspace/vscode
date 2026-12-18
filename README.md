@@ -178,6 +178,15 @@ showed, not that the package or the Hub is honest**, and a verdict says which pu
 rules the evidence meets, not that a package is safe. On macOS and Windows the
 permissions are shown but not enforced; the screen says so.
 
+**Votes.** After a Hub install, brok reports it to the Hub (package, exact version and
+`editor`, nothing else) unless you turned that off (`brok hub reports off`,
+`BROK_HUB_REPORT_INSTALLS=0` or `hub.report_installs: false` in `brok.yml`). When the
+Hub returned a voting receipt, the "installed" notification has **Vote Up** and **Vote
+Down**: they run `brok shard vote namespace/name@X.Y.Z up|down --json`, which uses the
+receipt brok keeps in your system's secret store, and the result can be taken back with
+**Take Vote Back**. Nothing is sent unless you click. With a brok that does not report
+installs, or with reports off, there are no vote buttons.
+
 A link looks like `vscode://brokspace.brokspace/install?v=1&package=…&version=…&digest=sha256:…`.
 VS Code first asks "Allow 'Brokspace' extension to open this URI?" (it can remember
 the answer), then the Brokspace screen follows. A malformed link (an unknown or repeated

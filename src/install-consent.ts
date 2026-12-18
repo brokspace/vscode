@@ -1,6 +1,7 @@
 // Brokspace for VS Code. SPDX-License-Identifier: MIT
 
 import * as vscode from 'vscode';
+import { message } from './core/brok';
 import {
     buildConsentScreen,
     buildQuarantineScreen,
@@ -13,7 +14,7 @@ import {
     runApprovals,
     safeText,
 } from './core/install-consent';
-import { drive, FORBIDDEN_FLAGS, type InstallOutcome, installArgs } from './core/install-protocol';
+import { drive, FORBIDDEN_FLAGS, type InstallOutcome, installArgs, type Vote, type VoteResult } from './core/install-protocol';
 import { describeSource, type InstallSource } from './core/install-source';
 import { noLinks } from './core/text';
 import type { InstallFlow } from './install';
@@ -80,7 +81,7 @@ export class ConsentInstall implements InstallFlow {
         } finally {
             release();
         }
-        this.show(outcome, source, approved);
+        this.show(outcome, source, approved, folder);
         void this.model.refresh();
         return outcome.kind === 'installed';
     }
@@ -121,7 +122,38 @@ export class ConsentInstall implements InstallFlow {
         }
     }
 
-    private show(outcome: InstallOutcome, source: InstallSource, approved: boolean): void {
+    /** `brok shard vote`, with the receipt brok kept; the result offers to take the vote back. */
+    private async vote(folder: vscode.WorkspaceFolder, pkg: string, version: string, vote: Vote): Promise<void> {
+        const label = `${safeText(pkg, 80)}@${safeText(version, 40)}`;
+        let result: VoteResult;
+        try {
+            result = await this.model.brok.shardVote(folder.uri.fsPath, pkg, version, vote);
+        } catch (error) {
+            const reason = safeText(message(error), 300);
+            this.output.appendLine(`brok shard vote ${label} ${vote}: ${reason}`);
+            void showWarningMessage(t('Your vote on {0} was not recorded: {1}', label, reason));
+            return;
+        }
+        const { installs, upvotes, downvotes } = result.stats;
+        const counts = t('installs: {0}, up: {1}, down: {2}', installs, upvotes, downvotes);
+        if (result.vote === 'none') {
+            void showInformationMessage(t('Your vote on {0} was taken back ({1}).', label, counts));
+            return;
+        }
+        const takeBack = t('Take Vote Back');
+        const text =
+            result.vote === 'up'
+                ? t('Your positive vote on {0} was recorded ({1}).', label, counts)
+                : t('Your negative vote on {0} was recorded ({1}).', label, counts);
+        this.output.appendLine(text);
+        void showInformationMessage(text, takeBack).then((choice) => {
+            if (choice === takeBack) {
+                void this.vote(folder, pkg, version, 'none');
+            }
+        });
+    }
+
+    private show(outcome: InstallOutcome, source: InstallSource, approved: boolean, folder: vscode.WorkspaceFolder): void {
         switch (outcome.kind) {
             case 'installed': {
                 const { name, version } = outcome.event;
@@ -130,10 +162,16 @@ export class ConsentInstall implements InstallFlow {
                     ? t('{0} {1} installed. Restart Brokspace to start it.', safeText(name, 80), safeText(version, 40))
                     : t('{0} {1} installed.', safeText(name, 80), safeText(version, 40));
                 this.output.appendLine(text);
+                // brok kept a receipt for one vote on this version (brokspace/brok#600): offer it, never ask in a modal.
+                const voteUp = t('Vote Up');
+                const voteDown = t('Vote Down');
+                const buttons = [...(outcome.event.restartRequired ? [restart] : []), ...(outcome.event.canVote ? [voteUp, voteDown] : [])];
                 // Not awaited: a notification with a button waits for the person, and the next request must not.
-                void showInformationMessage(text, ...(outcome.event.restartRequired ? [restart] : [])).then((choice) => {
+                void showInformationMessage(text, ...buttons).then((choice) => {
                     if (choice === restart) {
                         void vscode.commands.executeCommand('brokspace.restart');
+                    } else if (choice === voteUp || choice === voteDown) {
+                        void this.vote(folder, outcome.event.package, version, choice === voteUp ? 'up' : 'down');
                     }
                 });
                 return;
