@@ -26,7 +26,7 @@ import { AGENT_PLAN_ARGS, parseAgentPlan, setupArgs } from './core/setup';
 import { canRemove } from './core/shards';
 import { lastLines, noLinks } from './core/text';
 import { checkDue, latestExtensionRelease, newerRelease } from './core/updates';
-import { announcement } from './core/whatsnew';
+import { announcement, changelogFile, RELEASE_NOTES_URL } from './core/whatsnew';
 import { FormsController } from './forms';
 import { importSkill } from './import-skill';
 import { type InstallFlow, InstallLinks, type LinkOutcome } from './install';
@@ -303,8 +303,18 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     register('brokspace.stopChat', () => chat.stop());
     register('brokspace.checkForUpdate', () => checkForUpdate(context, true));
     register('brokspace.whatsNew', async () => {
-        // The changelog shipped inside this extension: every version, newest first.
-        await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.joinPath(context.extensionUri, 'CHANGELOG.md'));
+        // The changelog shipped inside this extension: every version, newest first. vsce stores it
+        // as `changelog.md`, so it is looked up whatever its case (#246); the release notes when missing.
+        const names = await vscode.workspace.fs.readDirectory(context.extensionUri).then(
+            (entries) => entries.map(([name]) => name),
+            () => [] as string[],
+        );
+        const name = changelogFile(names);
+        if (!name) {
+            await vscode.env.openExternal(vscode.Uri.parse(RELEASE_NOTES_URL));
+            return;
+        }
+        await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.joinPath(context.extensionUri, name));
     });
     register('brokspace.getStarted', () => {
         chat.getStarted();
