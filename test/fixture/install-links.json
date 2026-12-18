@@ -136,6 +136,18 @@
       }
     },
     {
+      "name": "editor: type context (Pocket Context) parses",
+      "link": "vscode://brokspace.brokspace/install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=context",
+      "result": "valid",
+      "request": {
+        "namespace": "acme",
+        "name": "license-check",
+        "version": "1.2.0",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "type": "context"
+      }
+    },
+    {
       "name": "editor: future version",
       "link": "vscode://brokspace.brokspace/install?v=2&anything=1",
       "result": "unsupported_version"
@@ -372,6 +384,18 @@
         "version": "1.2.0",
         "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         "type": "integration"
+      }
+    },
+    {
+      "name": "canonical: type context (Pocket Context) parses",
+      "link": "brokspace://install?v=1&package=acme%2Flicense-check&version=1.2.0&digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&type=context",
+      "result": "valid",
+      "request": {
+        "namespace": "acme",
+        "name": "license-check",
+        "version": "1.2.0",
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "type": "context"
       }
     },
     {

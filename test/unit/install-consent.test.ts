@@ -103,6 +103,31 @@ describe('what the screen shows', () => {
         assert.match(screen.full, new RegExp(`Digest of the version: sha256:${hex}`));
     });
 
+    it('lists the Pocket Contexts a shard brings, and drops malformed ones', () => {
+        const pocket = {
+            name: 'backend',
+            description: 'Conventions of the backend',
+            topics: ['api'],
+            appliesTo: { languages: ['Rust'], files: [], paths: [] },
+            items: 4,
+            tokens: 320,
+            budgetTokens: 1200,
+            sourceDigest: 'tree-v1:sha256:x',
+        };
+        const consent = event('consent-allow', { pockets: [pocket, { nope: 1 }, { name: 'everywhere' }] });
+        assert.deepEqual(
+            consent.pockets.map((p) => p.name),
+            ['backend', 'everywhere'],
+        );
+        const screen = ask(consent);
+        assert.match(screen.text, /Pocket contexts \(this workspace only, read into Context Packs, no process\):/);
+        assert.match(screen.text, /- backend: 4 items, ~320 tokens, budget 1200; applies to Rust - Conventions of the backend/);
+        assert.match(screen.full, /- everywhere: 0 items, ~0 tokens, budget 0; applies to every workspace/);
+        // An older brok sends no pockets: nothing about them is shown.
+        assert.deepEqual(event('consent-allow').pockets, []);
+        assert.doesNotMatch(ask(event('consent-allow')).full, /Pocket contexts/);
+    });
+
     it('shows verified, trusted and official publishers', () => {
         const consent = event('consent-allow', {
             publisher: { namespace: 'brokspace', verified: true, trusted: true, official: true, firstInWorkspace: false },
