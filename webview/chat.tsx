@@ -1109,12 +1109,31 @@ function PackContents({ id, pack, host }: { id: string; pack: PackSummary; host:
                         <div className="bk-pack-section">{t('Pocket contexts in this workspace')}</div>
                         <ul aria-label={t('Pocket contexts in this workspace')}>
                             {pack.pockets.map((pocket) => (
-                                <li key={pocket.name}>
+                                <li key={pocket.name} className={pocket.active ? undefined : 'bk-pack-dropped'}>
                                     <code>{pocket.name}</code>{' '}
-                                    <span className="bk-pack-title">{t('{0} used, {1} left out', pocket.used, pocket.leftOut)}</span>
+                                    <span className="bk-badge">{pocket.active ? t('active') : t('inactive')}</span>{' '}
+                                    {pocket.active && (
+                                        <span className="bk-pack-title">{t('{0} used, {1} left out', pocket.used, pocket.leftOut)}</span>
+                                    )}
+                                    <WhyChips why={pocket.reasons} />
+                                    {pocket.index !== undefined && pocket.sources > 0 && (
+                                        <button
+                                            type="button"
+                                            className="bk-link-button"
+                                            aria-label={t('Open the sources of {0}', pocket.name)}
+                                            onClick={() => host.post({ type: 'context/openPocket', id, index: pocket.index as number })}
+                                        >
+                                            {t('Sources')}
+                                        </button>
+                                    )}
                                 </li>
                             ))}
                         </ul>
+                    </div>
+                )}
+                {!pack.installedKnown && pack.pockets.length > 0 && (
+                    <div className="bk-pack-note">
+                        {t('This brok cannot list installed pockets (brok shard list --json): only those the pack used are shown.')}
                     </div>
                 )}
                 <div className={pack.compare ? 'bk-pack-compare' : undefined}>

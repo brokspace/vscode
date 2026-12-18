@@ -4019,6 +4019,20 @@ def context_panel(editor, ws, user, env):
     (ws / "src/tokens.py").write_text("def verify_token(token):\n    return check_session(token)\n")
     (ws / "src/session_store.py").write_text("SESSIONS = {}\n\ndef check_session_store(token):\n    return token in SESSIONS\n")
     subprocess.run(["brok", "index"], cwd=ws, env=env, capture_output=True)
+    # A contexts shard with a pocket for TypeScript only: inactive in this Python workspace (brokspace/vscode#238).
+    shard = ws.parent / "panel-pockets"
+    made = subprocess.run(["brok", "shard", "new", "panel-pockets", "--contexts-only", "--description", "Panel",
+                           "--dir", str(shard)], cwd=ws, env=env, capture_output=True)
+    pockets = made.returncode == 0
+    if pockets:
+        web = shard / "contexts" / "web"
+        (web / "items").mkdir(parents=True, exist_ok=True)
+        (web / "POCKET.md").write_text("---\nname: web\ndescription: Browser rules.\ntopics: [web]\napplies_to:\n"
+                                       "  languages: [TypeScript]\nbudget_tokens: 400\n---\n\nBrowser rules.\n")
+        (web / "items" / "tokens.md").write_text("---\ntitle: Tokens in the browser\nkind: fact\n---\n\nKeep tokens in memory.\n")
+        for args in (["pocket", "build", str(shard)], ["shard", "install", str(shard), "--yes"]):
+            done = subprocess.run(["brok", *args], cwd=ws, env=env, capture_output=True, text=True)
+            pockets = pockets and done.returncode == 0
     editor.resize(520)
     frame = editor.open_chat()
     editor.action("New session").click()
@@ -4052,6 +4066,24 @@ def context_panel(editor, ws, user, env):
     unnamed = pack.locator("button").evaluate_all("(els) => els.filter((e) => !(e.getAttribute('aria-label') || e.innerText).trim()).length")
     check("context panel: every control has a name", unnamed == 0, unnamed)
     shot(page, "context-panel-arranged")
+    listed = pack.get_by_role("list", name="Pocket contexts in this workspace")
+    if pockets and listed.count():
+        web = listed.locator("li", has_text="panel-pockets/web")
+        check("context panel: an inactive pocket is listed with why", web.count() == 1 and "inactive" in web.inner_text()
+              and "no file in TypeScript" in web.inner_text(), listed.inner_text())
+        sources = web.get_by_role("button", name="Open the sources of panel-pockets/web")
+        check("context panel: its sources can be opened", sources.count() == 1, web.inner_text())
+        shot(page, "context-panel-pockets")
+        sources.focus()
+        page.keyboard.press("Enter")
+        time.sleep(1.5)
+        page.keyboard.press("Enter")  # the first source of the quick pick: POCKET.md
+        check("context panel: Sources opens POCKET.md in the editor",
+              until(lambda: page.locator(".tab", has_text="POCKET.md").count() >= 1, 10), editor.text()[-300:])
+        shot(page, "context-panel-pocket-source")
+        page.keyboard.press("Control+W")
+    else:
+        print("context panel: this brok lists no installed pockets, the pocket checks are skipped")
     count = len(requests)
     frame.get_by_role("radio", name="Ask", exact=True).click()
     say(editor, "how should it change?")

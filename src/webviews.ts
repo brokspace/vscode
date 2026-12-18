@@ -40,7 +40,7 @@ import { type Collaboration, type Flavor, levelLabel, parseLevelCommand } from '
 import { declaredInWorkspace, mcpStatus } from './core/mcp';
 import { cliNameTaken, isAgentCli, knownCliPath, llmName, loginCommand } from './core/models';
 import { emptyProgress, type Progress, readProgress } from './core/onboarding';
-import type { AnswerRequest, BugInput, ContextPack, LinkInput } from './core/protocol';
+import type { AnswerRequest, BugInput, ContextPack, InstalledPocket, LinkInput } from './core/protocol';
 import { isActive, suggestName as suggestAgentName } from './core/runs';
 import { markInterrupted, readHistory, remove, rename, type StoredSession, titleFrom, upsert, writeHistory } from './core/sessions';
 import {
@@ -1296,7 +1296,12 @@ export class ChatPanel extends BrokspaceWebview {
             const short = about.replace(/\s+/g, ' ');
             const label = t('Context Pack: {0}', short.length > 60 ? `${short.slice(0, 59)}…` : short);
             // One pack at a time: the new one is for the task at hand.
-            const item = { ...packItem(crypto.randomUUID(), label, pack.pack), compare: pack.compare, compareNote: pack.compareNote };
+            const item = {
+                ...packItem(crypto.randomUUID(), label, pack.pack),
+                compare: pack.compare,
+                compareNote: pack.compareNote,
+                installed: pack.installed,
+            };
             this.attached = [...this.attached.filter((existing) => existing.kind !== 'pack'), item];
             this.postContext();
             // Only now: opening the chat first would take the keyboard from the question about the task.
@@ -1313,7 +1318,40 @@ export class ChatPanel extends BrokspaceWebview {
      * engine's pack beside it. A brok without `--engine` gives the default pack
      * only, and the view says so.
      */
+    /** Opens `POCKET.md` of a pocket, or the source the user picks among it and its items. */
+    private async openPocketSources(sources: string[]): Promise<void> {
+        const files = sources.filter((source) => path.isAbsolute(source) && /\.(md|ya?ml|json)$/i.test(source));
+        if (!files.length) {
+            return;
+        }
+        const picked =
+            files.length === 1
+                ? files[0]
+                : (
+                      await vscode.window.showQuickPick(
+                          files.map((file) => ({ label: path.basename(file), description: path.basename(path.dirname(file)), file })),
+                          { placeHolder: t('Pocket sources: open one') },
+                      )
+                  )?.file;
+        if (picked) {
+            await vscode.window.showTextDocument(vscode.Uri.file(picked), { preview: true });
+        }
+    }
+
     private async packs(
+        root: string,
+        task: string,
+        signal: AbortSignal,
+    ): Promise<{ pack: ContextPack; compare?: ContextPack; compareNote?: string; installed?: InstalledPocket[] }> {
+        // A brok without `shard list --json` lists no pockets: the panel shows those the pack used.
+        const [packs, installed] = await Promise.all([
+            this.enginePacks(root, task, signal),
+            this.model.brok.shardPockets(root, signal).catch(() => undefined),
+        ]);
+        return { ...packs, installed };
+    }
+
+    private async enginePacks(
         root: string,
         task: string,
         signal: AbortSignal,
@@ -1411,6 +1449,12 @@ export class ChatPanel extends BrokspaceWebview {
                     this.postContext();
                 }
                 return;
+            case 'context/openPocket': {
+                // The page names the pocket by its place; the paths are those brok listed, opened read as files.
+                const sources = this.attached.find((attached) => attached.id === msg.id)?.installed?.[msg.index]?.sources ?? [];
+                void this.openPocketSources(sources);
+                return;
+            }
             case 'context/copyPack': {
                 const item = this.attached.find((attached) => attached.id === msg.id && attached.kind === 'pack');
                 if (item) {

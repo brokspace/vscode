@@ -129,8 +129,13 @@ export interface PackSummary {
         pinned: boolean;
         dropped: boolean;
     }[];
-    /** Installed Pocket Contexts that apply to the workspace, and what the pack took of each. */
-    pockets: { name: string; used: number; leftOut: number }[];
+    /**
+     * Installed Pocket Contexts: all of them, active or not, with why, when brok can list them (`installedKnown`);
+     * else those the pack used. `index` names the pocket for `context/openPocket`.
+     */
+    pockets: { index?: number; name: string; active: boolean; reasons: string[]; used: number; leftOut: number; sources: number }[];
+    /** brok listed every installed pocket (`brok shard list --json`). */
+    installedKnown: boolean;
     /** The other engine's pack of the same task, shown beside it (setting `brokspace.pack.compareEngines`). */
     compare?: { engine: 'lexical' | 'graph'; items: { section: string; ref: string; why: string[]; pocket?: string; shared: boolean }[] };
     /** Why the side-by-side view is missing. */
@@ -250,6 +255,8 @@ export type WebviewMessage =
     | { type: 'context/openPackItem'; id: string; index: number }
     /** Pins, unpins, drops or restores the `index`th item of the attached Context Pack. */
     | { type: 'context/packItem'; id: string; index: number; action: 'pin' | 'unpin' | 'drop' | 'restore' }
+    /** Opens the sources (`POCKET.md`, items) of the `index`th installed pocket shown with the attached Context Pack. */
+    | { type: 'context/openPocket'; id: string; index: number }
     /** Copies the attached Context Pack, as it would be sent, to the clipboard. */
     | { type: 'context/copyPack'; id: string }
     | { type: 'context/remove'; id: string }

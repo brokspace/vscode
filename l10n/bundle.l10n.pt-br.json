@@ -1553,5 +1553,10 @@
   "Put {0} back in the pack": "Devolver {0} ao pack",
   "Drop {0} from the pack": "Remover {0} do pack",
   "Put back": "Devolver",
-  "Drop": "Remover"
+  "Drop": "Remover",
+  "active": "ativo",
+  "inactive": "inativo",
+  "Open the sources of {0}": "Abrir as fontes de {0}",
+  "Pocket sources: open one": "Fontes do pocket: abra uma",
+  "This brok cannot list installed pockets (brok shard list --json): only those the pack used are shown.": "Este brok não lista os pockets instalados (brok shard list --json): só aparecem os que o pack usou."
 }

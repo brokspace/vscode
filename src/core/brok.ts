@@ -15,6 +15,7 @@ import {
     type PackEngine,
     packArgs,
     readPack,
+    readShardPockets,
     showArgs,
 } from './knowledge';
 import { type Collaboration, type Flavor, type LevelCurrent, type LevelList, levelArgs, parseLevelCurrent, parseLevelList } from './levels';
@@ -39,6 +40,7 @@ import type {
     DoctorCheck,
     ExportEvent,
     ExportSummary,
+    InstalledPocket,
     LinkInput,
     LlmCatalog,
     LlmCheck,
@@ -299,6 +301,12 @@ export class Brok {
 
     decision(root: string, ref: string): Promise<Decision> {
         return this.json<Decision>(root, decisionShowArgs(ref));
+    }
+
+    /** Every installed Pocket Context of the workspace, active or not (`brok shard list --json`). */
+    async shardPockets(root: string, signal?: AbortSignal): Promise<InstalledPocket[]> {
+        const { stdout } = await this.exec(root, ['shard', 'list', '--json'], undefined, signal);
+        return readShardPockets(stdout);
     }
 
     /** A Context Pack for `task` of at most `maxBytes`. */

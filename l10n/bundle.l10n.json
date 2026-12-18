@@ -1553,5 +1553,10 @@
   "{0}: {1}": "{0}: {1}",
   "{0}: {1} is done.": "{0}: {1} is done.",
   "{0}d": "{0}d",
-  "{0}w": "{0}w"
+  "{0}w": "{0}w",
+  "active": "active",
+  "inactive": "inactive",
+  "Open the sources of {0}": "Open the sources of {0}",
+  "Pocket sources: open one": "Pocket sources: open one",
+  "This brok cannot list installed pockets (brok shard list --json): only those the pack used are shown.": "This brok cannot list installed pockets (brok shard list --json): only those the pack used are shown."
 }
