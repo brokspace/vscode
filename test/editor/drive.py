@@ -374,6 +374,12 @@ class Editor:
         return self.page.locator(".tabs-container .tab .label-name").all_inner_texts()
 
 
+def release_webview_focus(page):
+    """Gives the keyboard back to the workbench. After a click inside a webview the focus stays in its frame, and
+    keys typed for the workbench (Control+p and a file name) can land in the page instead of in Quick Open."""
+    page.evaluate("() => { const e = document.activeElement; if (e && e.tagName === 'IFRAME') e.blur(); }")
+
+
 def shot(page, name):
     """A screenshot in out/editor, to look at after a run."""
     page.screenshot(path=str(SHOTS / f"{VERSION}-{name}.png"))
@@ -383,6 +389,7 @@ def editor_button(editor):
     """The Brokspace button on an editor opens the side bar it is in, even when that bar is hidden."""
     page = editor.page
     here = SIDE_BAR
+    release_webview_focus(page)
     page.keyboard.press("Control+p")
     page.keyboard.type("main.py")
     time.sleep(1)
@@ -402,6 +409,7 @@ def editor_button(editor):
 def shard_schema(editor):
     """shard.json is checked against the bundled shard manifest schema (brokspace/vscode#152)."""
     page = editor.page
+    release_webview_focus(page)
     page.keyboard.press("Control+p")
     page.keyboard.type("shard.json")
     time.sleep(1)
@@ -613,7 +621,14 @@ def whats_new(editor):
     check("What's New shows the changelog", until(lambda: bool(preview()), 20),
           page.locator(".tab.active").first.inner_text() if page.locator(".tab.active").count() else "")
     shot(page, "whats-new")
-    page.keyboard.press("Control+w")
+    # Control+w pressed inside the preview's webview closed it but left the keyboard focus in the removed frame:
+    # the next F1 reached nothing and the next phase timed out on the command palette. The tab is closed with its
+    # own button, and the focus given back to the workbench once it is gone.
+    tab = page.locator(".tab.active").first
+    tab.hover()
+    tab.locator(".tab-actions .action-label").first.click()
+    check("What's New closes", until(lambda: not preview(), 10))
+    page.locator(".part.editor").first.click(position={"x": 40, "y": 10})
 
 
 def checks(editor):
@@ -992,6 +1007,7 @@ def unified_assistant(editor, ws, user):
     settings.write_text(json.dumps({**base, "brokspace.chat.saveSessions": True}))
     time.sleep(2)
     # A file open in the editor: the keys go to it, and the selection commands have something to read.
+    release_webview_focus(page)
     page.keyboard.press("Control+p")
     page.keyboard.type("main.py")
     time.sleep(1)
@@ -1128,6 +1144,7 @@ def unified_assistant(editor, ws, user):
           until(lambda: route(editor.chat()) == "Ask", 10) and not page.locator(".quick-input-widget").is_visible(), route(editor.chat()))
     check("and the message box has the focus",
           until(lambda: editor.chat().evaluate("document.activeElement && document.activeElement.tagName") == "TEXTAREA", 10))
+    release_webview_focus(page)
     page.keyboard.press("Control+p")
     page.keyboard.type("main.py")
     time.sleep(1)
@@ -1184,6 +1201,7 @@ def search_results_view(editor, ws, user, env):
         (ws / f"src/session_{number:02d}.py").write_text(
             f'def check_session_{number:02d}(request):\n    """Check the session {number} of a request."""\n    return request.session_{number}\n')
     check("brok indexes them", until(lambda: len(hits(ws, env)) >= 20, 60), hits(ws, env))
+    release_webview_focus(page)
     page.keyboard.press("Control+p")
     page.keyboard.type("main.py")
     time.sleep(1)
@@ -1308,6 +1326,7 @@ def code_editor(page):
     """Puts the keyboard in a code editor, opening a file when none is."""
     lines = page.locator(".editor-instance .monaco-editor .view-lines")
     if not lines.count():
+        release_webview_focus(page)
         page.keyboard.press("Control+p")
         page.keyboard.type("main.py")
         time.sleep(1)
@@ -1861,6 +1880,7 @@ def shard_commands(editor, ws, env):
     check("the answer arrives and says who answered", "ollama/" in turn.inner_text(), turn.inner_text()[-300:])
 
     # Attached context belongs to the next question, not to a run or to the list of Quick Skills.
+    release_webview_focus(page)
     page.keyboard.press("Control+p")
     page.keyboard.type("main.py")
     time.sleep(1)
@@ -2213,6 +2233,9 @@ def integrations(editor, ws, user, env):
     shot(page, "integrations-obsidian-saved")
     frame.get_by_role("button", name="Undo").first.click()
     check("undo brings back the file as it was", until(lambda: config.read_text() == original, 15))
+    # Undo reloads the form. Until that load is answered, a brok.yml written now would be read by it and taken as
+    # the form's own, with no banner: wait for the form to show the file as it was before writing elsewhere.
+    until(lambda: frame.locator("#bk-f-vault").input_value() != str(vault), 15)
 
     # ---- A brok.yml edited elsewhere is not overwritten.
     frame.locator("#bk-f-vault").fill(str(vault))
@@ -2738,6 +2761,7 @@ def shard_models(editor, ws, user, env):
         return frame, frame.locator(".bk-settings-group", has=frame.locator("[data-shard-models]"))
 
     if not page.locator(".editor-instance .monaco-editor .view-lines").count():
+        release_webview_focus(page)
         page.keyboard.press("Control+p")
         page.keyboard.type("main.py")
         time.sleep(1)
@@ -3127,6 +3151,7 @@ def brok_agents_in_window(editor, ws, user, env):
     page = editor.page
     settings = user / "User/settings.json"
     base = json.loads(settings.read_text())
+    release_webview_focus(page)
     page.keyboard.press("Control+p")
     page.keyboard.type("main.py")
     time.sleep(1)
@@ -3408,6 +3433,7 @@ def assistant_agents_in_window(editor, ws, user, env):
     too_old = not found or (int(found.group(1)), int(found.group(2))) < (0, 10)
     answer[0] = ANSWER
     delay[0] = 0.0
+    release_webview_focus(page)
     page.keyboard.press("Control+p")
     page.keyboard.type("main.py")
     time.sleep(1)
@@ -3678,6 +3704,7 @@ def pt_br(editor, ws, user):
     check("the editor runs in Portuguese", LOCALE.lower() == "pt-br", LOCALE)
     answer[0] = ANSWER
     delay[0] = 6.0
+    release_webview_focus(page)
     page.keyboard.press("Control+p")
     page.keyboard.type("main.py")
     time.sleep(1)
@@ -3776,6 +3803,7 @@ def ai_models(editor, ws, user):
     modern = probe.returncode == 0 and detect.returncode == 0
     # Opened while nothing in a webview has the focus, which would take the shortcut and the typing.
     if not page.locator(".editor-instance .monaco-editor .view-lines").count():
+        release_webview_focus(page)
         page.keyboard.press("Control+p")
         page.keyboard.type("main.py")
         time.sleep(1)
