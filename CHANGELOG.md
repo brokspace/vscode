@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Editor CI jobs no longer fail on and off.** The `whats_new` phase of `test/editor/drive.py` closed the changelog preview with Control+w from inside its webview, which left the keyboard focus in the removed frame, so the next command palette never opened ("the run finished" timed out on `.quick-input-widget`). It now closes the tab with its button and gives the focus back to the workbench. The `brok_yml` integrations check also waits for the form to reload after Undo before writing brok.yml elsewhere, so that reload no longer takes the outside change as its own and hides the banner.
+
 ## [0.21.0] - 2026-12-19
 
 ### Added

@@ -613,7 +613,14 @@ def whats_new(editor):
     check("What's New shows the changelog", until(lambda: bool(preview()), 20),
           page.locator(".tab.active").first.inner_text() if page.locator(".tab.active").count() else "")
     shot(page, "whats-new")
-    page.keyboard.press("Control+w")
+    # Control+w pressed inside the preview's webview closed it but left the keyboard focus in the removed frame:
+    # the next F1 reached nothing and the next phase timed out on the command palette. The tab is closed with its
+    # own button, and the focus given back to the workbench once it is gone.
+    tab = page.locator(".tab.active").first
+    tab.hover()
+    tab.locator(".tab-actions .action-label").first.click()
+    check("What's New closes", until(lambda: not preview(), 10))
+    page.locator(".part.editor").first.click(position={"x": 40, "y": 10})
 
 
 def checks(editor):
@@ -2213,6 +2220,9 @@ def integrations(editor, ws, user, env):
     shot(page, "integrations-obsidian-saved")
     frame.get_by_role("button", name="Undo").first.click()
     check("undo brings back the file as it was", until(lambda: config.read_text() == original, 15))
+    # Undo reloads the form. Until that load is answered, a brok.yml written now would be read by it and taken as
+    # the form's own, with no banner: wait for the form to show the file as it was before writing elsewhere.
+    until(lambda: frame.locator("#bk-f-vault").input_value() != str(vault), 15)
 
     # ---- A brok.yml edited elsewhere is not overwritten.
     frame.locator("#bk-f-vault").fill(str(vault))
