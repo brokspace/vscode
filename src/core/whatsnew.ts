@@ -30,3 +30,14 @@ export function announcement(previous: string | undefined, current: string): Ann
     }
     return compareVersions(previous, current) < 0 ? 'updated' : 'none';
 }
+
+/** The release notes on GitHub, for when the changelog is not in the extension folder. */
+export const RELEASE_NOTES_URL = 'https://github.com/brokspace/vscode/releases';
+
+/**
+ * The changelog among the files of the extension folder. `vsce package` stores it as
+ * `changelog.md`, so a fixed `CHANGELOG.md` is missing on case-sensitive file systems (#246).
+ */
+export function changelogFile(names: readonly string[]): string | undefined {
+    return names.find((name) => name === 'CHANGELOG.md') ?? names.find((name) => name.toLowerCase() === 'changelog.md');
+}

@@ -605,6 +605,17 @@ def pr_review(editor, ws, env):
     subprocess.run(["git", "switch", "-q", "-"], cwd=ws, env=env, check=True)
 
 
+def whats_new(editor):
+    """What's New previews the changelog that vsce stores as changelog.md (#246)."""
+    page = editor.page
+    editor.command("Brokspace: What's New")
+    preview = lambda: [f for f in page.frames if f.locator("h1", has_text="Changelog").count()]
+    check("What's New shows the changelog", until(lambda: bool(preview()), 20),
+          page.locator(".tab.active").first.inner_text() if page.locator(".tab.active").count() else "")
+    shot(page, "whats-new")
+    page.keyboard.press("Control+w")
+
+
 def checks(editor):
     page = editor.page
     shard_schema(editor)
@@ -4854,6 +4865,7 @@ def main():
                 phases = {
                     "checks": lambda editor: checks(editor),
                     "pr_review": lambda editor: pr_review(editor, ws, env),
+                    "whats_new": whats_new,
                     "brok_yml": lambda editor: brok_yml(editor, ws),
                     "levels": lambda editor: in_real_size(editor, levels, ws, env),
                     "shard_commands": lambda editor: in_real_size(editor, shard_commands, ws, env),
