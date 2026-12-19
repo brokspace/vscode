@@ -26,7 +26,7 @@ import { AGENT_PLAN_ARGS, parseAgentPlan, setupArgs } from './core/setup';
 import { canRemove } from './core/shards';
 import { lastLines, noLinks } from './core/text';
 import { checkDue, latestExtensionRelease, newerRelease } from './core/updates';
-import { announcement } from './core/whatsnew';
+import { announcement, changelogFile, RELEASE_NOTES_URL } from './core/whatsnew';
 import { FormsController } from './forms';
 import { importSkill } from './import-skill';
 import { type InstallFlow, InstallLinks, type LinkOutcome } from './install';
@@ -35,13 +35,14 @@ import { Knowledge } from './knowledge';
 import { MemoryStore } from './memory';
 import { BrokspaceModel, type BrokspaceState } from './model';
 import { showErrorMessage, showInformationMessage, showWarningMessage } from './notify';
+import { ReviewFindings, registerReviewCommands } from './review';
 import { AgentRuns } from './runs';
 import { selectedQuery } from './search';
 import { readinessLines, stepLabel } from './status';
 import { UsageMonitor, UsageViewProvider, usageStatusBar } from './usage';
 import { AgentsTree, type Item, kindIcon, LinksTree, MembersTree, SkillsTree } from './views';
 import type { SettingsSection, ShowOptions } from './webview-protocol';
-import { AgentsPanel, ChatPanel, IntegrationsPanel, SettingsPanel, setFormsController } from './webviews';
+import { AgentsPanel, ChatPanel, IntegrationsPanel, SettingsPanel, setFormsController, setReviewFindings } from './webviews';
 
 const t = vscode.l10n.t;
 const INSTALL_URL = 'https://brokspace.org/docs/getting-started#1-install-brok';
@@ -64,10 +65,12 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     const memory = new MemoryStore(model, knowledge);
     const settings = new SettingsPanel(context, model, memory);
     const runs = new AgentRuns(model);
+    const findings = new ReviewFindings(model);
+    setReviewFindings(findings); // before the Assistant, which follows its reviews
     const chat = new ChatPanel(context, model, memory, runs);
     const agents = new AgentsPanel(context, model, memory, runs);
     const output = vscode.window.createOutputChannel('Brokspace');
-    context.subscriptions.push(model, knowledge, memory, runs, settings, chat, agents, output);
+    context.subscriptions.push(model, knowledge, memory, runs, settings, findings, chat, agents, output);
     context.subscriptions.push(...registerBrokYml(context, model));
 
     // Older editors have no Secondary Side Bar: the views contributed to the
@@ -300,8 +303,18 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     register('brokspace.stopChat', () => chat.stop());
     register('brokspace.checkForUpdate', () => checkForUpdate(context, true));
     register('brokspace.whatsNew', async () => {
-        // The changelog shipped inside this extension: every version, newest first.
-        await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.joinPath(context.extensionUri, 'CHANGELOG.md'));
+        // The changelog shipped inside this extension: every version, newest first. vsce stores it
+        // as `changelog.md`, so it is looked up whatever its case (#246); the release notes when missing.
+        const names = await vscode.workspace.fs.readDirectory(context.extensionUri).then(
+            (entries) => entries.map(([name]) => name),
+            () => [] as string[],
+        );
+        const name = changelogFile(names);
+        if (!name) {
+            await vscode.env.openExternal(vscode.Uri.parse(RELEASE_NOTES_URL));
+            return;
+        }
+        await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.joinPath(context.extensionUri, name));
     });
     register('brokspace.getStarted', () => {
         chat.getStarted();
@@ -317,6 +330,9 @@ export function activate(context: vscode.ExtensionContext): BrokspaceApi {
     register('brokspace.chooseLevel', () => chat.chooseLevel());
     register('brokspace.review', () => requireReady() && chat.show('/review'));
     register('brokspace.reviewStaged', () => requireReady() && chat.show('/review staged'));
+    registerReviewCommands(findings, (id, run) => register(id, run as (...args: never[]) => unknown), {
+        show: (prompt, route) => requireReady() && chat.show(prompt, route),
+    });
     register('brokspace.runSkill', async (arg?: unknown) => {
         const root = model.root;
         if (!root || !requireReady()) {

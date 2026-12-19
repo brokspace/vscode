@@ -25,7 +25,7 @@ For VS Code 1.94 or newer and editors built on it. English and Brazilian Portugu
 
 - **VS Code:** in the Extensions view, search **Brokspace** and select **Install**,
   or run `code --install-extension brokspace.brokspace`.
-- **Cursor, Windsurf, VSCodium:** in the Extensions view, search **Brokspace**.
+- **Cursor, Devin Desktop (formerly Windsurf), VSCodium:** in the Extensions view, search **Brokspace**.
   These editors take extensions from
   [Open VSX](https://open-vsx.org/extension/brokspace/brokspace).
 - **If your editor does not list it:** download the `.vsix` from
@@ -94,6 +94,14 @@ Select a function, type `@selection` (or use **+**), and ask
 Stage your change and type `/review staged` in the chat (or `/review` for all
 uncommitted changes, `/review base main` for a branch). Then select **Write
 Commit Message** at the top of **Source Control**.
+
+Type `/pr` to review the pull request of the checked-out branch step by step (`/pr 123` names one). Brokspace
+finds it with the GitHub CLI (`gh pr view`, or GitHub's API for a public repository), runs brok's deterministic
+review (`brok review --report --base=origin/<base>`: no model, nothing leaves the machine) and walks you through
+the findings: a summary, then one finding at a time with **Go to Code**, **Compare with Diff**, **Ask for a Fix**,
+**Dismiss** and, when `gh` is signed in, **Comment on PR** (asked first, then posted with `gh`). The findings
+are highlighted on their lines in the editor, and the hover of a line offers the same actions.
+**Brokspace: Show Review Findings in the Editor** does the same for your uncommitted changes.
 
 ### Memory
 
@@ -193,7 +201,7 @@ the answer), then the Brokspace screen follows. A malformed link (an unknown or 
 key, `latest`, an uppercase digest, a fragment, over 512 bytes) is refused with a short
 message. In Restricted Mode the extension is disabled by VS Code, so a link does
 nothing until you trust the folder. The parser also accepts the links of VS Code
-Insiders, VSCodium, Cursor and Windsurf, but Brokspace is only tested in VS Code
+Insiders, VSCodium, Cursor and Devin Desktop (formerly Windsurf), but Brokspace is only tested in VS Code
 (1.94 and the current release).
 
 ### Integrations

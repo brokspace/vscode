@@ -101,5 +101,16 @@
   "config.usageCostLimit": "Warn once a day when the estimated cost of today reaches this amount (needs prices). 0 (the default) never warns. The token limit wins when both are set.",
   "view.integrations": "Integrations",
   "cmd.openIntegrations": "Show Integrations",
-  "cmd.openIntegrationsInEditor": "Open Integrations in an Editor Tab"
+  "cmd.openIntegrationsInEditor": "Open Integrations in an Editor Tab",
+  "cmd.reviewFindings": "Show Review Findings in the Editor",
+  "cmd.reviewPullRequest": "Review the Pull Request of This Branch",
+  "cmd.reviewNext": "Next Review Finding",
+  "cmd.reviewPrevious": "Previous Review Finding",
+  "cmd.reviewClear": "Clear Review Findings",
+  "cmd.reviewCompare": "Compare Review Finding with Diff",
+  "cmd.reviewOpen": "Open Review Finding",
+  "cmd.reviewDismiss": "Dismiss Review Finding",
+  "cmd.reviewRestore": "Restore Review Finding",
+  "cmd.reviewComment": "Comment Review Finding on the Pull Request",
+  "cmd.reviewAskFix": "Ask for a Fix of a Review Finding"
 }
