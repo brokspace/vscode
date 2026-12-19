@@ -603,6 +603,8 @@ def pr_review(editor, ws, env):
     page.keyboard.press("w")
     # The phases after this one see the workspace as it was.
     subprocess.run(["git", "switch", "-q", "-"], cwd=ws, env=env, check=True)
+
+
 def whats_new(editor):
     """What's New previews the changelog that vsce stores as changelog.md (#246)."""
     page = editor.page
