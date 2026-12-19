@@ -48,16 +48,7 @@ export function stepHistory(prompts: string[], index: number, direction: 'up' | 
 
 /** A line the popup shows besides, or instead of, suggestions. */
 export type SuggestionNote =
-    | 'no-command'
-    | 'no-source'
-    | 'no-skill'
-    | 'agent-task'
-    | 'skills-loading'
-    | 'skills-failed'
-    | 'words'
-    | 'text'
-    | 'ref'
-    | 'task';
+    'no-command' | 'no-source' | 'no-skill' | 'agent-task' | 'skills-loading' | 'skills-failed' | 'words' | 'text' | 'ref' | 'task';
 
 export interface NoteInput {
     draft: string;
