@@ -9,16 +9,7 @@
 import type { Readiness } from './protocol';
 
 export type NextStep =
-    | 'rebuildIndex'
-    | 'downloadSearchModel'
-    | 'index'
-    | 'restart'
-    | 'start'
-    | 'installAgent'
-    | 'setup'
-    | 'upgrade'
-    | 'logs'
-    | 'chooseModel';
+    'rebuildIndex' | 'downloadSearchModel' | 'index' | 'restart' | 'start' | 'installAgent' | 'setup' | 'upgrade' | 'logs' | 'chooseModel';
 
 const STEPS = new Map<string, NextStep>([
     ['rebuild_index', 'rebuildIndex'],
