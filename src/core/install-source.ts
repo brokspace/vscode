@@ -93,14 +93,7 @@ export interface Preflight {
 }
 
 export type Refusal =
-    | 'untrusted'
-    | 'no_folder'
-    | 'no_brok'
-    | 'outdated'
-    | 'no_consent_stdio'
-    | 'not_initialized'
-    | 'brok_error'
-    | 'integration';
+    'untrusted' | 'no_folder' | 'no_brok' | 'outdated' | 'no_consent_stdio' | 'not_initialized' | 'brok_error' | 'integration';
 
 /** The first reason the install must not start, or `undefined`. The order is the order a person can fix them in. */
 export function preflight(input: Preflight): Refusal | undefined {

@@ -310,12 +310,7 @@ export function yamlScalar(value: string): string {
 }
 
 export type ProblemCode =
-    | 'default-unknown'
-    | 'fallback-unknown'
-    | 'fallback-remote'
-    | 'fallback-repeated'
-    | 'role-unknown'
-    | 'role-provider-unknown';
+    'default-unknown' | 'fallback-unknown' | 'fallback-remote' | 'fallback-repeated' | 'role-unknown' | 'role-provider-unknown';
 
 export interface ConfigProblem {
     code: ProblemCode;

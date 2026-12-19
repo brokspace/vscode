@@ -41,15 +41,7 @@ export interface SyncOutcome {
 
 /** The kinds of refusal `brok sync --json` names. */
 export type SyncErrorKind =
-    | 'config'
-    | 'credentials'
-    | 'conflict'
-    | 'concurrent-update'
-    | 'incompatible'
-    | 'integrity'
-    | 'busy'
-    | 'remote'
-    | 'nothing-to-do';
+    'config' | 'credentials' | 'conflict' | 'concurrent-update' | 'incompatible' | 'integrity' | 'busy' | 'remote' | 'nothing-to-do';
 
 export type SyncJson<T> = ({ ok: true } & T) | { ok: false; error: { kind: SyncErrorKind | string; message: string } };
 

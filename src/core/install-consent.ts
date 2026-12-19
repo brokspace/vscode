@@ -32,15 +32,7 @@ export interface ConsentStep {
 }
 
 export type BlockedReason =
-    | 'deny'
-    | 'unknown_verdict'
-    | 'no_verdict'
-    | 'identity'
-    | 'not_pinned'
-    | 'hub_not_default'
-    | 'unknown_need'
-    | 'source'
-    | 'too_long';
+    'deny' | 'unknown_verdict' | 'no_verdict' | 'identity' | 'not_pinned' | 'hub_not_default' | 'unknown_need' | 'source' | 'too_long';
 
 export type ConsentScreen =
     | {

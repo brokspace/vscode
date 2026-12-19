@@ -616,5 +616,4 @@ export interface ExportSummary {
 
 /** One line of `brok skill export --json`. */
 export type ExportEvent =
-    | { type: 'progress'; agent: string; skill: string; index: number; total: number }
-    | ({ type: 'summary' } & ExportSummary);
+    { type: 'progress'; agent: string; skill: string; index: number; total: number } | ({ type: 'summary' } & ExportSummary);
