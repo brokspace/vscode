@@ -683,7 +683,7 @@ export class AgentsPanel extends BrokspaceWebview {
 
 /**
  * The Brokspace chat, in an editor tab next to the code: works in every
- * editor (VS Code, Cursor, Windsurf), with or without VS Code's chat.
+ * editor (VS Code, Cursor, Devin Desktop), with or without VS Code's chat.
  */
 export class ChatPanel extends BrokspaceWebview {
     protected turns: ChatTurn[] = [];

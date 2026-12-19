@@ -41,6 +41,7 @@ const KEYS = ['v', 'package', 'version', 'digest', 'type'] as const;
 const REQUIRED = ['package', 'version', 'digest'] as const;
 const TYPES: readonly string[] = ['shard', 'skill', 'agent', 'context', 'integration'];
 /** The schemes of the editors that route by extension id. The Hub adds one only after it was checked in that editor. */
+// `windsurf` is Devin Desktop (formerly Windsurf), which kept the scheme of the Windsurf app.
 const EDITOR_SCHEMES = ['vscode', 'vscode-insiders', 'vscodium', 'cursor', 'windsurf'];
 export const EXTENSION_ID = 'brokspace.brokspace';
 

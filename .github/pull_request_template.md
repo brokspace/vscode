@@ -6,7 +6,7 @@ Closes #<issue-number>
 
 ## Evidence it works
 
-<!-- Commands run, new tests, screenshots of UI changes (light and dark themes), editors checked (VS Code, Cursor, Windsurf). -->
+<!-- Commands run, new tests, screenshots of UI changes (light and dark themes), editors checked (VS Code, Cursor, Devin Desktop). -->
 
 ## Checklist
 
