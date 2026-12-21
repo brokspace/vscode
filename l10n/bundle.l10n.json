@@ -1132,7 +1132,7 @@
   "The shard `{0}` has more than one Quick Skill. Name one, then your task:": "The shard `{0}` has more than one Quick Skill. Name one, then your task:",
   "The shard `{0}` has no Quick Skill `{1}`. It has:": "The shard `{0}` has no Quick Skill `{1}`. It has:",
   "The shard is installed into this folder only": "The shard is installed into this folder only",
-  "The shard is not released yet and has been tested against a fake server only.": "The shard is not released yet and has been tested against a fake server only.",
+  "The shard is on the Shard Hub as brokspace/brok-obsidian. To search from inside Obsidian, the Brokspace plugin 0.2.0 needs brok 0.38.0 or newer.": "The shard is on the Shard Hub as brokspace/brok-obsidian. To search from inside Obsidian, the Brokspace plugin 0.2.0 needs brok 0.38.0 or newer.",
   "The shard reads the key from this variable in the environment where brok runs, never from brok.yml. Set it before you start brok.": "The shard reads the key from this variable in the environment where brok runs, never from brok.yml. Set it before you start brok.",
   "The shard.json in this folder is not valid: it needs a name and a version.": "The shard.json in this folder is not valid: it needs a name and a version.",
   "The state and results of your Brok Agents": "The state and results of your Brok Agents",
