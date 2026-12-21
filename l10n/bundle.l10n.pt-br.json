@@ -1312,7 +1312,7 @@
   "The memory id": "O id da memória",
   "The name of an environment variable, not the key itself.": "O nome de uma variável de ambiente, não a chave em si.",
   "The remote is ahead": "O remoto está à frente",
-  "The shard is not released yet and has been tested against a fake server only.": "O shard ainda não foi lançado e só foi testado contra um servidor falso.",
+  "The shard is on the Shard Hub as brokspace/brok-obsidian. To search from inside Obsidian, the Brokspace plugin 0.2.0 needs brok 0.38.0 or newer.": "O shard está no Shard Hub como brokspace/brok-obsidian. Para buscar de dentro do Obsidian, o plugin Brokspace 0.2.0 precisa do brok 0.38.0 ou mais novo.",
   "The shard reads the key from this variable in the environment where brok runs, never from brok.yml. Set it before you start brok.": "O shard lê a chave desta variável no ambiente onde o brok roda, nunca do brok.yml. Defina-a antes de iniciar o brok.",
   "The title": "O título",
   "The vault below is the copy of a remote vault that the brok-obsidian shard keeps. Change it under \"Obsidian on another machine\", not here.": "O vault abaixo é a cópia de um vault remoto que o shard brok-obsidian mantém. Altere em \"Obsidian em outra máquina\", não aqui.",
