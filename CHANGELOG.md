@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-21
+
 ### Fixed
 
 - **The Obsidian on another machine form no longer says the shard is unreleased** ([#261](https://github.com/brokspace/vscode/issues/261)). Its warning that the shard "is not released yet and has been tested against a fake server only" is replaced by a note that the shard is on the Shard Hub as `brokspace/brok-obsidian` and that the Obsidian plugin 0.2.0 needs brok 0.38.0 or newer.
