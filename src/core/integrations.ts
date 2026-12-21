@@ -155,8 +155,10 @@ export function obsidianRemote(t: Translate): FormDescriptor {
                 ),
             },
             {
-                kind: 'warning',
-                text: t('The shard is not released yet and has been tested against a fake server only.'),
+                kind: 'info',
+                text: t(
+                    'The shard is on the Shard Hub as brokspace/brok-obsidian. To search from inside Obsidian, the Brokspace plugin 0.2.0 needs brok 0.38.0 or newer.',
+                ),
             },
         ],
         fields: [

@@ -6,8 +6,11 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-21
+
 ### Fixed
 
+- **The Obsidian on another machine form no longer says the shard is unreleased** ([#261](https://github.com/brokspace/vscode/issues/261)). Its warning that the shard "is not released yet and has been tested against a fake server only" is replaced by a note that the shard is on the Shard Hub as `brokspace/brok-obsidian` and that the Obsidian plugin 0.2.0 needs brok 0.38.0 or newer.
 - **The Editor CI jobs no longer fail on and off.** The `whats_new` phase of `test/editor/drive.py` closed the changelog preview with Control+w from inside its webview, which left the keyboard focus in the removed frame, so the next command palette never opened ("the run finished" timed out on `.quick-input-widget`). It now closes the tab with its button and gives the focus back to the workbench. The `brok_yml` integrations check also waits for the form to reload after Undo before writing brok.yml elsewhere, so that reload no longer takes the outside change as its own and hides the banner. Quick Open (Control+p) now first takes the focus back from a webview, since the keys typed after a click inside one could miss it and the next phase timed out waiting for an editor.
 
 ## [0.21.0] - 2026-12-19
